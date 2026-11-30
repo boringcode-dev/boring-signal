@@ -42,6 +42,16 @@
   );
   const mermaidToggle = document.querySelector("[data-mermaid-toggle]");
   const bookmarksToggle = document.querySelector("[data-bookmarks-toggle]");
+  const syncKeyDisplay = document.querySelector("[data-sync-key-display]");
+  const syncKeyInput = document.querySelector("[data-sync-key-input]");
+  const syncCopyKeyButton = document.querySelector("[data-sync-copy]");
+  const syncGenerateKeyButton = document.querySelector("[data-sync-generate]");
+  const syncApplyKeyButton = document.querySelector("[data-sync-apply]");
+  const syncStopButton = document.querySelector("[data-sync-stop]");
+  const syncStatus = document.querySelector("[data-sync-status]");
+  const exportButton = document.querySelector("[data-export-button]");
+  const importButton = document.querySelector("[data-import-button]");
+  const importInput = document.querySelector("[data-import-input]");
   const pageBody = document.querySelector("[data-page-body]");
   const previewPanel = document.querySelector("[data-preview-panel]");
   const previewHeader = previewPanel?.querySelector(".preview-panel-header");
@@ -184,6 +194,14 @@
   const defaultInterests =
     "startups, engineering, open-source, Artificial Intelligence (AI), Machine Learning (ML)";
   const installPromptHiddenStorageKey = `${STORAGE_PREFIX}installPromptHidden`;
+  const syncKeyStorageKey = `${STORAGE_PREFIX}syncKey`;
+  const syncTombstonesStorageKey = `${STORAGE_PREFIX}removedBookmarks`;
+  const syncKeyPattern = /^[A-Za-z0-9_-]{32,128}$/;
+  const syncDebounceMs = 1500;
+  const syncPullIntervalMs = 30 * 1000;
+  const syncTombstonesLimit = 200;
+  const syncExportFormat = "signal-export";
+  const syncExportVersion = 1;
   const loadedAppVersion = document.body.dataset.appVersion || "";
   const updateCheckIntervalMs = 15 * 60 * 1000;
 
@@ -205,6 +223,22 @@
   let currentPreviewBlocks = [];
   let personalizedActive = false;
   let installPromptHidden = loadInstallPromptHidden();
+  // Anonymous multi-device sync (issue #46). "applyingSyncState" suppresses
+  // the dirty/push hooks while merged state is written back to localStorage,
+  // so applying a pull never echoes straight back as a push.
+  let syncKey = loadSyncKey();
+  let syncTombstones = loadSyncTombstones();
+  let applyingSyncState = false;
+  let localStateUpdatedAt = "";
+  let localPreferencesUpdatedAt = "";
+  // Bumped by every local change so a sync response computed before that
+  // change is never applied over it (and the change is pushed next).
+  let localChangeCount = 0;
+  let syncDirty = false;
+  let syncInFlight = false;
+  let syncPendingPush = false;
+  let syncPushTimer = null;
+  let lastSyncAttemptAt = 0;
   let activeQuery = (searchInput?.value || "").trim();
   let searchOpen = Boolean(activeQuery);
   let loadedCount = cardsGrid
@@ -401,6 +435,19 @@
     }
   }
 
+  function normalizeVisitedList(rawValues, limit = visitedLinksLimit) {
+    const values = Array.isArray(rawValues) ? rawValues : [];
+    const seen = new Set();
+    const out = [];
+    for (const value of values) {
+      const href = normalizeVisitedHref(value);
+      if (!href || seen.has(href)) continue;
+      seen.add(href);
+      out.push(href);
+    }
+    return out.slice(-limit);
+  }
+
   function loadVisitedLinks() {
     try {
       const parsed = JSON.parse(
@@ -426,6 +473,7 @@
       visitedLinksStorageKey,
       JSON.stringify(visitedLinks.slice(-visitedLinksLimit)),
     );
+    markLocalStateChanged();
   }
 
   function applyVisitedLinkState() {
@@ -497,6 +545,7 @@
       bookmarksStorageKey,
       JSON.stringify(bookmarks.slice(-bookmarksLimit)),
     );
+    markLocalStateChanged();
   }
 
   function loadBookmarksEnabled() {
@@ -509,6 +558,7 @@
 
   function persistBookmarksEnabled(next) {
     localStorage.setItem(bookmarksEnabledStorageKey, next ? "true" : "false");
+    markPreferencesChanged();
   }
 
   function isBookmarked(rawUrl) {
@@ -561,9 +611,14 @@
     const index = bookmarks.findIndex((bookmark) => bookmark.url === url);
     let saved;
     if (index >= 0) {
+      const removed = bookmarks[index];
       bookmarks.splice(index, 1);
+      // Tombstone so the removal beats an older copy of this bookmark on
+      // another device during the next merge.
+      rememberBookmarkRemoval(url, removed?.savedAt);
       saved = false;
     } else {
+      forgetBookmarkRemoval(url);
       bookmarks.push({
         ...data,
         url,
@@ -790,10 +845,12 @@
       sourceConfigStorageKey,
       JSON.stringify(selectedSources),
     );
+    markPreferencesChanged();
   }
 
   function persistUIDensity() {
     localStorage.setItem(densityConfigStorageKey, uiDensity);
+    markPreferencesChanged();
   }
 
   function loadInterests() {
@@ -807,6 +864,7 @@
 
   function persistInterests(next) {
     localStorage.setItem(interestsStorageKey, next);
+    markPreferencesChanged();
   }
 
   function loadAiPersonalizationEnabled() {
@@ -819,6 +877,7 @@
 
   function persistAiPersonalizationEnabled(next) {
     localStorage.setItem(aiPersonalizationStorageKey, next ? "true" : "false");
+    markPreferencesChanged();
   }
 
   function loadArticlePreviewEnabled() {
@@ -831,6 +890,7 @@
 
   function persistArticlePreviewEnabled(next) {
     localStorage.setItem(articlePreviewStorageKey, next ? "true" : "false");
+    markPreferencesChanged();
   }
 
   function loadMermaidEnabled() {
@@ -843,6 +903,7 @@
 
   function persistMermaidEnabled(next) {
     localStorage.setItem(mermaidStorageKey, next ? "true" : "false");
+    markPreferencesChanged();
   }
 
   function loadInstallPromptHidden() {
@@ -3070,6 +3131,7 @@
     root.dataset.theme = resolveTheme(themePreference);
     if (persist) {
       localStorage.setItem(themeStorageKey, themePreference);
+      markPreferencesChanged();
     }
     syncThemeOptions();
     syncThemeColor();
@@ -3416,6 +3478,472 @@
     }
   }
 
+  // ---------------------------------------------------------------------
+  // Anonymous multi-device sync and JSON export/import (issue #46).
+  //
+  // localStorage stays the source of truth — everything below is
+  // opportunistic, and a missing or failing sync key never blocks the app.
+  // The key is generated locally, sent only in the X-Sync-Key request header
+  // (never a URL, which gets logged), and the Worker stores just its hash.
+  // PUT sends this device's blob; the Worker merges it with the stored copy
+  // (bookmarks union by URL, preferences last-write-wins) and returns the
+  // result, which is applied back into local storage.
+  // ---------------------------------------------------------------------
+
+  function loadSyncKey() {
+    try {
+      const stored = (localStorage.getItem(syncKeyStorageKey) || "").trim();
+      return syncKeyPattern.test(stored) ? stored : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function isValidSyncKey(value) {
+    return syncKeyPattern.test(value);
+  }
+
+  function persistSyncKey(next) {
+    try {
+      if (next) {
+        localStorage.setItem(syncKeyStorageKey, next);
+      } else {
+        localStorage.removeItem(syncKeyStorageKey);
+      }
+    } catch {
+      // Storage unavailable (private mode): sync simply stays off.
+    }
+  }
+
+  // 32 random bytes as unpadded base64url — 256 bits of entropy, so the key
+  // cannot be guessed or enumerated.
+  function generateSyncKey() {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const alphabet =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let out = "";
+    for (let index = 0; index < bytes.length; index += 3) {
+      const b0 = bytes[index];
+      const b1 = index + 1 < bytes.length ? bytes[index + 1] : 0;
+      const b2 = index + 2 < bytes.length ? bytes[index + 2] : 0;
+      out += alphabet[b0 >> 2];
+      out += alphabet[((b0 & 3) << 4) | (b1 >> 4)];
+      if (index + 1 < bytes.length) {
+        out += alphabet[((b1 & 15) << 2) | (b2 >> 6)];
+      }
+      if (index + 2 < bytes.length) {
+        out += alphabet[b2 & 63];
+      }
+    }
+    return out;
+  }
+
+  function loadSyncTombstones() {
+    try {
+      const parsed = JSON.parse(
+        localStorage.getItem(syncTombstonesStorageKey) || "null",
+      );
+      return normalizeSyncTombstones(parsed);
+    } catch {
+      return [];
+    }
+  }
+
+  function normalizeSyncTombstones(rawValues) {
+    const values = Array.isArray(rawValues) ? rawValues : [];
+    const byUrl = new Map();
+    for (const value of values) {
+      if (!value || typeof value !== "object") continue;
+      const url = normalizeVisitedHref(value.url);
+      const removedAt =
+        typeof value.removedAt === "string" && value.removedAt !== ""
+          ? value.removedAt
+          : "";
+      if (!url || !removedAt) continue;
+      const existing = byUrl.get(url);
+      if (!existing || removedAt >= existing.removedAt) {
+        byUrl.set(url, { url, removedAt });
+      }
+    }
+    return Array.from(byUrl.values())
+      .sort((a, b) => a.removedAt.localeCompare(b.removedAt))
+      .slice(-syncTombstonesLimit);
+  }
+
+  function persistSyncTombstones() {
+    localStorage.setItem(
+      syncTombstonesStorageKey,
+      JSON.stringify(syncTombstones),
+    );
+    markLocalStateChanged();
+  }
+
+  function rememberBookmarkRemoval(url, savedAt) {
+    const now = new Date().toISOString();
+    // A removal must beat the copy it removes even when that copy's savedAt
+    // came from a device whose clock runs ahead, so never timestamp the
+    // tombstone earlier than savedAt + 1ms.
+    const savedMs = Date.parse(savedAt || "");
+    const removedAt =
+      Number.isNaN(savedMs) || savedMs < Date.parse(now)
+        ? now
+        : new Date(savedMs + 1).toISOString();
+    syncTombstones = normalizeSyncTombstones([
+      ...syncTombstones.filter((entry) => entry.url !== url),
+      { url, removedAt },
+    ]);
+    persistSyncTombstones();
+  }
+
+  function forgetBookmarkRemoval(url) {
+    const next = syncTombstones.filter((entry) => entry.url !== url);
+    if (next.length === syncTombstones.length) return;
+    syncTombstones = next;
+    persistSyncTombstones();
+  }
+
+  function markLocalStateChanged() {
+    if (applyingSyncState) return;
+    localStateUpdatedAt = new Date().toISOString();
+    localChangeCount += 1;
+    syncDirty = true;
+    scheduleSyncPush();
+  }
+
+  // Interests and preferences share one last-write-wins clock so a bookmark
+  // change on an older device cannot roll back a newer settings change.
+  function markPreferencesChanged() {
+    if (applyingSyncState) return;
+    localStateUpdatedAt = new Date().toISOString();
+    localPreferencesUpdatedAt = localStateUpdatedAt;
+    localChangeCount += 1;
+    syncDirty = true;
+    scheduleSyncPush();
+  }
+
+  function scheduleSyncPush() {
+    if (!syncKey || applyingSyncState) return;
+    if (syncPushTimer !== null) {
+      window.clearTimeout(syncPushTimer);
+    }
+    syncPushTimer = window.setTimeout(() => {
+      syncPushTimer = null;
+      void runSync({ push: true });
+    }, syncDebounceMs);
+  }
+
+  function currentSyncPreferences() {
+    return {
+      theme: themePreference,
+      density: uiDensity,
+      sources: selectedSources.slice(),
+      aiPersonalizationEnabled,
+      articlePreviewEnabled,
+      mermaidEnabled,
+      bookmarksEnabled,
+    };
+  }
+
+  function buildLocalSyncBlob() {
+    return {
+      version: 1,
+      updatedAt: localStateUpdatedAt || new Date(0).toISOString(),
+      preferencesUpdatedAt:
+        localPreferencesUpdatedAt || new Date(0).toISOString(),
+      bookmarks: bookmarks.slice(),
+      removedBookmarks: syncTombstones.slice(),
+      visited: visitedLinks.slice(),
+      interests,
+      preferences: currentSyncPreferences(),
+    };
+  }
+
+  function setSyncStatus(message) {
+    if (syncStatus) syncStatus.textContent = message;
+  }
+
+  function syncSyncControls() {
+    if (syncKeyDisplay) syncKeyDisplay.value = syncKey;
+    if (syncKeyInput) syncKeyInput.value = "";
+    if (!syncKey) {
+      setSyncStatus(
+        "Sync is off. This device works fully offline without a key.",
+      );
+    }
+  }
+
+  function syncClockLabel() {
+    return new Date().toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
+
+  function applySyncedState(rawBlob) {
+    if (!rawBlob || typeof rawBlob !== "object") return;
+    const nextBookmarks = (
+      Array.isArray(rawBlob.bookmarks) ? rawBlob.bookmarks : []
+    )
+      .map(normalizeBookmark)
+      .filter(Boolean)
+      .slice(-bookmarksLimit);
+    const nextTombstones = normalizeSyncTombstones(rawBlob.removedBookmarks);
+    const nextVisited = normalizeVisitedList(rawBlob.visited);
+    const prefs =
+      rawBlob.preferences && typeof rawBlob.preferences === "object"
+        ? rawBlob.preferences
+        : {};
+    const nextSourcesRaw = normalizeSelectedSources(prefs.sources);
+    const nextSources =
+      nextSourcesRaw.length > 0 ? nextSourcesRaw : [...availableSources];
+    const nextDensity = normalizeUIDensity(prefs.density);
+    const nextTheme = normalizeThemePreference(prefs.theme);
+    const nextInterests =
+      typeof rawBlob.interests === "string"
+        ? rawBlob.interests.trim().slice(0, interestsMaxLength)
+        : interests;
+    const nextAi = prefs.aiPersonalizationEnabled === true;
+    const nextArticlePreview = prefs.articlePreviewEnabled === true;
+    const nextMermaid = prefs.mermaidEnabled === true;
+    const nextBookmarksEnabled = prefs.bookmarksEnabled === true;
+
+    const sourcesChanged = nextSources.join(",") !== selectedSources.join(",");
+    const interestsChanged = nextInterests !== interests;
+    const personalizationChanged =
+      nextAi !== aiPersonalizationEnabled || interestsChanged;
+
+    applyingSyncState = true;
+    try {
+      bookmarks = nextBookmarks;
+      persistBookmarks();
+      syncTombstones = nextTombstones;
+      persistSyncTombstones();
+      visitedLinks = nextVisited;
+      persistVisitedLinks();
+      interests = nextInterests;
+      persistInterests(interests);
+      aiPersonalizationEnabled = nextAi;
+      persistAiPersonalizationEnabled(aiPersonalizationEnabled);
+      articlePreviewEnabled = nextArticlePreview;
+      persistArticlePreviewEnabled(articlePreviewEnabled);
+      mermaidEnabled = nextMermaid;
+      persistMermaidEnabled(mermaidEnabled);
+      bookmarksEnabled = nextBookmarksEnabled;
+      persistBookmarksEnabled(bookmarksEnabled);
+      selectedSources = nextSources;
+      persistSelectedSources();
+      uiDensity = nextDensity;
+      persistUIDensity();
+      themePreference = nextTheme;
+      localStorage.setItem(themeStorageKey, themePreference);
+    } finally {
+      applyingSyncState = false;
+    }
+
+    applyTheme(nextTheme, { persist: false });
+    applyUIDensity(nextDensity, { persist: false });
+    applyArticlePreviewEnabledState();
+    syncConfigOptions();
+    syncDensityOptions();
+    syncPersonalizationOptions();
+    syncArticlePreviewOption();
+    syncMermaidOption();
+    syncBookmarksOption();
+    syncSyncControls();
+    const previousFilter = activeFilter;
+    ensureActiveFilterIsVisible();
+    renderFilters();
+    renderSearch();
+    if (activeFilter !== previousFilter) updateURL();
+    applyVisitedLinkState();
+    applyBookmarkState();
+    if (activeFilter === "saved") {
+      renderSavedFeed({ query: activeQuery });
+    }
+    if (
+      sourcesChanged ||
+      interestsChanged ||
+      personalizationChanged ||
+      activeFilter !== previousFilter
+    ) {
+      if (browserOnline) {
+        refetchCurrentView({ loadingMessage: "Applying synced settings…" }).catch(
+          () => {},
+        );
+      }
+    }
+  }
+
+  async function syncRequest(method, payload) {
+    const response = await fetch("/api/state", {
+      method,
+      headers: {
+        Accept: "application/json",
+        "X-Sync-Key": syncKey,
+        ...(payload ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(payload ? { body: JSON.stringify(payload) } : {}),
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      const error = new Error(`sync failed: ${response.status}`);
+      error.syncStatus = response.status;
+      throw error;
+    }
+    return response.json();
+  }
+
+  // A pull applies the server's merged view; a push sends this device's blob
+  // and applies the merge the server returns. Concurrent changes on another
+  // device therefore arrive on the next pull without ever replacing the
+  // whole blob blind.
+  async function runSync({ push = false } = {}) {
+    if (!syncKey) return;
+    if (syncInFlight) {
+      if (push) syncPendingPush = true;
+      return;
+    }
+    syncInFlight = true;
+    lastSyncAttemptAt = Date.now();
+    if (push) setSyncStatus("Syncing…");
+    try {
+      if (!push) {
+        const pulled = await syncRequest("GET");
+        // Never apply a pull over unpushed local changes — the PUT below
+        // merges them server-side and returns the combined state instead.
+        if (pulled?.found && pulled.blob && !syncDirty) {
+          applySyncedState(pulled.blob);
+        }
+      }
+      if (push || syncDirty) {
+        const changeCountAtSend = localChangeCount;
+        const saved = await syncRequest("PUT", {
+          blob: buildLocalSyncBlob(),
+        });
+        if (localChangeCount === changeCountAtSend) {
+          syncDirty = false;
+          if (saved?.blob) applySyncedState(saved.blob);
+        } else {
+          // A change landed while the push was in flight; applying this
+          // response would drop it, so publish it with the next push.
+          syncPendingPush = true;
+        }
+      }
+      setSyncStatus(`Synced at ${syncClockLabel()}.`);
+    } catch (error) {
+      setSyncStatus(
+        error?.syncStatus === 429
+          ? "Sync is busy right now — changes stay saved on this device."
+          : "Sync is unavailable right now; changes stay saved on this device.",
+      );
+    } finally {
+      syncInFlight = false;
+      if (syncPendingPush) {
+        syncPendingPush = false;
+        scheduleSyncPush();
+      }
+    }
+  }
+
+  function maybeSyncNow() {
+    if (!syncKey || document.visibilityState === "hidden") return;
+    if (Date.now() - lastSyncAttemptAt < syncPullIntervalMs) return;
+    void runSync();
+  }
+
+  function buildExportDocument() {
+    return {
+      format: syncExportFormat,
+      version: syncExportVersion,
+      exportedAt: new Date().toISOString(),
+      bookmarks,
+      visited: visitedLinks,
+      interests,
+      preferences: currentSyncPreferences(),
+    };
+  }
+
+  function exportReadingState() {
+    const json = JSON.stringify(buildExportDocument(), null, 2);
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `signal-export-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("Exported reading state");
+  }
+
+  // Import merges bookmarks and visited links by URL and applies the file's
+  // interests/preferences; nothing already saved is dropped.
+  async function importReadingState(file) {
+    if (!file) return;
+    let parsed;
+    try {
+      const text = await file.text();
+      if (text.length > 2 * 1024 * 1024) {
+        throw new Error("backup too large");
+      }
+      parsed = JSON.parse(text);
+    } catch {
+      showToast("That file is not a readable backup", "error");
+      return;
+    }
+    if (
+      !parsed ||
+      parsed.format !== syncExportFormat ||
+      parsed.version !== syncExportVersion ||
+      !Array.isArray(parsed.bookmarks) ||
+      !Array.isArray(parsed.visited)
+    ) {
+      showToast("That file is not a signal export", "error");
+      return;
+    }
+
+    const mergedBookmarks = bookmarks.slice();
+    let added = 0;
+    for (const value of parsed.bookmarks) {
+      const bookmark = normalizeBookmark(value);
+      if (!bookmark) continue;
+      const index = mergedBookmarks.findIndex(
+        (entry) => entry.url === bookmark.url,
+      );
+      if (index >= 0) {
+        if (bookmark.savedAt >= mergedBookmarks[index].savedAt) {
+          mergedBookmarks[index] = bookmark;
+        }
+        continue;
+      }
+      mergedBookmarks.push(bookmark);
+      added += 1;
+    }
+
+    applySyncedState({
+      version: 1,
+      bookmarks: mergedBookmarks.slice(-bookmarksLimit),
+      removedBookmarks: syncTombstones,
+      visited: normalizeVisitedList([...visitedLinks, ...parsed.visited]),
+      interests:
+        typeof parsed.interests === "string" ? parsed.interests : interests,
+      preferences:
+        parsed.preferences && typeof parsed.preferences === "object"
+          ? parsed.preferences
+          : currentSyncPreferences(),
+    });
+    // The import is an explicit local change even though applySyncedState
+    // suppressed the per-persist dirty hooks.
+    markPreferencesChanged();
+    showToast(
+      added > 0
+        ? `Imported ${added} new bookmark${added === 1 ? "" : "s"}`
+        : "Import applied",
+    );
+  }
+
   function openConfigDialog() {
     syncConfigOptions();
     syncDensityOptions();
@@ -3423,6 +3951,7 @@
     syncPersonalizationOptions();
     syncArticlePreviewOption();
     syncMermaidOption();
+    syncSyncControls();
     configDialog?.querySelector(".config-tab-panels")?.scrollTo({ top: 0 });
     if (typeof configDialog?.showModal === "function" && !configDialog.open) {
       configDialog.showModal();
@@ -3682,6 +4211,70 @@
       }
     });
   }
+
+  if (syncGenerateKeyButton) {
+    syncGenerateKeyButton.addEventListener("click", () => {
+      syncKey = generateSyncKey();
+      persistSyncKey(syncKey);
+      syncSyncControls();
+      showToast("Sync key created");
+      void runSync({ push: true });
+    });
+  }
+
+  if (syncCopyKeyButton) {
+    syncCopyKeyButton.addEventListener("click", async () => {
+      if (!syncKey) {
+        showToast("Create a sync key first", "error");
+        return;
+      }
+      const copied = await copyText(syncKey);
+      showToast(
+        copied ? "Sync key copied" : "Couldn't copy the key",
+        copied ? "success" : "error",
+      );
+    });
+  }
+
+  if (syncApplyKeyButton) {
+    syncApplyKeyButton.addEventListener("click", () => {
+      const next = (syncKeyInput?.value || "").trim();
+      if (!isValidSyncKey(next)) {
+        showToast("That doesn't look like a sync key", "error");
+        return;
+      }
+      syncKey = next;
+      persistSyncKey(syncKey);
+      syncSyncControls();
+      showToast("Sync key saved");
+      // Pushing merges with the key's stored blob server-side, so entering a
+      // key never replaces what the other device already saved.
+      void runSync({ push: true });
+    });
+  }
+
+  if (syncStopButton) {
+    syncStopButton.addEventListener("click", () => {
+      if (!syncKey) {
+        showToast("Sync is already off", "error");
+        return;
+      }
+      syncKey = "";
+      persistSyncKey("");
+      syncSyncControls();
+      showToast("Sync disabled on this device");
+    });
+  }
+
+  exportButton?.addEventListener("click", exportReadingState);
+
+  importButton?.addEventListener("click", () => importInput?.click());
+
+  importInput?.addEventListener("change", () => {
+    const file = importInput.files?.[0];
+    importInput.value = "";
+    if (file) void importReadingState(file);
+  });
 
   configTabs.forEach((tab, index) => {
     tab.addEventListener("click", () => {
@@ -3958,6 +4551,13 @@
     refetchCurrentViewAfterReconnect().catch(() => {});
   });
 
+  // Sync is opportunistic: pull when the app becomes visible again, when the
+  // network returns, and once at startup. maybeSyncNow throttles pulls so a
+  // quick tab switch does not cost a request.
+  window.addEventListener("online", maybeSyncNow);
+  window.addEventListener("pageshow", maybeSyncNow);
+  document.addEventListener("visibilitychange", maybeSyncNow);
+
   window.addEventListener("storage", (event) => {
     if (event.key !== bookmarksStorageKey) return;
     bookmarks = loadBookmarks();
@@ -4027,6 +4627,8 @@
   setRefreshButtonLoading(false);
   renderConnectionIndicator();
   dismissBootVeil();
+  syncSyncControls();
+  maybeSyncNow();
 
   if (shouldBootstrapRefetch) {
     refetchCurrentView({ loadingMessage: "Loading feed…" }).catch(() => {

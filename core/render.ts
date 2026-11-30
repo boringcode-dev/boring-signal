@@ -195,7 +195,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
-    <script src="/static/app.js?v=119" defer></script>
+    <script src="/static/app.js?v=122" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -294,11 +294,12 @@ export function renderIndexPage(data: PageData): string {
             </svg>
           </button>
         </div>
-        <p class="config-dialog-copy">Adjust appearance, reading, personalization, and sources.</p>
+        <p class="config-dialog-copy">Adjust appearance, reading, personalization, sources, and sync.</p>
         <div class="config-tabs" role="tablist" aria-label="Settings sections">
           <button class="config-tab" id="config-tab-appearance" type="button" role="tab" aria-selected="true" aria-controls="config-panel-appearance" data-config-tab="appearance">Appearance</button>
           <button class="config-tab" id="config-tab-reading" type="button" role="tab" aria-selected="false" aria-controls="config-panel-reading" data-config-tab="reading" tabindex="-1">Reading</button>
           <button class="config-tab" id="config-tab-sources" type="button" role="tab" aria-selected="false" aria-controls="config-panel-sources" data-config-tab="sources" tabindex="-1">Sources</button>
+          <button class="config-tab" id="config-tab-sync" type="button" role="tab" aria-selected="false" aria-controls="config-panel-sync" data-config-tab="sync" tabindex="-1">Sync</button>
         </div>
         <div class="config-tab-panels">
         <div class="config-tab-panel" id="config-panel-appearance" role="tabpanel" aria-labelledby="config-tab-appearance" data-config-panel="appearance">
@@ -448,6 +449,36 @@ export function renderIndexPage(data: PageData): string {
               </span>
             </label>
           </div>
+        </section>
+        </div>
+        <div class="config-tab-panel" id="config-panel-sync" role="tabpanel" aria-labelledby="config-tab-sync" data-config-panel="sync" hidden>
+        <section class="config-section" aria-labelledby="config-sync-title">
+          <div class="config-section-header">
+            <h3 id="config-sync-title" class="config-section-title">Sync across devices</h3>
+            <p class="config-section-copy">Keep bookmarks, visited links, interests, and settings aligned between this device and your others. There is no account — the key is the only credential. Anyone who has it can read and change the synced copy; if you lose it, the synced copy is unreachable.</p>
+          </div>
+          <input class="interests-input" type="text" data-sync-key-display readonly aria-label="Current sync key" placeholder="No sync key yet" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <div class="config-dialog-actions">
+            <button class="dialog-button" type="button" data-sync-copy>Copy key</button>
+            <button class="dialog-button dialog-button-primary" type="button" data-sync-generate>New key</button>
+          </div>
+          <input class="interests-input" type="text" data-sync-key-input placeholder="Paste a key from another device" aria-label="Key from another device" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <div class="config-dialog-actions">
+            <button class="dialog-button" type="button" data-sync-stop>Stop syncing</button>
+            <button class="dialog-button dialog-button-primary" type="button" data-sync-apply>Use key</button>
+          </div>
+          <p class="config-section-copy" data-sync-status role="status" aria-live="polite">Sync is off. This device works fully offline without a key.</p>
+        </section>
+        <section class="config-section" aria-labelledby="config-export-title">
+          <div class="config-section-header">
+            <h3 id="config-export-title" class="config-section-title">Export and import</h3>
+            <p class="config-section-copy">Download a JSON backup of bookmarks, visited links, interests, and preferences, or import one on another device. OPML export arrives with custom feeds.</p>
+          </div>
+          <div class="config-dialog-actions">
+            <button class="dialog-button" type="button" data-export-button>Export JSON</button>
+            <button class="dialog-button dialog-button-primary" type="button" data-import-button>Import JSON</button>
+          </div>
+          <input class="sr-only" type="file" accept="application/json,.json" data-import-input aria-hidden="true" tabindex="-1" />
         </section>
         </div>
         </div>
