@@ -10,6 +10,8 @@
 | [`core/render.ts`](../core/render.ts)                                                 | Server-side HTML rendering for the feed UI.                                                   |
 | [`core/preview.ts`](../core/preview.ts)                                               | Reader-view URL validation, guarded article fetch, and rich text/image/table extraction.      |
 | [`core/previewMarkdown.ts`](../core/previewMarkdown.ts)                               | Validated Markdown-to-`PreviewBlock` mapping for the optional platform fallback.              |
+| [`core/mcp.ts`](../core/mcp.ts)                                                       | Read-only MCP JSON-RPC handling, protocol negotiation, and tool mapping.                      |
+| [`core/llms.ts`](../core/llms.ts)                                                     | `/llms.txt` generator documenting the public API for agents.                                  |
 | [`core/sources/`](../core/sources)                                                    | Upstream source adapters plus shared HTTP/HTML parsing helpers.                                |
 | [`platforms/cloudflare/src/index.ts`](../platforms/cloudflare/src/index.ts)           | Worker request router and scheduled entrypoint.                                               |
 | [`platforms/cloudflare/src/repository.ts`](../platforms/cloudflare/src/repository.ts) | D1-backed `FeedRepository` implementation.                                                    |
@@ -21,7 +23,7 @@
 
 ## Runtime flow
 
-1. The Worker handles `/`, `/api/items`, `/api/preview`, `/api/refresh`, and `/healthz`.
+1. The Worker handles `/`, `/api/items`, `/api/preview`, `/api/refresh`, `/healthz`, `/mcp`, and `/llms.txt`.
 2. Source adapters fetch upstream content and normalize it into `FeedItem` values.
 3. Snapshots are upserted into D1 by `(source, external_id)`.
 4. The service layer turns stored items into card summaries and HTML/JSON responses.
@@ -111,3 +113,23 @@ The optional article preview is served by `GET /api/preview?url=…`.
 - Successful previews are edge-cached for 30 minutes (empty results for 5 minutes) via the Cache API; cache-miss requests are limited to 20 per minute per IP. The browser-facing response is `private, no-store`, so the CDN cannot extend the client TTL.
 
 See [RUNBOOK.md](RUNBOOK.md) for failure modes.
+
+## MCP endpoint
+
+`POST /mcp` exposes the stored feed to agents over MCP Streamable HTTP.
+`core/mcp.ts` maps three read-only tools onto the same repository queries and
+card JSON as `/api/items`:
+
+- `search_items` — query, optional source filter, and limit over stored items
+- `get_item` — one item by exact stored URL or by `<source> <external_id>` key
+- `list_sources` — source keys, labels, item counts, and last refresh
+
+The endpoint is stateless and dual-era: it serves the `2026-07-28` protocol
+(per-request `_meta`, mandatory `server/discover`, `resultType` on results)
+and the legacy `initialize` handshake for `2025-11-25` and earlier. It never
+fetches an arbitrary URL: every tool answers from D1 rows, and an unknown URL
+is a tool error. `platforms/cloudflare/src/mcp.ts` adds Origin validation
+(DNS-rebinding protection), CORS, a 64 KB body cap, and the shared per-IP
+rate limiter (60 requests per minute, namespace `mcp`). `GET` and `DELETE`
+return `405`; `OPTIONS` answers CORS preflight. `core/llms.ts` generates
+`GET /llms.txt`, which documents these endpoints and tools for agents.

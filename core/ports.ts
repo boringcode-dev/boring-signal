@@ -35,6 +35,12 @@ export interface FeedRepository {
    * the preview endpoint must not become an open proxy for arbitrary URLs.
    */
   findItemByUrl(url: string): Promise<FeedItem | null>;
+  /**
+   * Returns the stored item whose (source, externalId) pair matches, or
+   * null. Used by the MCP get_item tool's `item_key` lookup; like
+   * findItemByUrl it only ever answers from stored rows.
+   */
+  findItemByKey(source: string, externalId: string): Promise<FeedItem | null>;
   listFeedItems(
     limit: number,
     offset: number,

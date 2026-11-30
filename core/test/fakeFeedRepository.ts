@@ -52,6 +52,10 @@ export class FakeFeedRepository implements FeedRepository {
     return null;
   }
 
+  async findItemByKey(): Promise<FeedItem | null> {
+    return null;
+  }
+
   async listFeedItems(): Promise<FeedItem[]> {
     return [];
   }

@@ -181,6 +181,19 @@ export class D1Repository implements FeedRepository {
     return row ? rowToFeedItem(row) : null;
   }
 
+  async findItemByKey(
+    source: string,
+    externalId: string,
+  ): Promise<FeedItem | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT ${ITEM_COLUMNS} FROM items WHERE source = ? AND external_id = ? LIMIT 1`,
+      )
+      .bind(source, externalId)
+      .first<ItemRow>();
+    return row ? rowToFeedItem(row) : null;
+  }
+
   async listFeedItems(
     limit: number,
     offset: number,

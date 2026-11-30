@@ -72,6 +72,21 @@ With real Workers AI credentials, exercise `/api/personalize` with two paraphras
 
 1000/source was sized against rows-read cost, not disk: `listFeedItems` reads every row matching its WHERE clause with no SQL `LIMIT` (sorting/pagination happens in memory — see `core/sources/listInMemory.ts`), so an unfiltered home-page hit reads `sources × cap` rows from D1 every time. At 3 sources × 1000 that's 3,000 rows/request — cheap in isolation, but worth keeping in mind against D1 Free's 5M-rows-read/day budget if traffic grows or source count grows well past 3. Raising the cap or adding more sources should come with either moving sort/pagination into SQL (the existing `idx_items_feed_order` index already matches the sort order but is unused by the current query shape) or checking D1 Free's rows-read budget isn't at risk.
 
+## MCP endpoint and llms.txt
+
+`POST /mcp` is a stateless, read-only MCP server (`core/mcp.ts`) over Streamable HTTP. It answers from D1 only — `get_item` matches an exact stored URL or `<source> <external_id>` key and never fetches the URL. Verify locally with:
+
+```bash
+npm run db:migrate:local
+npm run dev
+curl -s http://127.0.0.1:8788/mcp \
+  -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+curl -s http://127.0.0.1:8788/llms.txt
+```
+
+A `403` means the request's `Origin` was not this deployment's origin or a localhost development origin. A `429` means the per-IP limiter (60 per minute, namespace `mcp`) rejected the request. `GET`/`DELETE` return `405`; that is expected, since the endpoint is POST-only.
+
 ## Reading cron execution history
 
 Use Cloudflare dashboard → Workers & Pages → `boring-signal` → Triggers → Cron Triggers, or `wrangler tail` while a scheduled run is expected, to confirm `sync_state.last_attempt_at` is updating without user-triggered traffic.

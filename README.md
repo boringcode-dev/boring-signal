@@ -298,6 +298,24 @@ Returns a `For You` ranking for an interests string. Cache-miss requests are lim
 
 Triggers an immediate upstream refresh across all sources and returns per-source outcomes.
 
+### `GET /llms.txt`
+
+A plain-text index of the public API for agents: endpoints, parameters, response shapes, MCP tools, and rate limits.
+
+### `POST /mcp`
+
+Read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint over Streamable HTTP (stateless; `GET` and `DELETE` return `405`). Tools:
+
+- `search_items` — search stored items by query and optional source
+- `get_item` — look up one stored item by URL or `item_key`
+- `list_sources` — list sources with item counts and last refresh
+
+Tools serve only items already stored in D1 — no tool fetches an arbitrary URL — and reuse the `/api/items` item shape. The endpoint speaks MCP `2026-07-28` (per-request metadata) and the `initialize` handshake for `2025-11-25` and earlier, and is limited to 60 requests per minute per IP. Connect with:
+
+```bash
+claude mcp add --transport http signal https://signal.boringcode.dev/mcp
+```
+
 ### `POST /internal/refresh/:source`
 
 Internal fan-out route used by the Worker itself. It requires the `X-Refresh-Secret` header and is not intended for external callers.
