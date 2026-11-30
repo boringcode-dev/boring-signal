@@ -6,6 +6,7 @@
 
 import type { FeedItem, SyncState } from "../../../core/domain.ts";
 import type { FeedRepository } from "../../../core/ports.ts";
+import { collapseClusterItems } from "../../../core/personalize/cluster.ts";
 import { itemKey } from "../../../core/personalize/rank.ts";
 import {
   fetchedAtForView,
@@ -28,6 +29,8 @@ interface ItemRow {
   metadata_json: string;
   first_seen_at: string;
   last_seen_at: string;
+  cluster_id: string | null;
+  cluster_size: number;
 }
 
 interface RankingItemRow extends ItemRow {
@@ -43,7 +46,7 @@ interface SyncStateRow {
 }
 
 const ITEM_COLUMNS =
-  "source, external_id, title, url, summary, author, score, comments_url, published_at, source_rank, metadata_json, first_seen_at, last_seen_at";
+  "source, external_id, title, url, summary, author, score, comments_url, published_at, source_rank, metadata_json, first_seen_at, last_seen_at, cluster_id, cluster_size";
 // Only listFeedItemsForRanking needs embedding_json — keeping it off the
 // base ITEM_COLUMNS list means the home page and /api/items don't pay for
 // reading every item's (multi-KB) vector on every request.
@@ -62,8 +65,8 @@ export class D1Repository implements FeedRepository {
       INSERT INTO items (
         source, external_id, title, url, summary, author, score, comments_url,
         published_at, source_rank, metadata_json, embedding_json, embedding_model,
-        first_seen_at, last_seen_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        cluster_id, first_seen_at, last_seen_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(source, external_id) DO UPDATE SET
         title = excluded.title,
         url = excluded.url,
@@ -76,6 +79,7 @@ export class D1Repository implements FeedRepository {
         metadata_json = excluded.metadata_json,
         embedding_json = coalesce(excluded.embedding_json, items.embedding_json),
         embedding_model = coalesce(excluded.embedding_model, items.embedding_model),
+        cluster_id = coalesce(items.cluster_id, excluded.cluster_id),
         last_seen_at = excluded.last_seen_at,
         updated_at = items.updated_at
     `);
@@ -95,11 +99,13 @@ export class D1Repository implements FeedRepository {
         JSON.stringify(item.metadata ?? {}),
         vector ? JSON.stringify(vector) : null,
         vector ? EMBEDDING_MODEL_ID : null,
+        item.clusterId ?? null,
         fetchedAtIso,
         fetchedAtIso,
         fetchedAtIso,
       );
     });
+    const clusterIds = distinctClusterIds(items);
 
     const upsertSyncState = this.db
       .prepare(
@@ -115,7 +121,11 @@ export class D1Repository implements FeedRepository {
       )
       .bind(source, fetchedAtIso, fetchedAtIso, items.length);
 
-    await this.db.batch([...statements, upsertSyncState]);
+    await this.db.batch([
+      ...statements,
+      upsertSyncState,
+      ...(clusterIds.length > 0 ? [this.clusterSizeStatement(clusterIds)] : []),
+    ]);
   }
 
   async recordFailure(
@@ -212,7 +222,11 @@ export class D1Repository implements FeedRepository {
     const items = sortFeedItems(
       results.map((row) => rowToFeedItem(row, source)),
     );
-    return paginate(items, limit, offset);
+    // The All view shows one card per cluster; explicit source views keep
+    // every item, and their cluster ids are not rendered.
+    const shaped =
+      source.trim() === "" ? collapseClusterItems(items) : items;
+    return paginate(shaped, limit, offset);
   }
 
   async countTotalItems(): Promise<number> {
@@ -253,6 +267,18 @@ export class D1Repository implements FeedRepository {
     `,
       )
       .bind(maxPerSource)
+      .run();
+    // Dropping members can shrink or dissolve clusters; recompute the stored
+    // sizes so the surviving cards stay accurate until the next refresh.
+    await this.db
+      .prepare(
+        `
+      UPDATE items SET cluster_size = (
+        SELECT COUNT(*) FROM items AS member WHERE member.cluster_id = items.cluster_id
+      )
+      WHERE cluster_id IS NOT NULL
+    `,
+      )
       .run();
     return meta.changes ?? 0;
   }
@@ -306,6 +332,122 @@ export class D1Repository implements FeedRepository {
     }
     return { items: paginate(sortFeedItems(items), limit, 0), embeddings };
   }
+
+  async listClusterPool(limit: number): Promise<FeedItem[]> {
+    const { results } = await this.db
+      .prepare(
+        `
+      SELECT ${ITEM_COLUMNS} FROM items
+      WHERE embedding_json IS NOT NULL
+      ORDER BY last_seen_at DESC
+      LIMIT ?
+    `,
+      )
+      .bind(limit)
+      .all<ItemRow>();
+    return results.map((row) => rowToFeedItem(row));
+  }
+
+  async listItemEmbeddings(
+    items: ReadonlyArray<Pick<FeedItem, "source" | "externalId">>,
+  ): Promise<Map<string, number[]>> {
+    const out = new Map<string, number[]>();
+    // D1 caps bound parameters per query; chunk the requested keys.
+    const chunkSize = 30;
+    for (let offset = 0; offset < items.length; offset += chunkSize) {
+      const chunk = items.slice(offset, offset + chunkSize);
+      const bySource = new Map<string, string[]>();
+      for (const item of chunk) {
+        const ids = bySource.get(item.source);
+        if (ids) {
+          ids.push(item.externalId);
+        } else {
+          bySource.set(item.source, [item.externalId]);
+        }
+      }
+      const conditions: string[] = [];
+      const args: unknown[] = [];
+      for (const [source, externalIds] of bySource) {
+        conditions.push(
+          `(source = ? AND external_id IN (${externalIds.map(() => "?").join(",")}))`,
+        );
+        args.push(source, ...externalIds);
+      }
+      const { results } = await this.db
+        .prepare(
+          `
+        SELECT source, external_id, embedding_json FROM items
+        WHERE embedding_json IS NOT NULL AND (${conditions.join(" OR ")})
+      `,
+        )
+        .bind(...args)
+        .all<{
+          source: string;
+          external_id: string;
+          embedding_json: string | null;
+        }>();
+      for (const row of results) {
+        if (!row.embedding_json) continue;
+        try {
+          const vector = JSON.parse(row.embedding_json);
+          if (Array.isArray(vector)) {
+            out.set(
+              itemKey({ source: row.source, externalId: row.external_id }),
+              vector,
+            );
+          }
+        } catch {
+          // Corrupt/legacy row — treat as unembedded rather than throwing.
+        }
+      }
+    }
+    return out;
+  }
+
+  async updateItemClusters(
+    assignments: ReadonlyArray<{
+      source: string;
+      externalId: string;
+      clusterId: string;
+    }>,
+  ): Promise<void> {
+    const chunkSize = 40;
+    for (let offset = 0; offset < assignments.length; offset += chunkSize) {
+      const chunk = assignments.slice(offset, offset + chunkSize);
+      const statements = chunk.map((assignment) =>
+        this.db
+          .prepare(
+            `
+        UPDATE items SET cluster_id = coalesce(cluster_id, ?)
+        WHERE source = ? AND external_id = ?
+      `,
+          )
+          .bind(
+            assignment.clusterId,
+            assignment.source,
+            assignment.externalId,
+          ),
+      );
+      const clusterIds = [...new Set(chunk.map((entry) => entry.clusterId))];
+      statements.push(this.clusterSizeStatement(clusterIds));
+      await this.db.batch(statements);
+    }
+  }
+
+  /** Recomputes `cluster_size` for every stored member of the given
+   * clusters, so joining items update the rows already on disk too. */
+  private clusterSizeStatement(clusterIds: string[]): D1PreparedStatement {
+    return this.db
+      .prepare(
+        `
+      UPDATE items SET cluster_size = (
+        SELECT COUNT(*) FROM items AS member WHERE member.cluster_id = items.cluster_id
+      )
+      WHERE cluster_id IN (${clusterIds.map(() => "?").join(",")})
+    `,
+      )
+      .bind(...clusterIds);
+  }
 }
 
 function sourceFilterClause(
@@ -344,7 +486,17 @@ function rowToFeedItem(row: ItemRow, viewSource = ""): FeedItem {
     ),
     sourceRank: row.source_rank,
     metadata: row.metadata_json ? JSON.parse(row.metadata_json) : {},
+    clusterId: row.cluster_id ?? undefined,
+    clusterSize: row.cluster_size,
   };
+}
+
+function distinctClusterIds(items: FeedItem[]): string[] {
+  const ids = new Set<string>();
+  for (const item of items) {
+    if (item.clusterId) ids.add(item.clusterId);
+  }
+  return [...ids];
 }
 
 function searchTermsSql(raw: string): string[] {
