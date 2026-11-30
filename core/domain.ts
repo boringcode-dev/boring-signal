@@ -69,3 +69,32 @@ export interface ErrorView {
   label: string;
   error: string;
 }
+
+/** A digest bullet as stored: prose plus the `itemKey()` citations that
+ * back it. Every citation in a stored digest resolved to a stored item when
+ * the digest was generated (see core/digest.ts's parseDigestResponse). */
+export interface DigestBullet {
+  text: string;
+  itemKeys: string[];
+}
+
+export interface DigestBody {
+  headline: string;
+  bullets: DigestBullet[];
+}
+
+export interface DigestRecord {
+  windowStart: string;
+  windowEnd: string;
+  sourceScope: string;
+  body: DigestBody;
+  model: string;
+  createdAt: string;
+}
+
+/** A digest bullet resolved against currently stored items, ready for the
+ * JSON API and the lead card — citations that no longer resolve are gone. */
+export interface DigestBulletView {
+  text: string;
+  items: Array<{ source: string; title: string; url: string }>;
+}

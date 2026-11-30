@@ -64,6 +64,14 @@ wrangler d1 execute boring-signal --local --config platforms/cloudflare/wrangler
 
 With real Workers AI credentials, exercise `/api/personalize` with two paraphrased interests strings (e.g. "rust and distributed systems" vs "distributed systems, rust") and confirm comparable rankings despite the literal string difference — that's the concrete capability this pipeline is meant to deliver over the old cache-key-by-literal-string approach.
 
+## Daily AI briefing
+
+`scheduled()` generates one digest per refresh window after the per-source fan-out completes — never per visitor. `platforms/cloudflare/src/digestGenerator.ts` reads the healthy sources' current items, ranks them by within-source normalized score and recency (`core/digest.ts`'s `selectDigestItems`), and makes one batched Workers AI call (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, falling back to `@cf/meta/llama-3.1-8b-instruct-fp8`). The result is stored in the `digests` table (`body_json` holds the headline, 3–5 bullets, and `itemKey` citations) and served by `GET /api/digest`, edge-cached until the next source refresh (`sync_state.last_success_at` is part of the cache key). A digest whose `window_end` already covers the latest success stamp is reused, so repeated cron firings within one window cost nothing.
+
+**Trust boundary**: upstream titles and summaries are untrusted data. `buildDigestPrompt` labels them as such, and `parseDigestResponse` drops any bullet whose `itemKey` citations do not resolve to an item that was actually in the prompt, then rejects the response entirely if fewer than 3 bullets survive. `GET /api/digest` re-resolves citations against stored rows, so a digest never links to a pruned or fabricated item. Sources whose latest attempt failed (`sync_state.last_error` set) or that returned no items are excluded from the prompt.
+
+**Cost**: one call per hourly window (plus one retry on the fallback model if the primary errors or returns invalid JSON). The prompt carries at most 20 items; output is capped at 900 tokens. Set `SIGNAL_AI_DIGEST=false` to disable generation and make `GET /api/digest` return `404` (the client then leaves the lead card hidden). Troubleshoot via the `digest_generated`, `digest_generation_invalid`, `digest_generation_failed`, and `digest_save_failed` log events.
+
 ## Weekly item-retention prune
 
 `scheduled()`'s single hourly trigger does double duty: every firing, `isWeeklyPruneWindow` checks whether `event.scheduledTime` landed on Sunday 16:00 UTC (23:00 ICT) and, if so, runs `D1Repository.pruneOldItems` before the normal refresh fan-out. It deletes all but the `SIGNAL_MAX_ITEMS_PER_SOURCE` (default 1000) most recent items per source. GitHub rows are ordered by `last_seen_at DESC`, then `source_rank ASC` within a snapshot, matching the explicit GitHub view; other sources use `coalesce(published_at, first_seen_at) DESC, ...`.

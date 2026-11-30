@@ -1,4 +1,4 @@
-import type { FeedItem, SyncState } from "../domain.ts";
+import type { DigestRecord, FeedItem, SyncState } from "../domain.ts";
 import type { FeedRepository } from "../ports.ts";
 
 interface SaveSnapshotCall {
@@ -83,5 +83,15 @@ export class FakeFeedRepository implements FeedRepository {
     embeddings: Map<string, number[]>;
   }> {
     return { items: [], embeddings: new Map() };
+  }
+
+  async saveDigest(): Promise<void> {}
+
+  async getLatestDigest(): Promise<DigestRecord | null> {
+    return null;
+  }
+
+  async findItemsByKeys(): Promise<FeedItem[]> {
+    return [];
   }
 }

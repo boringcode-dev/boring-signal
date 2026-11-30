@@ -13,6 +13,7 @@ import {
 } from "../../../core/service.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
 import { renderIndexPage } from "../../../core/render.ts";
+import { resolveDigestBullets } from "../../../core/digest.ts";
 import {
   fetchArticlePreview,
   normalizePreviewUrl,
@@ -39,7 +40,8 @@ import {
   takeRateLimit,
 } from "./rateLimit.ts";
 import { previewCacheTtlSeconds } from "./previewCachePolicy.ts";
-import { loadConfig } from "./config.ts";
+import { digestEnabled, loadConfig } from "./config.ts";
+import { generateDigestIfStale } from "./digestGenerator.ts";
 import type { Env } from "./env.d.ts";
 
 const PAGE_SIZE = 12;
@@ -79,6 +81,10 @@ const PERSONALIZE_CACHE_TTL_SECONDS = 21600;
 // staleness if a source somehow stops refreshing.
 const ITEMS_CACHE_TTL_SECONDS = 21600;
 const ITEMS_EDGE_CACHE_CONTROL = `public, max-age=${ITEMS_CACHE_TTL_SECONDS}`;
+// Same backstop-only role as above: the digest cache key already includes
+// the latest source success stamp, so a new refresh produces a new key.
+const DIGEST_CACHE_TTL_SECONDS = 21600;
+const DIGEST_EDGE_CACHE_CONTROL = `public, max-age=${DIGEST_CACHE_TTL_SECONDS}`;
 // The server-rendered home page is identical for every visitor of the same
 // URL, so it can be cached like /api/items. Keep it short: error banners and
 // fresh items are only as current as the last source refresh, and a deploy
@@ -105,6 +111,7 @@ export default {
     if (url.pathname === "/") return handleHome(url, env, repo, sources);
     if (url.pathname === "/healthz") return handleHealthz(sources, repo);
     if (url.pathname === "/api/items") return handleItemsApi(url, repo);
+    if (url.pathname === "/api/digest") return handleDigestApi(env, repo);
     if (url.pathname === "/api/preview") {
       return handlePreview(url, env, repo, request);
     }
@@ -134,16 +141,17 @@ export default {
   },
 
   async scheduled(event: ScheduledController, env: Env): Promise<void> {
+    const repo = new D1Repository(env.DB);
     if (isWeeklyPruneWindow(event.scheduledTime)) {
       const { maxItemsPerSource } = loadConfig(env);
-      const deleted = await new D1Repository(env.DB).pruneOldItems(
-        maxItemsPerSource,
-      );
+      const deleted = await repo.pruneOldItems(maxItemsPerSource);
       console.log(
         `pruneOldItems: deleted ${deleted} item(s) beyond ${maxItemsPerSource} per source`,
       );
     }
-    await fanOutRefresh(env, build());
+    const sources = build();
+    await fanOutRefresh(env, sources);
+    await generateDigestForCurrentWindow(env, repo, sources);
   },
 };
 
@@ -504,6 +512,77 @@ async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
       "Cache-Control": PRIVATE_NO_STORE,
     },
   });
+}
+
+/**
+ * The daily briefing generated for the latest refresh window. Cached like
+ * /api/items: the key includes the latest source success stamp, so the next
+ * source refresh naturally invalidates it. A "not generated yet" answer is
+ * deliberately never cached — the scheduled run may still be writing this
+ * window's digest, and a cached miss would hide it until the next refresh.
+ */
+async function handleDigestApi(env: Env, repo: D1Repository): Promise<Response> {
+  if (!digestEnabled(env)) return new Response("not found", { status: 404 });
+
+  const states = await repo.listSourceStates();
+  const cacheRequest = digestCacheRequest(latestSuccessAt(states, "", []));
+  const cached = await readEdgeCache(cacheRequest);
+  if (cached) return clientCacheResponse(cached);
+
+  const record = await repo.getLatestDigest("all");
+  const bullets = record
+    ? resolveDigestBullets(
+        record.body,
+        await repo.findItemsByKeys(
+          record.body.bullets.flatMap((bullet) => bullet.itemKeys),
+        ),
+      )
+    : [];
+
+  if (!record || bullets.length === 0) {
+    return Response.json(
+      { available: false },
+      { headers: { "Cache-Control": PRIVATE_NO_STORE } },
+    );
+  }
+
+  const payload = {
+    available: true,
+    headline: record.body.headline,
+    window_start: record.windowStart,
+    window_end: record.windowEnd,
+    generated_at: record.createdAt,
+    model: record.model,
+    bullets: bullets.map((bullet) => ({
+      text: bullet.text,
+      items: bullet.items.map((item) => ({
+        source: item.source,
+        title: item.title,
+        url: item.url,
+      })),
+    })),
+  };
+  const body = JSON.stringify(payload);
+  const cacheResponse = new Response(body, {
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": DIGEST_EDGE_CACHE_CONTROL,
+    },
+  });
+  await writeEdgeCache(cacheRequest, cacheResponse, DIGEST_CACHE_TTL_SECONDS);
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": PRIVATE_NO_STORE,
+    },
+  });
+}
+
+/** Synthetic GET request used purely as a Cache API key — never fetched. */
+function digestCacheRequest(freshness: string): Request {
+  const raw = `digest:v1:all:${freshness}`;
+  const url = `https://signal-internal.invalid/digest-cache?k=${encodeURIComponent(raw)}`;
+  return new Request(url, { method: "GET" });
 }
 
 // The home page inlines style.css and theme-init.js so first paint doesn't
@@ -924,6 +1003,38 @@ async function handleRefresh(env: Env, sources: Source[]): Promise<Response> {
   const outcomes = await fanOutRefresh(env, sources);
   const allOk = outcomes.every((outcome) => outcome.ok);
   return Response.json({ ok: allOk, outcomes }, { status: allOk ? 200 : 502 });
+}
+
+/**
+ * Generates the digest once the hourly refresh completes. Deliberately
+ * cron-only: POST /api/refresh is unauthenticated and a caller could
+ * otherwise force one Workers AI call per request. Any failure here is
+ * logged, never surfaced — the lead card simply stays hidden until the
+ * next window.
+ */
+async function generateDigestForCurrentWindow(
+  env: Env,
+  repo: D1Repository,
+  sources: Source[],
+): Promise<void> {
+  if (!digestEnabled(env)) return;
+  try {
+    const states = await repo.listSourceStates();
+    await generateDigestIfStale(
+      env,
+      repo,
+      sources.map((source) => source.key()),
+      states,
+      latestSuccessAt(states, "", []),
+    );
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "digest_generation_failed",
+        error: errorMessage(error),
+      }),
+    );
+  }
 }
 
 async function handleInternalRefresh(

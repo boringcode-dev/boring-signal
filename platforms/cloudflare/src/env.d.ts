@@ -26,4 +26,8 @@ export interface Env {
   /** Set to "false" to disable the Browser Run fallback for JavaScript-
    * rendered HTML previews. */
   SIGNAL_BROWSER_PREVIEW_FALLBACK?: string;
+  /** Set to "false" to disable the daily AI briefing: no Workers AI digest
+   * generation in the refresh path, and GET /api/digest returns 404 so the
+   * lead card stays hidden. See src/digestGenerator.ts. */
+  SIGNAL_AI_DIGEST?: string;
 }

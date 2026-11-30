@@ -83,6 +83,10 @@ SIGNAL_AI_PREVIEW_FALLBACK = "true"
 # after the static extractor and AI fallback. Runs only on a preview cache
 # miss and is cached for 30 minutes. Set to "false" to disable it.
 SIGNAL_BROWSER_PREVIEW_FALLBACK = "true"
+# Daily AI briefing: one batched Workers AI call per refresh window (never
+# per visitor), stored in D1 and served from GET /api/digest. Set to "false"
+# to disable generation and hide the lead card. See src/digestGenerator.ts.
+SIGNAL_AI_DIGEST = "true"
 
 # REFRESH_SECRET is a secret, not a var — set it with:
 #   wrangler secret put REFRESH_SECRET --config platforms/cloudflare/wrangler.toml

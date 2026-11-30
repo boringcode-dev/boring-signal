@@ -232,7 +232,7 @@ Bindings configured in `platforms/cloudflare/wrangler.toml`:
 - `DB` — D1 database binding
 - `ASSETS` — Workers Static Assets binding for `web-static/`
 - `SELF` — service binding back to the same Worker for per-source refresh fan-out
-- `AI` — Workers AI binding for personalization and the Markdown preview fallback
+- `AI` — Workers AI binding for personalization, the daily digest, and the Markdown preview fallback
 - `BROWSER` — Browser Run binding for the JavaScript-rendered preview fallback
 
 Runtime configuration:
@@ -243,6 +243,7 @@ Runtime configuration:
 | `SIGNAL_USER_AGENT`       |  `signal/0.1` | Outbound fetch user agent                                      |
 | `SIGNAL_AI_PREVIEW_FALLBACK` |           `true` | Workers AI Markdown fallback for PDFs/Office documents and empty previews; `false` disables it |
 | `SIGNAL_BROWSER_PREVIEW_FALLBACK` |      `true` | Browser Run fallback for JavaScript-rendered HTML previews; `false` disables it |
+| `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per refresh window, served by `GET /api/digest`; `false` disables generation and hides the lead card |
 | `REFRESH_SECRET`              | _required secret_ | Shared secret for internal per-source refresh fan-out routes   |
 
 ---
