@@ -31,13 +31,22 @@ describe("renderIndexPage", () => {
     );
   });
 
+  it("renders the digest lead card with a dismiss control and settings toggle", () => {
+    const html = renderPage();
+    expect(html).toContain('data-digest-card');
+    expect(html).toContain('data-digest-close');
+    expect(html).toContain('aria-label="Dismiss briefing"');
+    expect(html).toContain("data-digest-body");
+    expect(html).toContain("data-digest-toggle checked");
+  });
+
   it("inlines the theme/bootstrap assets and versions app.js", () => {
     const html = renderPage();
     expect(html).toContain("<style>:root{--bg:#000}</style>");
     expect(html).toContain(
       "<script>document.documentElement.dataset.theme='dark';</script>",
     );
-    expect(html).toContain('/static/app.js?v=126');
+    expect(html).toContain('/static/app.js?v=127');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });
