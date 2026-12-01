@@ -236,7 +236,7 @@ describe("renderBriefingsPage", () => {
     expect(withMore).toContain('data-offset="2"');
     expect(withMore).toContain("View more");
     expect(withMore).toContain("briefings-body has-more");
-    expect(withMore).toContain("briefings.js?v=1");
+    expect(withMore).toContain("briefings.js?v=2");
     expect(withMore).not.toContain('href="/briefings?offset=');
 
     const noMore = renderBriefings([briefingEntry()]);
