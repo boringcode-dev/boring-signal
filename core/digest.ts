@@ -201,27 +201,40 @@ export function resolveDigestBullets(
   body: DigestBody,
   items: FeedItem[],
 ): DigestBulletView[] {
+  return resolveDigestHistory(body, items).filter(
+    (bullet) => bullet.items.length > 0,
+  );
+}
+
+/**
+ * Resolves every bullet of a stored digest for the history page. Unlike the
+ * lead card, a bullet keeps its text even when none of its citations still
+ * resolve — old briefings must never be blanked just because their items
+ * aged out of retention.
+ */
+export function resolveDigestHistory(
+  body: DigestBody,
+  items: FeedItem[],
+): DigestBulletView[] {
   const byKey = new Map(items.map((item) => [itemKey(item), item]));
-  const out: DigestBulletView[] = [];
-  for (const bullet of body.bullets) {
+  return body.bullets.map((bullet) => {
+    const seen = new Set<string>();
     const cited: FeedItem[] = [];
     for (const key of bullet.itemKeys) {
       const item = byKey.get(key);
-      if (item && !cited.some((existing) => itemKey(existing) === key)) {
-        cited.push(item);
-      }
+      if (!item || seen.has(key)) continue;
+      seen.add(key);
+      cited.push(item);
     }
-    if (cited.length === 0) continue;
-    out.push({
+    return {
       text: bullet.text,
       items: cited.map((item) => ({
         source: item.source,
         title: item.title,
         url: item.url,
       })),
-    });
-  }
-  return out;
+    };
+  });
 }
 
 /**

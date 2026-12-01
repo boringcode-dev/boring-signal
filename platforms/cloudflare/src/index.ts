@@ -13,8 +13,16 @@ import {
   refreshOne,
 } from "../../../core/service.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
-import { renderIndexPage } from "../../../core/render.ts";
-import { resolveDigestBullets } from "../../../core/digest.ts";
+import {
+  renderBriefingEntries,
+  renderBriefingsPage,
+  renderIndexPage,
+  type BriefingEntryData,
+} from "../../../core/render.ts";
+import {
+  resolveDigestBullets,
+  resolveDigestHistory,
+} from "../../../core/digest.ts";
 import {
   fetchArticlePreview,
   normalizePreviewUrl,
@@ -100,6 +108,10 @@ const ITEMS_EDGE_CACHE_CONTROL = `public, max-age=${ITEMS_CACHE_TTL_SECONDS}`;
 // the latest source success stamp, so a new refresh produces a new key.
 const DIGEST_CACHE_TTL_SECONDS = 21600;
 const DIGEST_EDGE_CACHE_CONTROL = `public, max-age=${DIGEST_CACHE_TTL_SECONDS}`;
+// Briefing history page. The key includes the digest row count, so a new
+// briefing written by cron invalidates it; the TTL is a one-hour backstop.
+const BRIEFINGS_PAGE_SIZE = 30;
+const BRIEFINGS_CACHE_TTL_SECONDS = 3600;
 // The server-rendered home page is identical for every visitor of the same
 // URL, so it can be cached like /api/items. Keep it short: error banners and
 // fresh items are only as current as the last source refresh, and a deploy
@@ -124,6 +136,12 @@ export default {
     const sources = build();
 
     if (url.pathname === "/") return handleHome(url, env, repo, sources);
+    if (url.pathname === "/briefings") {
+      return handleBriefings(url, env, repo);
+    }
+    if (url.pathname === "/briefings/list") {
+      return handleBriefingsList(url, env, repo);
+    }
     if (url.pathname === "/healthz") return handleHealthz(sources, repo);
     if (url.pathname === "/api/items") return handleItemsApi(url, repo);
     if (url.pathname === "/api/digest") return handleDigestApi(env, repo);
@@ -238,6 +256,7 @@ async function handleHome(
     appVersion,
     inlineCss,
     themeInitScript,
+    briefingsHref: digestEnabled(env) ? "/briefings" : undefined,
   });
   const clientHeaders = {
     "Content-Type": "text/html; charset=utf-8",
@@ -760,6 +779,154 @@ function digestCacheRequest(freshness: string): Request {
   const raw = `digest:v1:all:${freshness}`;
   const url = `https://signal-internal.invalid/digest-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
+}
+
+/**
+ * Server-rendered history of the daily briefings, newest first. Gated only by
+ * the server flag — the lead card's dismiss control and the client display
+ * setting have no effect here. Entries expand with native `<details>`, so
+ * the page needs no client JavaScript.
+ */
+async function handleBriefings(
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+): Promise<Response> {
+  if (!digestEnabled(env)) return new Response("not found", { status: 404 });
+
+  const offset = parseNonNegativeInt(url.searchParams.get("offset"), 0);
+  const appVersion = currentAppVersion(env);
+  const cacheEnabled = appVersion !== "dev";
+  const total = await repo.countDigests();
+  const cacheRequest = briefingsCacheRequest(offset, total, appVersion);
+  if (cacheEnabled) {
+    const cached = await readEdgeCache(cacheRequest);
+    if (cached) return clientCacheResponse(cached);
+  }
+
+  const entries = await loadBriefingEntries(repo, offset);
+  const [inlineCss, themeInitScript] = await Promise.all([
+    loadInlineAsset(env, "/static/style.css"),
+    loadInlineAsset(env, "/static/theme-init.js"),
+  ]);
+  const html = renderBriefingsPage({
+    entries,
+    offset,
+    pageSize: BRIEFINGS_PAGE_SIZE,
+    hasOlder: offset + entries.length < total,
+    currentYear: new Date().getUTCFullYear(),
+    canonicalUrl: `${url.origin}${url.pathname}${url.search}`,
+    appVersion,
+    inlineCss,
+    themeInitScript,
+  });
+  const clientHeaders = {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": PRIVATE_NO_STORE,
+  };
+  if (!cacheEnabled) return new Response(html, { headers: clientHeaders });
+  const cacheResponse = new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": `public, max-age=${BRIEFINGS_CACHE_TTL_SECONDS}`,
+    },
+  });
+  await writeEdgeCache(
+    cacheRequest,
+    cacheResponse,
+    BRIEFINGS_CACHE_TTL_SECONDS,
+  );
+  return new Response(html, { headers: clientHeaders });
+}
+
+/** Synthetic GET request used purely as a Cache API key — never fetched. */
+function briefingsCacheRequest(
+  offset: number,
+  total: number,
+  appVersion: string,
+): Request {
+  const raw = `briefings:v1:${offset}|${total}|${appVersion}`;
+  const url = `https://signal-internal.invalid/briefings-cache?k=${encodeURIComponent(raw)}`;
+  return new Request(url, { method: "GET" });
+}
+
+/**
+ * JSON fragment behind the history page's View more button: the next page of
+ * entries, already rendered and escaped, plus enough state for the client to
+ * decide whether to keep the button. Appending in place keeps paging off the
+ * navigation stack, matching the feed's View more control.
+ */
+async function handleBriefingsList(
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+): Promise<Response> {
+  if (!digestEnabled(env)) return new Response("not found", { status: 404 });
+
+  const offset = parseNonNegativeInt(url.searchParams.get("offset"), 0);
+  const appVersion = currentAppVersion(env);
+  const cacheEnabled = appVersion !== "dev";
+  const total = await repo.countDigests();
+  const cacheRequest = briefingsListCacheRequest(offset, total, appVersion);
+  if (cacheEnabled) {
+    const cached = await readEdgeCache(cacheRequest);
+    if (cached) return clientCacheResponse(cached);
+  }
+
+  const entries = await loadBriefingEntries(repo, offset);
+  const body = JSON.stringify({
+    html: renderBriefingEntries(entries),
+    count: entries.length,
+    hasOlder: offset + entries.length < total,
+  });
+  const clientHeaders = {
+    "Content-Type": "application/json",
+    "Cache-Control": PRIVATE_NO_STORE,
+  };
+  if (!cacheEnabled) return new Response(body, { headers: clientHeaders });
+  const cacheResponse = new Response(body, {
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": `public, max-age=${BRIEFINGS_CACHE_TTL_SECONDS}`,
+    },
+  });
+  await writeEdgeCache(
+    cacheRequest,
+    cacheResponse,
+    BRIEFINGS_CACHE_TTL_SECONDS,
+  );
+  return new Response(body, { headers: clientHeaders });
+}
+
+/** Synthetic GET request used purely as a Cache API key — never fetched. */
+function briefingsListCacheRequest(
+  offset: number,
+  total: number,
+  appVersion: string,
+): Request {
+  const raw = `briefings-list:v1:${offset}|${total}|${appVersion}`;
+  const url = `https://signal-internal.invalid/briefings-list-cache?k=${encodeURIComponent(raw)}`;
+  return new Request(url, { method: "GET" });
+}
+
+/** Loads one page of briefing entries and resolves their citations in one
+ * batched lookup; shared by the page and the View more fragment. */
+async function loadBriefingEntries(
+  repo: D1Repository,
+  offset: number,
+): Promise<BriefingEntryData[]> {
+  const records = await repo.listDigests(BRIEFINGS_PAGE_SIZE, offset);
+  const items = await repo.findItemsByKeys(
+    records.flatMap((record) =>
+      record.body.bullets.flatMap((bullet) => bullet.itemKeys),
+    ),
+  );
+  return records.map((record, index) => ({
+    id: record.id ?? offset + index,
+    createdAt: record.createdAt,
+    headline: record.body.headline,
+    bullets: resolveDigestHistory(record.body, items),
+  }));
 }
 
 // The home page inlines style.css and theme-init.js so first paint doesn't

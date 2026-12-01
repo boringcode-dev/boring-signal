@@ -169,6 +169,14 @@ class StubRepository implements FeedRepository {
     return null;
   }
 
+  async listDigests(): Promise<DigestRecord[]> {
+    return [];
+  }
+
+  async countDigests(): Promise<number> {
+    return 0;
+  }
+
   async findItemsByKeys(): Promise<FeedItem[]> {
     return [];
   }

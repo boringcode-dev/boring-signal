@@ -4,7 +4,12 @@
 // interpolated value. All other markup (head, header SVGs, settings dialog)
 // has zero template directives in the original and is copied verbatim.
 
-import type { CardView, DuplicateView, ErrorView } from "./domain.ts";
+import type {
+  CardView,
+  DigestBulletView,
+  DuplicateView,
+  ErrorView,
+} from "./domain.ts";
 
 export interface SourceFilterView {
   key: string;
@@ -32,6 +37,9 @@ export interface PageData {
    * independent of the asset pipeline. */
   inlineCss: string;
   themeInitScript: string;
+  /** Present when the daily-briefing feature is enabled; renders the header
+   * link to the briefing history. */
+  briefingsHref?: string;
 }
 
 export function escapeHtml(value: unknown): string {
@@ -41,6 +49,16 @@ export function escapeHtml(value: unknown): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/** One glyph for every daily-briefing affordance: the header history link
+ * and the settings toggle must read as the same feature. */
+function briefingsIcon(className: string): string {
+  return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">
+              <rect x="4.5" y="5" width="15" height="14" rx="1.6"/>
+              <path d="M8 8.8h8v3H8z" stroke-width="1.5"/>
+              <path d="M8 14.8h8M8 17.2h5" stroke-width="1.5"/>
+            </svg>`;
 }
 
 function sourceIconPath(source: string): string {
@@ -204,6 +222,13 @@ export function renderIndexPage(data: PageData): string {
   const footerHiddenClass = data.cards.length === 0 ? " is-hidden" : "";
   const viewMoreHidden =
     data.cards.length === 0 || !data.hasNext ? " hidden" : "";
+  // Server-rendered so the card's dismiss control and the client display
+  // setting can never hide the history entry point.
+  const briefingsLink = data.briefingsHref
+    ? `<a class="icon-button briefings-button" href="${escapeHtml(data.briefingsHref)}" aria-label="Daily briefings" title="Daily briefings">
+            ${briefingsIcon("theme-icon")}
+          </a>`
+    : "";
 
   return `<!doctype html>
 <html lang="en" data-theme="dark">
@@ -241,7 +266,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
-    <script src="/static/app.js?v=127" defer></script>
+    <script src="/static/app.js?v=128" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -282,6 +307,7 @@ export function renderIndexPage(data: PageData): string {
             </svg>
             <span>Install</span>
           </button>
+          ${briefingsLink}
           <button class="icon-button refresh-button" type="button" data-refresh-button aria-label="Refresh feed" title="Refresh feed">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
@@ -454,12 +480,7 @@ export function renderIndexPage(data: PageData): string {
             <label class="config-option">
               <input type="checkbox" data-digest-toggle checked />
               <span class="config-option-icon" aria-hidden="true">
-                <svg class="choice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">
-                  <path d="M6 3.5h8.5L19 8v12.5H6Z"/>
-                  <path d="M14 3.5V8h4.5"/>
-                  <path d="M9 12h6"/>
-                  <path d="M9 15.5h6"/>
-                </svg>
+                ${briefingsIcon("choice-icon")}
               </span>
               <span class="config-option-body">
                 <span class="config-option-title">Show the daily briefing</span>
@@ -821,4 +842,184 @@ ${errorsBlock}
   </body>
 </html>
 `;
+}
+
+export interface BriefingEntryData {
+  id: number;
+  createdAt: string;
+  headline: string;
+  bullets: DigestBulletView[];
+}
+
+export interface BriefingsPageData {
+  entries: BriefingEntryData[];
+  offset: number;
+  pageSize: number;
+  hasOlder: boolean;
+  currentYear: number;
+  canonicalUrl: string;
+  appVersion: string;
+  inlineCss: string;
+  themeInitScript: string;
+}
+
+/**
+ * Renders briefing entries for the page and for the View more fragment.
+ * Only the first page's newest entry starts open.
+ */
+export function renderBriefingEntries(
+  entries: BriefingEntryData[],
+  options: { openFirst?: boolean } = {},
+): string {
+  return entries
+    .map((entry, index) =>
+      renderBriefingEntry(entry, options.openFirst === true && index === 0),
+    )
+    .join("\n        ");
+}
+
+/**
+ * Server-rendered history of the AI daily briefings. Entries are plain
+ * `<details>` elements, so expansion needs no JavaScript, and the newest
+ * entry on the first page is open by default. Further pages append in place
+ * through the homepage's View more control (briefings.js → /briefings/list),
+ * so paging never navigates. Deliberately independent of the lead card's
+ * dismiss control and the client display setting — this page is only gated
+ * by the server-side feature flag.
+ */
+export function renderBriefingsPage(data: BriefingsPageData): string {
+  const entriesBlock =
+    data.entries.length > 0
+      ? `<section class="briefings-list" data-briefings-list aria-label="Briefing history">
+        ${renderBriefingEntries(data.entries, { openFirst: data.offset === 0 })}
+      </section>`
+      : `<div class="empty-state briefings-empty">No briefings yet. The next hourly refresh will generate one.</div>`;
+  const moreBlock = `<div class="footer-actions${data.hasOlder ? "" : " is-hidden"}" data-briefings-footer>
+        <button class="view-more" type="button" data-briefings-view-more data-offset="${data.offset + data.entries.length}">
+          <span data-view-more-label>View more</span>
+          <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+          </svg>
+        </button>
+      </div>`;
+  return `<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>signal. — daily briefings</title>
+    <meta name="application-name" content="signal." />
+    <meta name="description" content="The history of signal.'s AI-written daily briefings." />
+    <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0e141b" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e141b" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f3ec" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="signal." />
+    <link rel="manifest" href="/site.webmanifest?v=20" />
+    <link rel="icon" href="/favicon.svg?v=9" sizes="any" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
+    <script>${data.themeInitScript}</script>
+    <style>${data.inlineCss}</style>
+    <script src="/static/briefings.js?v=1" defer></script>
+  </head>
+  <body data-app-version="${escapeHtml(data.appVersion)}">
+    <header class="shell page-header briefings-header">
+      <div class="header-top">
+        <h1 class="brand-heading"><a class="brand brand-link" href="/" aria-label="Back to the feed"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></a></h1>
+        <a class="pill-button briefings-back" href="/">
+          <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19.5 12H5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+            <path d="M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+          </svg>
+          <span>Back to feed</span>
+        </a>
+      </div>
+    </header>
+    <main class="shell page-body briefings-body${data.hasOlder ? " has-more" : ""}">
+      <section class="briefings-panel" aria-labelledby="briefings-title">
+        <div class="briefings-heading">
+          <h2 class="briefings-title" id="briefings-title">${briefingsIcon("briefings-title-icon")}<span>Daily briefings</span></h2>
+          <p class="briefings-copy">AI-written summaries from each refresh window, newest first.</p>
+        </div>
+        ${entriesBlock}
+        ${moreBlock}
+      </section>
+      <footer class="site-footer">
+        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span><span class="footer-sep">·</span><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer"><img class="footer-github-mark" src="/static/source-icons/github.svg" alt="" aria-hidden="true" /><span>GitHub</span></a></p>
+      </footer>
+    </main>
+  </body>
+</html>
+`;
+}
+
+function renderBriefingEntry(entry: BriefingEntryData, open: boolean): string {
+  const bullets = entry.bullets
+    .map((bullet) => {
+      const links = bullet.items
+        .filter((item) => isHttpUrl(item.url))
+        .map(
+          (item) =>
+            `<a href="${escapeHtml(item.url)}" target="_blank" rel="noreferrer">${escapeHtml(item.title)}</a>`,
+        )
+        .join('<span class="digest-bullet-sep" aria-hidden="true">·</span>');
+      const sourcesBlock = links
+        ? `
+              <p class="digest-bullet-sources">${links}</p>`
+        : "";
+      return `
+            <li class="digest-bullet">
+              <p class="digest-bullet-text">${escapeHtml(bullet.text)}</p>${sourcesBlock}
+            </li>`;
+    })
+    .join("");
+  return `<details class="briefing-entry" id="briefing-${entry.id}"${open ? " open" : ""}>
+          <summary class="briefing-summary">
+            <span class="briefing-chevron" aria-hidden="true"></span>
+            <span class="briefing-summary-text">
+              <span class="briefing-date">${escapeHtml(formatBriefingDate(entry.createdAt))}</span>
+              <span class="briefing-headline">${escapeHtml(entry.headline)}</span>
+            </span>
+          </summary>
+          <div class="briefing-content">
+            <ul class="digest-bullets">${bullets}
+            </ul>
+          </div>
+        </details>`;
+}
+
+function formatBriefingDate(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso;
+  const date = new Date(ms);
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  const hh = String(date.getUTCHours()).padStart(2, "0");
+  const mm = String(date.getUTCMinutes()).padStart(2, "0");
+  return `${months[date.getUTCMonth()]} ${date.getUTCDate()}, ${date.getUTCFullYear()} · ${hh}:${mm} UTC`;
+}
+
+function isHttpUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
 }

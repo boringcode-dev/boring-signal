@@ -1106,7 +1106,7 @@
         .filter(Boolean)
         .join(""); // Model text and stored titles/URLs are escaped above.
       if (!bulletsHtml) return;
-      digestBody.innerHTML = `<p class="digest-eyebrow">Today's briefing</p><h2 class="digest-headline">${escapeHtml(payload.headline)}</h2><ul class="digest-bullets">${bulletsHtml}</ul>`;
+      digestBody.innerHTML = `<p class="digest-eyebrow"><svg class="digest-eyebrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><rect x="4.5" y="5" width="15" height="14" rx="1.6"/><path d="M8 8.8h8v3H8z" stroke-width="1.5"/><path d="M8 14.8h8M8 17.2h5" stroke-width="1.5"/></svg>Today's briefing</p><h2 class="digest-headline">${escapeHtml(payload.headline)}</h2><ul class="digest-bullets">${bulletsHtml}</ul>`;
       digestLoaded = true;
       renderDigestVisibility();
     } catch {

@@ -245,7 +245,7 @@ Runtime configuration:
 | `SIGNAL_USER_AGENT`       |  `signal/0.1` | Outbound fetch user agent                                      |
 | `SIGNAL_AI_PREVIEW_FALLBACK` |           `true` | Workers AI Markdown fallback for PDFs/Office documents and empty previews; `false` disables it |
 | `SIGNAL_BROWSER_PREVIEW_FALLBACK` |      `true` | Browser Run fallback for JavaScript-rendered HTML previews; `false` disables it |
-| `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per refresh window, served by `GET /api/digest`; `false` disables generation and hides the lead card |
+| `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per refresh window, served by `GET /api/digest` and the `/briefings` history page; `false` disables generation, the history page, and the lead card |
 | `REFRESH_SECRET`              | _required secret_ | Shared secret for internal per-source refresh fan-out routes   |
 
 ---

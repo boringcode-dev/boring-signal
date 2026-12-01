@@ -109,6 +109,8 @@ export interface DigestBody {
 }
 
 export interface DigestRecord {
+  /** Set when read back from storage; absent on records about to be saved. */
+  id?: number;
   windowStart: string;
   windowEnd: string;
   sourceScope: string;

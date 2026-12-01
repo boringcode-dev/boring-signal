@@ -52,6 +52,7 @@ interface SyncStateRow {
 }
 
 interface DigestRow {
+  id: number;
   window_start: string;
   window_end: string;
   source_scope: string;
@@ -630,7 +631,7 @@ export class D1Repository implements FeedRepository {
     const row = await this.db
       .prepare(
         `
-      SELECT window_start, window_end, source_scope, body_json, model, created_at
+      SELECT id, window_start, window_end, source_scope, body_json, model, created_at
       FROM digests
       WHERE source_scope = ?
       ORDER BY window_end DESC, id DESC
@@ -639,45 +640,89 @@ export class D1Repository implements FeedRepository {
       )
       .bind(sourceScope)
       .first<DigestRow>();
-    if (!row) return null;
-    let body: unknown;
-    try {
-      body = JSON.parse(row.body_json);
-    } catch {
-      return null;
-    }
-    if (!isDigestBody(body)) return null;
-    return {
-      windowStart: row.window_start,
-      windowEnd: row.window_end,
-      sourceScope: row.source_scope,
-      body,
-      model: row.model,
-      createdAt: row.created_at,
-    };
+    return row ? rowToDigestRecord(row) : null;
   }
 
-  async findItemsByKeys(keys: string[]): Promise<FeedItem[]> {
-    // D1 caps bound parameters per query (100); a digest can never produce
-    // more than 5 bullets × 3 citations, but the cap keeps a hand-edited or
-    // future-format row from exceeding the limit.
-    const pairs = keys
-      .slice(0, 45)
-      .map(parseItemKey)
-      .filter((pair): pair is [string, string] => pair !== null);
-    if (pairs.length === 0) return [];
-    const placeholders = pairs.map(() => "(?, ?)").join(", ");
+  async listDigests(limit: number, offset: number): Promise<DigestRecord[]> {
     const { results } = await this.db
       .prepare(
         `
-      SELECT ${ITEM_COLUMNS} FROM items
-      WHERE (source, external_id) IN (${placeholders})
+      SELECT id, window_start, window_end, source_scope, body_json, model, created_at
+      FROM digests
+      ORDER BY created_at DESC, id DESC
+      LIMIT ? OFFSET ?
     `,
       )
-      .bind(...pairs.flat())
-      .all<ItemRow>();
-    return results.map((row) => rowToFeedItem(row));
+      .bind(limit, offset)
+      .all<DigestRow>();
+    const out: DigestRecord[] = [];
+    for (const row of results) {
+      const record = rowToDigestRecord(row);
+      // A corrupt row should hide itself, not blank the whole history page.
+      if (record) out.push(record);
+    }
+    return out;
   }
+
+  async countDigests(): Promise<number> {
+    const row = await this.db
+      .prepare(`SELECT COUNT(*) as count FROM digests`)
+      .first<{ count: number }>();
+    return row?.count ?? 0;
+  }
+
+  async findItemsByKeys(keys: string[]): Promise<FeedItem[]> {
+    const pairs = keys
+      .map(parseItemKey)
+      .filter((pair): pair is [string, string] => pair !== null);
+    if (pairs.length === 0) return [];
+    // D1 caps bound parameters per query (100); chunk so a full history page
+    // (many digests × citations) resolves in a handful of queries.
+    const chunkSize = 45;
+    const seen = new Set<string>();
+    const out: FeedItem[] = [];
+    for (let offset = 0; offset < pairs.length; offset += chunkSize) {
+      const chunk = pairs.slice(offset, offset + chunkSize);
+      const placeholders = chunk.map(() => "(?, ?)").join(", ");
+      const { results } = await this.db
+        .prepare(
+          `
+        SELECT ${ITEM_COLUMNS} FROM items
+        WHERE (source, external_id) IN (${placeholders})
+      `,
+        )
+        .bind(...chunk.flat())
+        .all<ItemRow>();
+      for (const row of results) {
+        const key = `${row.source} ${row.external_id}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(rowToFeedItem(row));
+      }
+    }
+    return out;
+  }
+}
+
+/** Shared row mapping for the digest reads. Returns null for a row whose
+ * stored body no longer validates, so callers can skip it. */
+function rowToDigestRecord(row: DigestRow): DigestRecord | null {
+  let body: unknown;
+  try {
+    body = JSON.parse(row.body_json);
+  } catch {
+    return null;
+  }
+  if (!isDigestBody(body)) return null;
+  return {
+    id: row.id,
+    windowStart: row.window_start,
+    windowEnd: row.window_end,
+    sourceScope: row.source_scope,
+    body,
+    model: row.model,
+    createdAt: row.created_at,
+  };
 }
 
 /**

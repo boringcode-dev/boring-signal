@@ -26,6 +26,8 @@
   --font-mono:
     ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   --control-height: 2.2rem;
+  /* One rhythm for the briefing history page: header → heading → list. */
+  --briefings-gap: 0.55rem;
   --preview-panel-padding: 0.75rem;
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
@@ -2109,6 +2111,9 @@ body.is-dialog-open {
 }
 
 .digest-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
   margin: 0 0 0.45rem;
   color: var(--accent);
   font-family: var(--font-mono);
@@ -2116,6 +2121,12 @@ body.is-dialog-open {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.digest-eyebrow-icon {
+  width: 0.85rem;
+  height: 0.85rem;
+  flex: 0 0 auto;
 }
 
 .digest-headline {
@@ -2171,6 +2182,155 @@ body.is-dialog-open {
 .digest-bullet-sep {
   margin: 0 0.35rem;
   color: var(--muted);
+}
+
+/* Briefing history page (server-rendered; expansion is native <details>). */
+.brand-heading {
+  margin: 0;
+}
+
+.brand-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.briefings-header {
+  padding-bottom: var(--briefings-gap);
+}
+
+.briefings-back {
+  text-decoration: none;
+}
+
+.briefings-back .theme-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.briefings-heading {
+  padding: 0 0.2rem;
+}
+
+.briefings-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.briefings-title-icon {
+  flex: 0 0 auto;
+  width: 1.55rem;
+  height: 1.55rem;
+  color: var(--accent);
+}
+
+.briefings-copy {
+  margin: 0.3rem 0 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.briefings-list {
+  margin-top: var(--briefings-gap);
+}
+
+.briefings-empty {
+  margin: var(--briefings-gap) 0 0;
+}
+
+.briefing-entry {
+  border-bottom: 1px solid var(--border);
+}
+
+/* The divider that used to sit under the header belongs to the first entry. */
+.briefings-list > .briefing-entry:first-child {
+  border-top: 1px solid var(--border);
+}
+
+/* Without a View more button the last entry's rule is the page's closing
+   line. With one, the footer's border supplies the line after the button,
+   spaced exactly like the homepage's View more footer. */
+.briefings-body .site-footer {
+  border-top: none;
+  margin-top: 0;
+}
+
+.briefings-body.has-more .site-footer {
+  border-top: 1px solid var(--border);
+  margin-top: 0.55rem;
+}
+
+.briefing-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.9rem 0.2rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.briefing-summary::-webkit-details-marker {
+  display: none;
+}
+
+.briefing-chevron {
+  flex: 0 0 auto;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: 0.25rem;
+  border-right: 1.6px solid var(--muted);
+  border-bottom: 1.6px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 140ms ease;
+}
+
+.briefing-entry[open] .briefing-chevron {
+  transform: rotate(45deg);
+}
+
+.briefing-summary-text {
+  min-width: 0;
+}
+
+.briefing-date,
+.briefing-headline {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .briefing-chevron {
+    transition: none;
+  }
+}
+
+.briefing-date {
+  margin-bottom: 0.2rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.briefing-headline {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.briefing-entry[open] .briefing-summary {
+  padding-bottom: 0.55rem;
+}
+
+.briefing-content {
+  padding: 0 0.2rem 1rem 1.1rem;
 }
 
 .error-banner,
