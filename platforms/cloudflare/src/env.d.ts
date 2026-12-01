@@ -20,6 +20,12 @@ export interface Env {
    * embedding-similarity order on its own. See src/index.ts's
    * handlePersonalize. */
   SIGNAL_PERSONALIZE_POLISH_POOL_SIZE?: string;
+  /** Story clustering knobs (see core/personalize/cluster.ts): the recent
+   * pool size each refresh compares against, the minimum embedding cosine,
+   * and the minimum title-token Jaccard overlap. Defaults: 150, 0.86, 0.5. */
+  SIGNAL_CLUSTER_POOL_SIZE?: string;
+  SIGNAL_CLUSTER_COSINE_THRESHOLD?: string;
+  SIGNAL_CLUSTER_TOKEN_OVERLAP?: string;
   /** Set to "false" to disable the Workers AI toMarkdown fallback for
    * non-HTML and empty/truncated article previews. */
   SIGNAL_AI_PREVIEW_FALLBACK?: string;

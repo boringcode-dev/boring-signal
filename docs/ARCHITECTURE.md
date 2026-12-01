@@ -11,6 +11,8 @@
 | [`core/preview.ts`](../core/preview.ts)                                               | Reader-view URL validation, guarded article fetch, and rich text/image/table extraction.      |
 | [`core/previewMarkdown.ts`](../core/previewMarkdown.ts)                               | Validated Markdown-to-`PreviewBlock` mapping for the optional platform fallback.              |
 | [`core/sync.ts`](../core/sync.ts)                                                     | Anonymous sync blob validation, key hashing, and merge rules (bookmarks, visited, preferences). |
+| [`core/mcp.ts`](../core/mcp.ts)                                                       | Read-only MCP JSON-RPC handling, protocol negotiation, and tool mapping.                      |
+| [`core/llms.ts`](../core/llms.ts)                                                     | `/llms.txt` generator documenting the public API for agents.                                  |
 | [`core/sources/`](../core/sources)                                                    | Upstream source adapters plus shared HTTP/HTML parsing helpers.                                |
 | [`platforms/cloudflare/src/index.ts`](../platforms/cloudflare/src/index.ts)           | Worker request router and scheduled entrypoint.                                               |
 | [`platforms/cloudflare/src/repository.ts`](../platforms/cloudflare/src/repository.ts) | D1-backed `FeedRepository` implementation.                                                    |
@@ -22,7 +24,7 @@
 
 ## Runtime flow
 
-1. The Worker handles `/`, `/api/items`, `/api/preview`, `/api/refresh`, and `/healthz`.
+1. The Worker handles `/`, `/api/items`, `/api/preview`, `/api/refresh`, `/healthz`, `/mcp`, and `/llms.txt`.
 2. Source adapters fetch upstream content and normalize it into `FeedItem` values.
 3. Snapshots are upserted into D1 by `(source, external_id)`.
 4. The service layer turns stored items into card summaries and HTML/JSON responses.
@@ -55,7 +57,8 @@ Browser-only preferences and reading state live in `localStorage`: theme prefere
 - A refresh never deletes existing rows — a failed fetch records the failure in `sync_state` and leaves prior data in place.
 - The original `published_at` is preserved across re-fetches via `coalesce(items.published_at, excluded.published_at)` so an upstream source cannot reorder an existing item by later emitting a different date.
 - Source requests share a retry helper with a descriptive `User-Agent`/`Accept` header, `Retry-After`-aware 429 backoff, and error details capped at 200 characters (HTML error pages become a fixed message). GitHub 429s become a concise “temporarily rate-limiting; showing cached items” message instead of GitHub's raw JSON. Hugging Face uses its daily-papers JSON API (the same 50 entries) instead of scraping the ~1.4 MB trending HTML page, which reduces CPU and avoids HTML challenge bodies.
-- Sorting and pagination intentionally happen in application memory after SQL filtering. Total item count across the three sources is small enough that keeping one shared comparator is simpler and less error-prone than encoding the full fallback ordering logic separately per adapter.
+- `D1Repository.listFeedItems` pushes filtering, ordering, and pagination into SQL; `feedOrderBySql` mirrors the shared comparator in `core/sources/listInMemory.ts`. The All view adds a `ROW_NUMBER()` pass so it can page cluster survivors without reading every matching row into the Worker, while explicit source views keep the index-backed page read. `listFeedItemsForRanking` still sorts in application memory because it returns every candidate's embedding.
+- Cross-source story clusters live in `items.cluster_id`/`cluster_size` (migration `0005_add_item_clusters.sql`). Each successful refresh compares its snapshot against the most recently seen items using title-token Jaccard overlap plus stored-embedding cosine similarity (`core/personalize/cluster.ts`; defaults 0.5 overlap and 0.86 cosine, both required). A cluster id derives from its earliest-published member the first time the cluster forms and is never rewritten — the snapshot upsert and `updateItemClusters` only fill a NULL id — so repeated refreshes and backfills stay idempotent. The All view collapses to one card per cluster with the hidden members attached as duplicates; explicit source views keep every row.
 
 ## `FeedRepository`
 
@@ -114,3 +117,23 @@ The optional article preview is served by `GET /api/preview?url=…`.
 - Successful previews are edge-cached for 30 minutes (empty results for 5 minutes) via the Cache API; cache-miss requests are limited to 20 per minute per IP. The browser-facing response is `private, no-store`, so the CDN cannot extend the client TTL.
 
 See [RUNBOOK.md](RUNBOOK.md) for failure modes.
+
+## MCP endpoint
+
+`POST /mcp` exposes the stored feed to agents over MCP Streamable HTTP.
+`core/mcp.ts` maps three read-only tools onto the same repository queries and
+card JSON as `/api/items`:
+
+- `search_items` — query, optional source filter, and limit over stored items
+- `get_item` — one item by exact stored URL or by `<source> <external_id>` key
+- `list_sources` — source keys, labels, item counts, and last refresh
+
+The endpoint is stateless and dual-era: it serves the `2026-07-28` protocol
+(per-request `_meta`, mandatory `server/discover`, `resultType` on results)
+and the legacy `initialize` handshake for `2025-11-25` and earlier. It never
+fetches an arbitrary URL: every tool answers from D1 rows, and an unknown URL
+is a tool error. `platforms/cloudflare/src/mcp.ts` adds Origin validation
+(DNS-rebinding protection), CORS, a 64 KB body cap, and the shared per-IP
+rate limiter (60 requests per minute, namespace `mcp`). `GET` and `DELETE`
+return `405`; `OPTIONS` answers CORS preflight. `core/llms.ts` generates
+`GET /llms.txt`, which documents these endpoints and tools for agents.

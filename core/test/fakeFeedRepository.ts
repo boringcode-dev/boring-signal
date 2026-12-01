@@ -1,4 +1,5 @@
 import type { FeedItem, SyncState } from "../domain.ts";
+import { itemKey } from "../personalize/rank.ts";
 import type { FeedRepository } from "../ports.ts";
 
 interface SaveSnapshotCall {
@@ -13,20 +14,35 @@ interface ListEmbeddedKeysCall {
   externalIds: string[];
 }
 
+interface ClusterUpdate {
+  source: string;
+  externalId: string;
+  clusterId: string;
+}
+
 /** In-memory FeedRepository for tests — no D1/network. Records
  * saveSnapshot/listEmbeddedKeys calls for assertions and lets tests
  * pre-seed which (source, externalId) pairs already have a stored
  * embedding, so refreshOne's "only embed what's missing" logic can be
- * exercised without a real database. */
+ * exercised without a real database. The cluster pool and its stored
+ * embeddings are seeded independently for clustering tests. */
 export class FakeFeedRepository implements FeedRepository {
   readonly saveSnapshotCalls: SaveSnapshotCall[] = [];
   readonly listEmbeddedKeysCalls: ListEmbeddedKeysCall[] = [];
+  readonly listClusterPoolCalls: number[] = [];
+  readonly updateClusterCalls: ClusterUpdate[][] = [];
   private readonly embeddedKeys: Set<string>;
+  private readonly clusterEmbeddings: Map<string, number[]>;
 
-  constructor(preEmbedded: { source: string; externalId: string }[] = []) {
+  constructor(
+    preEmbedded: { source: string; externalId: string }[] = [],
+    private readonly clusterPool: FeedItem[] = [],
+    clusterEmbeddings: Map<string, number[]> = new Map(),
+  ) {
     this.embeddedKeys = new Set(
       preEmbedded.map(({ source, externalId }) => `${source} ${externalId}`),
     );
+    this.clusterEmbeddings = clusterEmbeddings;
   }
 
   async saveSnapshot(
@@ -49,6 +65,10 @@ export class FakeFeedRepository implements FeedRepository {
   }
 
   async findItemByUrl(): Promise<FeedItem | null> {
+    return null;
+  }
+
+  async findItemByKey(): Promise<FeedItem | null> {
     return null;
   }
 
@@ -83,5 +103,28 @@ export class FakeFeedRepository implements FeedRepository {
     embeddings: Map<string, number[]>;
   }> {
     return { items: [], embeddings: new Map() };
+  }
+
+  async listClusterPool(limit: number): Promise<FeedItem[]> {
+    this.listClusterPoolCalls.push(limit);
+    return this.clusterPool.slice(0, limit);
+  }
+
+  async listItemEmbeddings(
+    items: ReadonlyArray<Pick<FeedItem, "source" | "externalId">>,
+  ): Promise<Map<string, number[]>> {
+    const out = new Map<string, number[]>();
+    for (const item of items) {
+      const key = itemKey(item);
+      const vector = this.clusterEmbeddings.get(key);
+      if (vector) out.set(key, vector);
+    }
+    return out;
+  }
+
+  async updateItemClusters(
+    assignments: ReadonlyArray<ClusterUpdate>,
+  ): Promise<void> {
+    this.updateClusterCalls.push(assignments.map((entry) => ({ ...entry })));
   }
 }

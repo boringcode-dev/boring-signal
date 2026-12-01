@@ -35,6 +35,12 @@ export interface FeedRepository {
    * the preview endpoint must not become an open proxy for arbitrary URLs.
    */
   findItemByUrl(url: string): Promise<FeedItem | null>;
+  /**
+   * Returns the stored item whose (source, externalId) pair matches, or
+   * null. Used by the MCP get_item tool's `item_key` lookup; like
+   * findItemByUrl it only ever answers from stored rows.
+   */
+  findItemByKey(source: string, externalId: string): Promise<FeedItem | null>;
   listFeedItems(
     limit: number,
     offset: number,
@@ -72,6 +78,35 @@ export interface FeedRepository {
     source: string,
     sources: string[],
   ): Promise<{ items: FeedItem[]; embeddings: Map<string, number[]> }>;
+  /**
+   * Most recently seen items across all sources (`last_seen_at` descending),
+   * without embeddings — the clustering pass's candidate pool
+   * (core/personalize/cluster.ts). Callers shortlist it by title overlap
+   * before requesting embeddings, so the whole pool is never parsed.
+   */
+  listClusterPool(limit: number): Promise<FeedItem[]>;
+  /**
+   * Stored embeddings for the given items, keyed by `itemKey()`. Items
+   * without a stored embedding are simply absent; corrupt stored vectors may
+   * be skipped as well.
+   */
+  listItemEmbeddings(
+    items: ReadonlyArray<Pick<FeedItem, "source" | "externalId">>,
+  ): Promise<Map<string, number[]>>;
+  /**
+   * Fills in `cluster_id` for existing rows that do not have one yet, and
+   * never overwrites a stored id — this both backfills rows clustered during
+   * a refresh but not upserted by it, and keeps cluster history stable.
+   * Implementations must also refresh `cluster_size` for the affected
+   * clusters.
+   */
+  updateItemClusters(
+    assignments: ReadonlyArray<{
+      source: string;
+      externalId: string;
+      clusterId: string;
+    }>,
+  ): Promise<void>;
 }
 
 /**

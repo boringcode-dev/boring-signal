@@ -296,7 +296,49 @@
   const bookmarkIcons = `<svg class="bookmark-icon bookmark-icon--outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="bookmark-icon bookmark-icon--filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="currentColor"/></svg>`;
   const moreIcon = `<svg class="item-action-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>`;
 
+  const clusterSourceLabels = {
+    hackernews: "Hacker News",
+    github: "GitHub",
+    huggingface: "Hugging Face",
+  };
+  const clusterSourceLabel = (source) =>
+    clusterSourceLabels[source] || source || "";
+
+  const clusterToggleTitle = (alsoOn, count) => {
+    const sources = alsoOn.map(clusterSourceLabel).join(", ");
+    const noun = count === 1 ? "duplicate" : "duplicates";
+    return sources !== ""
+      ? `Also on ${sources}. Show ${count} ${noun}`
+      : `Show ${count} ${noun}`;
+  };
+
+  const clusterChipTemplate = (source) => {
+    return `<span class="item-cluster-chip" title="Also on ${escapeAttr(clusterSourceLabel(source))}"><img class="source-icon-image source-icon-image--chip source-icon-image--${escapeAttr(source || "")}" src="${escapeAttr(sourceIconPaths[source] || "")}" alt="" aria-hidden="true" /></span>`;
+  };
+
+  const duplicateTemplate = (duplicate) => {
+    return `<li class="item-duplicate" data-source="${escapeAttr(duplicate.source || "")}">
+              <img class="source-icon-image source-icon-image--duplicate source-icon-image--${escapeAttr(duplicate.source || "")}" src="${escapeAttr(sourceIconPaths[duplicate.source] || "")}" alt="" aria-hidden="true" />
+              <a class="item-duplicate-title" href="${escapeAttr(duplicate.url || "#")}" target="_blank" rel="noreferrer">${escapeHtml(duplicate.title || "")}</a>
+              <span class="item-duplicate-host">${escapeHtml(duplicate.host || "")}</span>
+            </li>`;
+  };
+
   const cardTemplate = (item) => {
+    const duplicates = Array.isArray(item.duplicates) ? item.duplicates : [];
+    const alsoOn = Array.isArray(item.also_on) ? item.also_on : [];
+    const clusterTitle = clusterToggleTitle(alsoOn, duplicates.length);
+    const clusterToggle =
+      duplicates.length > 0
+        ? `<button class="item-cluster-toggle" type="button" data-duplicates-toggle aria-expanded="false" aria-controls="cluster-duplicates-${escapeAttr(item.index ?? "")}" aria-label="${escapeAttr(clusterTitle)}" title="${escapeAttr(clusterTitle)}"><span class="item-cluster-prefix">${alsoOn.length > 0 ? "Also on" : "Duplicates"}</span>${alsoOn.map(clusterChipTemplate).join("")}<span class="item-cluster-count" data-duplicates-toggle-label>+${duplicates.length}</span></button>`
+        : "";
+    const clusterPanel =
+      duplicates.length > 0
+        ? `
+      <ul class="item-duplicates is-hidden" id="cluster-duplicates-${escapeAttr(item.index ?? "")}" data-cluster-duplicates>
+        ${duplicates.map(duplicateTemplate).join("\n        ")}
+      </ul>`
+        : "";
     return `
     <article class="item-card" data-source="${escapeHtml(item.source || "")}" data-comments-url="${escapeAttr(item.comments_url || "")}">
       <h2 class="item-title">
@@ -304,7 +346,7 @@
         <a href="${escapeAttr(item.url || "#")}" target="_blank" rel="noreferrer">${escapeHtml(item.title || "")}</a>
       </h2>
       ${item.brief ? `<p class="item-brief"${item.brief_prefix ? ` data-brief-prefix="${escapeAttr(item.brief_prefix)}"` : ""}${item.brief_suffix ? ` data-brief-suffix="${escapeAttr(item.brief_suffix)}"` : ""}${item.brief_date_iso ? ` data-brief-date-iso="${escapeAttr(item.brief_date_iso)}" data-brief-date-kind="${escapeAttr(item.brief_date_kind || "")}"` : ""}><span class="item-brief-text">${escapeHtml(item.brief)}</span></p>` : ""}
-      <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeAttr(item.source || "")}" src="${escapeAttr(sourceIconPaths[item.source] || "")}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(item.host || hostLabel(item.url || ""))}</span><span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false">${bookmarkIcons}</button><button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog">${moreIcon}</button></span></p>
+      <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeAttr(item.source || "")}" src="${escapeAttr(sourceIconPaths[item.source] || "")}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(item.host || hostLabel(item.url || ""))}</span>${clusterToggle}<span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false">${bookmarkIcons}</button><button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog">${moreIcon}</button></span></p>${clusterPanel}
     </article>
   `;
   };
@@ -4455,6 +4497,23 @@
       !event.altKey;
 
     cardsGrid.addEventListener("click", (event) => {
+      const duplicatesToggle = event.target.closest("[data-duplicates-toggle]");
+      if (duplicatesToggle) {
+        event.preventDefault();
+        const panelId = duplicatesToggle.getAttribute("aria-controls");
+        const panel = panelId ? document.getElementById(panelId) : null;
+        if (panel) {
+          const expanded =
+            duplicatesToggle.getAttribute("aria-expanded") === "true";
+          duplicatesToggle.setAttribute(
+            "aria-expanded",
+            expanded ? "false" : "true",
+          );
+          panel.classList.toggle("is-hidden", expanded);
+        }
+        return;
+      }
+
       const bookmarkButton = event.target.closest("[data-bookmark-toggle]");
       if (bookmarkButton) {
         event.preventDefault();
@@ -4468,6 +4527,10 @@
         openCardActionsDialog(moreButton.closest(".item-card"), moreButton);
         return;
       }
+
+      // Duplicate links point at another source's copy of the story; let the
+      // anchor navigate instead of opening the survivor's preview.
+      if (event.target.closest(".item-duplicate-title")) return;
 
       const clickedLink = event.target.closest(".item-title a");
       if (clickedLink) {

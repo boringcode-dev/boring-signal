@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import type { CardView } from "../domain.ts";
 import { renderIndexPage } from "../render.ts";
 
-function renderPage(): string {
+function renderPage(cards: CardView[] = []): string {
   return renderIndexPage({
-    cards: [],
+    cards,
     errors: [],
     sourceFilters: [],
     currentSource: "all",
@@ -36,9 +37,54 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       "<script>document.documentElement.dataset.theme='dark';</script>",
     );
-    expect(html).toContain('/static/app.js?v=122');
+    expect(html).toContain('/static/app.js?v=123');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
+  });
+
+  it("renders cross-source chips and a collapsible duplicate list", () => {
+    const card: CardView = {
+      source: "hackernews",
+      index: 1,
+      title: "Attention Is All You Need",
+      url: "https://example.com/attention",
+      briefDateKind: "",
+      host: "example.com",
+      alsoOn: ["huggingface"],
+      duplicates: [
+        {
+          source: "huggingface",
+          title: "Paper title",
+          url: "https://huggingface.co/papers/1",
+          host: "huggingface.co",
+        },
+      ],
+    };
+    const html = renderPage([card]);
+    expect(html).toContain('data-duplicates-toggle');
+    expect(html).toContain('aria-controls="cluster-duplicates-1"');
+    expect(html).toContain("Also on");
+    expect(html).toContain("item-cluster-chip");
+    expect(html).toContain(
+      'class="item-duplicates is-hidden" id="cluster-duplicates-1"',
+    );
+    expect(html).toContain('class="item-duplicate-title"');
+  });
+
+  it("renders standalone cards without cluster controls", () => {
+    const card: CardView = {
+      source: "github",
+      index: 2,
+      title: "acme/repo",
+      url: "https://github.com/acme/repo",
+      briefDateKind: "",
+      host: "github.com",
+      alsoOn: [],
+      duplicates: [],
+    };
+    const html = renderPage([card]);
+    expect(html).not.toContain("data-duplicates-toggle");
+    expect(html).not.toContain("item-duplicates");
   });
 
   it("uses the signal brand in browser and installed-app metadata", () => {

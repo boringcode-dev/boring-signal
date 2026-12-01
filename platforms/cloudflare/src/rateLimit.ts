@@ -13,6 +13,14 @@ export const PERSONALIZE_RATE_LIMIT_PER_MINUTE = 10;
 // pushes local changes.
 export const SYNC_READ_RATE_LIMIT_PER_MINUTE = 60;
 export const SYNC_WRITE_RATE_LIMIT_PER_MINUTE = 30;
+export const MCP_RATE_LIMIT_PER_MINUTE = 60;
+
+/** Cloudflare supplies this header; do not trust client-forwarded headers.
+ * Local dev has no header, so all local requests share one bucket. */
+export function requestClientIp(request: Request): string {
+  const ip = request.headers.get("cf-connecting-ip")?.trim() ?? "";
+  return ip !== "" ? ip : "unknown";
+}
 
 export interface RateLimitCache {
   match(request: Request): Promise<Response | null | undefined>;
