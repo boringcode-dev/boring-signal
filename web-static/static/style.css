@@ -2224,8 +2224,8 @@ body.is-dialog-open {
 
 .briefings-title-icon {
   flex: 0 0 auto;
-  width: 1.15rem;
-  height: 1.15rem;
+  width: 1.55rem;
+  height: 1.55rem;
   color: var(--accent);
 }
 
