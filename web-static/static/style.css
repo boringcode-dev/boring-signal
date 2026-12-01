@@ -2064,7 +2064,7 @@ body.is-dialog-open {
    exists for the current window. */
 .digest-card {
   position: relative;
-  margin: 0 0 1.1rem;
+  margin: 0 0 0.55rem;
   /* Right padding keeps the headline clear of the dismiss button. */
   padding: 0.95rem 2.75rem 1rem 1rem;
   border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
