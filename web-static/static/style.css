@@ -2185,7 +2185,11 @@ body.is-dialog-open {
 }
 
 /* Briefing history page (server-rendered; expansion is native <details>). */
+/* Flex, not block: a plain h1's line box adds leading above the brand
+   anchor, pushing its mark ~2px lower than the feed header. */
 .brand-heading {
+  display: flex;
+  align-items: center;
   margin: 0;
 }
 
