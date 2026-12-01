@@ -1,8 +1,10 @@
-// D1-backed FeedRepository. Mirrors internal/repository/sqlite.go: SQL
-// handles source/search filtering (same as the Go app's WHERE clause);
-// sorting and pagination happen in application memory via the shared
-// core/sources/listInMemory.ts helpers, not in SQL — same design as Go's
-// ListFeedItems, for the same reason (the dataset is small).
+// D1-backed FeedRepository. SQL handles source/search filtering, ordering,
+// and pagination: feedOrderBySql mirrors the shared comparator in
+// core/sources/listInMemory.ts, and the unfiltered feed scans
+// idx_items_feed_order in that exact order, so a page reads only the
+// requested rows instead of every matching row. listFeedItemsForRanking
+// still sorts in application memory because it returns every candidate's
+// embedding, so it has to read the full pool anyway.
 
 import type { FeedItem, SyncState } from "../../../core/domain.ts";
 import type { FeedRepository } from "../../../core/ports.ts";
@@ -205,14 +207,15 @@ export class D1Repository implements FeedRepository {
       query += ` WHERE ${conditions.join(" AND ")}`;
     }
 
+    // paginate() treats a non-positive limit as "everything from offset";
+    // SQLite's -1 LIMIT has the same meaning.
+    query += ` ORDER BY ${feedOrderBySql(source)} LIMIT ? OFFSET ?`;
+
     const { results } = await this.db
       .prepare(query)
-      .bind(...args)
+      .bind(...args, limit > 0 ? limit : -1, Math.max(offset, 0))
       .all<ItemRow>();
-    const items = sortFeedItems(
-      results.map((row) => rowToFeedItem(row, source)),
-    );
-    return paginate(items, limit, offset);
+    return results.map((row) => rowToFeedItem(row, source));
   }
 
   async countTotalItems(): Promise<number> {
@@ -306,6 +309,20 @@ export class D1Repository implements FeedRepository {
     }
     return { items: paginate(sortFeedItems(items), limit, 0), embeddings };
   }
+}
+
+/**
+ * SQL equivalent of core/sources/listInMemory.ts's sortFeedItems, for the
+ * view `viewSource` selects: the explicit GitHub view dates a card by
+ * last_seen_at, every other view by first_seen_at. The non-GitHub clause is
+ * byte-for-byte the expression order of idx_items_feed_order
+ * (migrations/0001_init.sql), so the planner can satisfy ORDER BY with that
+ * index; keep the two in sync.
+ */
+export function feedOrderBySql(viewSource: string): string {
+  return viewSource.trim().toLowerCase() === "github"
+    ? "coalesce(published_at, last_seen_at) DESC, last_seen_at DESC, source_rank ASC, source ASC, external_id ASC"
+    : "coalesce(published_at, first_seen_at) DESC, first_seen_at DESC, source_rank ASC, source ASC, external_id ASC";
 }
 
 function sourceFilterClause(
