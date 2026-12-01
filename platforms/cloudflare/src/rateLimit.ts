@@ -8,6 +8,11 @@
 const DEFAULT_WINDOW_MS = 60_000;
 export const PREVIEW_RATE_LIMIT_PER_MINUTE = 20;
 export const PERSONALIZE_RATE_LIMIT_PER_MINUTE = 10;
+// Sync costs one D1 read (GET) or a read+merge+write (PUT) per request, so
+// the buckets are separate: a device polls on focus far more often than it
+// pushes local changes.
+export const SYNC_READ_RATE_LIMIT_PER_MINUTE = 60;
+export const SYNC_WRITE_RATE_LIMIT_PER_MINUTE = 30;
 export const MCP_RATE_LIMIT_PER_MINUTE = 60;
 
 /** Cloudflare supplies this header; do not trust client-forwarded headers.

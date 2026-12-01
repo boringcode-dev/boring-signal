@@ -10,6 +10,7 @@
 | [`core/render.ts`](../core/render.ts)                                                 | Server-side HTML rendering for the feed UI.                                                   |
 | [`core/preview.ts`](../core/preview.ts)                                               | Reader-view URL validation, guarded article fetch, and rich text/image/table extraction.      |
 | [`core/previewMarkdown.ts`](../core/previewMarkdown.ts)                               | Validated Markdown-to-`PreviewBlock` mapping for the optional platform fallback.              |
+| [`core/sync.ts`](../core/sync.ts)                                                     | Anonymous sync blob validation, key hashing, and merge rules (bookmarks, visited, preferences). |
 | [`core/mcp.ts`](../core/mcp.ts)                                                       | Read-only MCP JSON-RPC handling, protocol negotiation, and tool mapping.                      |
 | [`core/llms.ts`](../core/llms.ts)                                                     | `/llms.txt` generator documenting the public API for agents.                                  |
 | [`core/sources/`](../core/sources)                                                    | Upstream source adapters plus shared HTTP/HTML parsing helpers.                                |
@@ -37,7 +38,9 @@
 
 ## Client state
 
-Browser-only preferences and reading state live in `localStorage`: theme preference (including Auto, which follows the device), density, visible sources, the article-preview and bookmark-visibility settings, visited links, and saved articles. Bookmarks store a display snapshot and never leave the device, so they survive source pruning and offline use without a server API.
+Browser-only preferences and reading state live in `localStorage`: theme preference (including Auto, which follows the device), density, visible sources, the article-preview and bookmark-visibility settings, visited links, and saved articles. Bookmarks store a display snapshot, so they survive source pruning and offline use.
+
+`localStorage` stays the offline-first source of truth with no account involved. Settings → Sync can generate a random sync key that enables anonymous multi-device sync through `GET`/`PUT /api/state`; the key travels only in the `X-Sync-Key` header (never a URL) and D1 stores just its SHA-256 hash, so an unknown key returns no data and nothing is enumerable. Each PUT sends the local blob and the Worker merges it with the stored copy via `core/sync.ts` — bookmarks union by URL (with removal tombstones so deletions propagate), visited links union, and interests/preferences last-write-wins on `preferencesUpdatedAt` — then returns the merged blob for the client to apply. Without a key, or while offline, the app works entirely on-device. Settings → Sync also exports and imports that state as JSON; OPML export is deferred until custom feeds exist.
 
 ## Loading and launch states
 

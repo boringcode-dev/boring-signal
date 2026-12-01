@@ -46,6 +46,20 @@ interface SyncStateRow {
   item_count: number;
 }
 
+interface ClientStateRow {
+  key_hash: string;
+  blob_json: string;
+  updated_at: string;
+  created_at: string;
+}
+
+export interface ClientStateRecord {
+  keyHash: string;
+  blobJson: string;
+  updatedAt: string;
+  createdAt: string;
+}
+
 const ITEM_COLUMNS =
   "source, external_id, title, url, summary, author, score, comments_url, published_at, source_rank, metadata_json, first_seen_at, last_seen_at, cluster_id, cluster_size";
 // Only listFeedItemsForRanking needs embedding_json — keeping it off the
@@ -372,6 +386,45 @@ export class D1Repository implements FeedRepository {
       )
       .run();
     return meta.changes ?? 0;
+  }
+
+  /** Sync blob for `keyHash` (SHA-256 of the client's sync key), or null. */
+  async getClientState(keyHash: string): Promise<ClientStateRecord | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT key_hash, blob_json, updated_at, created_at FROM client_sync_state WHERE key_hash = ?`,
+      )
+      .bind(keyHash)
+      .first<ClientStateRow>();
+    return row
+      ? {
+          keyHash: row.key_hash,
+          blobJson: row.blob_json,
+          updatedAt: row.updated_at,
+          createdAt: row.created_at,
+        }
+      : null;
+  }
+
+  /** Upserts the blob; `updatedAt` is the server's write clock (LWW ordering
+   * inside the blob is the client's `preferencesUpdatedAt`). */
+  async putClientState(
+    keyHash: string,
+    blobJson: string,
+    updatedAt: string,
+  ): Promise<void> {
+    await this.db
+      .prepare(
+        `
+      INSERT INTO client_sync_state (key_hash, blob_json, updated_at, created_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(key_hash) DO UPDATE SET
+        blob_json = excluded.blob_json,
+        updated_at = excluded.updated_at
+    `,
+      )
+      .bind(keyHash, blobJson, updatedAt, updatedAt)
+      .run();
   }
 
   async listEmbeddedKeys(

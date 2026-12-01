@@ -31,6 +31,14 @@ import {
   selectCandidates,
 } from "../../../core/personalize/similarity.ts";
 import { paginate } from "../../../core/sources/listInMemory.ts";
+import {
+  MAX_SYNC_BLOB_BYTES,
+  hashSyncKey,
+  isValidSyncKey,
+  mergeSyncBlobs,
+  normalizeSyncBlob,
+  parseStoredSyncBlob,
+} from "../../../core/sync.ts";
 import { D1Repository } from "./repository.ts";
 import { CloudflareLlmRanker } from "./llmRanker.ts";
 import { CloudflareEmbedder } from "./embedder.ts";
@@ -38,6 +46,8 @@ import { createPreviewFallback } from "./previewFallbackChain.ts";
 import {
   PERSONALIZE_RATE_LIMIT_PER_MINUTE,
   PREVIEW_RATE_LIMIT_PER_MINUTE,
+  SYNC_READ_RATE_LIMIT_PER_MINUTE,
+  SYNC_WRITE_RATE_LIMIT_PER_MINUTE,
   requestClientIp,
   takeRateLimit,
 } from "./rateLimit.ts";
@@ -110,6 +120,7 @@ export default {
     if (url.pathname === "/") return handleHome(url, env, repo, sources);
     if (url.pathname === "/healthz") return handleHealthz(sources, repo);
     if (url.pathname === "/api/items") return handleItemsApi(url, repo);
+    if (url.pathname === "/api/state") return handleState(request, repo);
     if (url.pathname === "/api/preview") {
       return handlePreview(url, env, repo, request);
     }
@@ -285,6 +296,151 @@ function handleLlmsTxt(url: URL, env: Env): Response {
         "Cache-Control": "public, max-age=3600",
       },
     },
+  );
+}
+
+/**
+ * Anonymous multi-device sync (issue #46). The sync key travels in the
+ * X-Sync-Key header — never in a URL, which Cloudflare logs — and D1 stores
+ * only its SHA-256 hash, so an unknown key returns no data and there is no
+ * way to enumerate stored blobs. PUT normalizes the incoming blob, merges it
+ * with the stored copy (core/sync.ts: bookmarks union by URL with removal
+ * tombstones, interests/preferences last-write-wins), and returns the merged
+ * blob, so the client never replaces the whole blob blind.
+ *
+ * The app is same-origin, so no Access-Control-Allow-Origin is emitted (the
+ * key is a credential); OPTIONS still answers preflights for non-browser
+ * clients.
+ */
+async function handleState(
+  request: Request,
+  repo: D1Repository,
+): Promise<Response> {
+  if (request.method === "OPTIONS") {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        Allow: "GET, PUT, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, PUT, OPTIONS",
+        "Access-Control-Allow-Headers": "X-Sync-Key, Content-Type",
+        "Access-Control-Max-Age": "86400",
+      },
+    });
+  }
+  if (request.method !== "GET" && request.method !== "PUT") {
+    return new Response("method not allowed", {
+      status: 405,
+      headers: { Allow: "GET, PUT, OPTIONS" },
+    });
+  }
+
+  const syncKey = (request.headers.get("X-Sync-Key") ?? "").trim();
+  if (!isValidSyncKey(syncKey)) {
+    return stateJson({ error: "missing or invalid sync key" }, 400);
+  }
+
+  const reading = request.method === "GET";
+  if (
+    !(await takeRateLimit(caches.default, requestClientIp(request), {
+      namespace: reading ? "sync-read" : "sync-write",
+      limit: reading
+        ? SYNC_READ_RATE_LIMIT_PER_MINUTE
+        : SYNC_WRITE_RATE_LIMIT_PER_MINUTE,
+    }))
+  ) {
+    console.warn(
+      JSON.stringify({
+        event: "sync_rate_limited",
+        mode: reading ? "read" : "write",
+      }),
+    );
+    return Response.json(
+      { error: "too many sync requests", reason: "rate_limited" },
+      {
+        status: 429,
+        headers: { "Cache-Control": PRIVATE_NO_STORE, "Retry-After": "60" },
+      },
+    );
+  }
+
+  const keyHash = await hashSyncKey(syncKey);
+
+  if (reading) {
+    const row = await repo.getClientState(keyHash);
+    // A corrupt row behaves like a missing one so sync can recover by
+    // writing a fresh blob instead of returning an unreadable payload.
+    const blob = row ? parseStoredSyncBlob(row.blobJson) : null;
+    return row && blob
+      ? stateJson({ found: true, updated_at: row.updatedAt, blob })
+      : stateJson({ found: false });
+  }
+
+  const declaredLength = Number(request.headers.get("content-length") ?? "");
+  if (
+    Number.isFinite(declaredLength) &&
+    declaredLength > MAX_SYNC_BLOB_BYTES + 2048
+  ) {
+    return stateTooLarge();
+  }
+  const rawBody = await request.text();
+  if (new TextEncoder().encode(rawBody).length > MAX_SYNC_BLOB_BYTES + 2048) {
+    return stateTooLarge();
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return stateJson({ error: "invalid JSON body" }, 400);
+  }
+  const record =
+    typeof body === "object" && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  if (!record) {
+    return stateJson({ error: "invalid JSON body" }, 400);
+  }
+
+  const incoming = normalizeSyncBlob(record.blob);
+  if (!incoming) {
+    // Distinguish "too big" from "not a blob" so clients get the documented
+    // 413 rather than a generic 400.
+    const rawBlobBytes = new TextEncoder().encode(
+      JSON.stringify(record.blob),
+    ).length;
+    return rawBlobBytes > MAX_SYNC_BLOB_BYTES
+      ? stateTooLarge()
+      : stateJson({ error: "invalid state blob", reason: "invalid_blob" }, 400);
+  }
+
+  const existing = await repo.getClientState(keyHash);
+  const stored = existing ? parseStoredSyncBlob(existing.blobJson) : null;
+  const merged = mergeSyncBlobs(stored, incoming);
+  const mergedJson = JSON.stringify(merged);
+  if (new TextEncoder().encode(mergedJson).length > MAX_SYNC_BLOB_BYTES) {
+    return stateTooLarge();
+  }
+
+  const updatedAt = new Date().toISOString();
+  await repo.putClientState(keyHash, mergedJson, updatedAt);
+  return stateJson({ ok: true, updated_at: updatedAt, blob: merged });
+}
+
+function stateJson(payload: unknown, status = 200): Response {
+  return Response.json(payload, {
+    status,
+    headers: { "Cache-Control": PRIVATE_NO_STORE },
+  });
+}
+
+function stateTooLarge(): Response {
+  return stateJson(
+    {
+      error: "state blob too large",
+      reason: "too_large",
+      max_bytes: MAX_SYNC_BLOB_BYTES,
+    },
+    413,
   );
 }
 
