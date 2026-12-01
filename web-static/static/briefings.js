@@ -1,6 +1,47 @@
-// "View more" for the /briefings history page: appends the next page in
-// place (no navigation), mirroring the feed's View more control.
+// Client behavior for the /briefings history page: history-aware links back
+// to the feed, and in-place "View more" paging (no navigation), mirroring the
+// feed's View more control.
 (() => {
+  // A plain feed link would push a new entry on top of /briefings, so a back
+  // swipe from the feed reopens the briefings. Return through history when
+  // the page was opened from the feed (restoring the feed's filters and
+  // scroll); otherwise replace the briefings entry so it never sits behind
+  // the feed.
+  const backLinks = document.querySelectorAll(
+    ".briefings-back, .briefings-header .brand-link",
+  );
+  const referrer = (() => {
+    try {
+      return new URL(document.referrer);
+    } catch {
+      return null;
+    }
+  })();
+  const cameFromFeed =
+    referrer !== null &&
+    referrer.origin === window.location.origin &&
+    referrer.pathname === "/";
+  backLinks.forEach((link) => {
+    link.addEventListener("click", (event) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (cameFromFeed && history.length > 1) {
+        history.back();
+      } else {
+        window.location.replace(link.href);
+      }
+    });
+  });
+
   const list = document.querySelector("[data-briefings-list]");
   const footer = document.querySelector("[data-briefings-footer]");
   const button = document.querySelector("[data-briefings-view-more]");

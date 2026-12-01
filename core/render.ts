@@ -924,7 +924,7 @@ export function renderBriefingsPage(data: BriefingsPageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
-    <script src="/static/briefings.js?v=1" defer></script>
+    <script src="/static/briefings.js?v=2" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <header class="shell page-header briefings-header">
