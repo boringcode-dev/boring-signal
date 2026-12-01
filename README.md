@@ -52,6 +52,7 @@ npx lighthouse https://signal.boringcode.dev --view
   - Hugging Face Trending Papers
 - **Persistent edge storage** with Cloudflare D1
 - **Incremental fetch model** that keeps older items in the database
+- **Cross-source story clustering** groups the same story across Hacker News, GitHub, and Hugging Face: the `All` view shows one card with `Also on` source chips and a duplicate toggle, while explicit source views keep every item
 - **Server-backed incremental loading**: first page loads 12 items, first-load bootstrap/filter/search/refresh show a toast-based loading state, and `View more` appends more items in place
 - **Source-aware card summaries**
   - Hacker News cards show **points** and **comments**

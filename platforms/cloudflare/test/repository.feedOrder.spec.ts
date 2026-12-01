@@ -8,6 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FeedItem } from "../../../core/domain.ts";
+import { collapseClusterItems } from "../../../core/personalize/cluster.ts";
 import {
   fetchedAtForView,
   filterFeedItems,
@@ -30,6 +31,8 @@ interface FixtureRow {
   metadata_json: string;
   first_seen_at: string;
   last_seen_at: string;
+  cluster_id: string | null;
+  cluster_size: number;
 }
 
 function fixture(
@@ -47,6 +50,8 @@ function fixture(
     metadata_json: "{}",
     first_seen_at: "2026-11-01T00:00:00.000Z",
     last_seen_at: "2026-11-01T00:00:00.000Z",
+    cluster_id: null,
+    cluster_size: 1,
     ...overrides,
   };
 }
@@ -65,6 +70,8 @@ const ROWS: FixtureRow[] = [
     metadata_json: '{"comments_count":10}',
     first_seen_at: "2026-11-20T11:00:00.000Z",
     last_seen_at: "2026-11-20T11:00:00.000Z",
+    cluster_id: "cluster:hackernews:hn-100",
+    cluster_size: 2,
   }),
   // Same published_at as hn-100: the first-seen tiebreak decides.
   fixture({
@@ -142,7 +149,8 @@ const ROWS: FixtureRow[] = [
     first_seen_at: "2026-11-14T06:00:00.000Z",
     last_seen_at: "2026-11-26T06:00:00.000Z",
   }),
-  // Same published_at as hn-100/hn-101, later first_seen than both.
+  // Same published_at as hn-100/hn-101, later first_seen than both; the
+  // same story as hn-100, so the All view hides it behind that survivor.
   fixture({
     source: "huggingface",
     external_id: "2601.00001",
@@ -153,6 +161,8 @@ const ROWS: FixtureRow[] = [
     source_rank: 1,
     first_seen_at: "2026-11-20T12:00:00.000Z",
     last_seen_at: "2026-11-20T12:00:00.000Z",
+    cluster_id: "cluster:hackernews:hn-100",
+    cluster_size: 2,
   }),
   // Tie with 2601.00003 down to rank: external id decides.
   fixture({
@@ -201,8 +211,8 @@ function seed(db: DatabaseSync): void {
     INSERT INTO items (
       source, external_id, title, url, summary, author, score, comments_url,
       published_at, source_rank, metadata_json, first_seen_at, last_seen_at,
-      updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      updated_at, cluster_id, cluster_size
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   for (const row of ROWS) {
     insert.run(
@@ -220,6 +230,8 @@ function seed(db: DatabaseSync): void {
       row.first_seen_at,
       row.last_seen_at,
       row.first_seen_at,
+      row.cluster_id,
+      row.cluster_size,
     );
   }
 }
@@ -255,6 +267,8 @@ function toFeedItem(row: FixtureRow, viewSource: string): FeedItem {
     ),
     sourceRank: row.source_rank,
     metadata: JSON.parse(row.metadata_json),
+    clusterId: row.cluster_id ?? undefined,
+    clusterSize: row.cluster_size,
   };
 }
 
@@ -269,7 +283,10 @@ function inMemoryPage(
   const ordered = sortFeedItems(
     filterFeedItems(items, source, sources, searchQuery),
   );
-  return paginate(ordered, limit, offset);
+  // The All view collapses to one card per cluster; explicit views keep
+  // every row.
+  const shaped = source.trim() === "" ? collapseClusterItems(ordered) : ordered;
+  return paginate(shaped, limit, offset);
 }
 
 interface FeedQueryCase {
@@ -424,6 +441,30 @@ describe("D1Repository.listFeedItems", () => {
     const whole = await repo.listFeedItems(0, 0, "", [], "");
     expect(paged).toEqual(
       whole.map((item) => `${item.source}:${item.externalId}`),
+    );
+  });
+
+  it("collapses All-view clusters and leaves explicit source views intact", async () => {
+    const all = await repo.listFeedItems(20, 0, "", [], "");
+    // Both rows share a published date; the later first_seen_at wins the
+    // feed-order tie, so the HF row survives and the HN row is hidden.
+    const survivor = all.find((item) => item.externalId === "2601.00001");
+    expect(survivor?.clusterId).toBe("cluster:hackernews:hn-100");
+    expect(survivor?.duplicates?.map((item) => item.externalId)).toEqual([
+      "hn-100",
+    ]);
+    expect(all.some((item) => item.externalId === "hn-100")).toBe(false);
+
+    const huggingface = await repo.listFeedItems(20, 0, "huggingface", [], "");
+    expect(huggingface.map((item) => item.externalId)).toContain("2601.00001");
+    expect(huggingface.every((item) => item.duplicates === undefined)).toBe(
+      true,
+    );
+
+    const hackernews = await repo.listFeedItems(20, 0, "hackernews", [], "");
+    expect(hackernews.map((item) => item.externalId)).toContain("hn-100");
+    expect(hackernews.every((item) => item.duplicates === undefined)).toBe(
+      true,
     );
   });
 });
