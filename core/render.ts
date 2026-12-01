@@ -241,7 +241,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
-    <script src="/static/app.js?v=123" defer></script>
+    <script src="/static/app.js?v=125" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -252,7 +252,7 @@ export function renderIndexPage(data: PageData): string {
       <span class="boot-veil-track" aria-hidden="true"><span class="boot-veil-bar"></span></span>
     </div>
     <header class="shell page-header">
-      <div class="toast" data-toast role="status" aria-live="polite"></div>
+      <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">
         <h1 class="brand"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></h1>
         <div class="header-actions">

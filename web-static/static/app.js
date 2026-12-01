@@ -1400,6 +1400,36 @@
   };
 
   let toastTimer = null;
+  // The toast is a manual popover so it renders in the top layer. A modal
+  // <dialog> paints its backdrop above ordinary page content and clips fixed
+  // children, so a plain toast shown while Settings is open was invisible
+  // behind the backdrop. Browsers without the Popover API keep the old
+  // behavior and simply lose that edge case.
+  const isToastOpen = () => {
+    try {
+      return toast?.matches(":popover-open") === true;
+    } catch {
+      return false;
+    }
+  };
+  const showToastLayer = () => {
+    if (!toast || typeof toast.showPopover !== "function") return;
+    if (isToastOpen()) return;
+    try {
+      toast.showPopover();
+    } catch {
+      // Unsupported or already showing; the plain toast still works.
+    }
+  };
+  const hideToastLayer = () => {
+    if (!toast || typeof toast.hidePopover !== "function") return;
+    if (!isToastOpen()) return;
+    try {
+      toast.hidePopover();
+    } catch {
+      // Ignore; the next show re-tries.
+    }
+  };
   const hideToast = ({ onlyKind } = {}) => {
     if (!toast) return;
     if (onlyKind && activeToastKind !== onlyKind) {
@@ -1417,6 +1447,7 @@
     );
     toast.textContent = "";
     activeToastKind = "";
+    hideToastLayer();
   };
 
   const showToast = (
@@ -1429,10 +1460,16 @@
       window.clearTimeout(toastTimer);
       toastTimer = null;
     }
+    // Open first so the live region is in the accessibility tree when its
+    // text changes.
+    showToastLayer();
     toast.textContent = message;
     toast.classList.toggle("is-error", kind === "error");
     toast.classList.toggle("is-loading", kind === "loading");
     toast.classList.toggle("is-offline", kind === "offline");
+    // Reading layout between opening the popover and the class flip keeps the
+    // fade-in transition instead of jumping straight to the end state.
+    void toast.offsetWidth;
     toast.classList.add("is-visible");
     activeToastKind = kind;
     if (persistent) {
@@ -3708,6 +3745,8 @@
   function syncSyncControls() {
     if (syncKeyDisplay) syncKeyDisplay.value = syncKey;
     if (syncKeyInput) syncKeyInput.value = "";
+    if (syncCopyKeyButton) syncCopyKeyButton.disabled = !syncKey;
+    if (syncStopButton) syncStopButton.disabled = !syncKey;
     if (!syncKey) {
       setSyncStatus(
         "Sync is off. This device works fully offline without a key.",

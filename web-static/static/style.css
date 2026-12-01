@@ -1279,6 +1279,16 @@ body.is-dialog-open {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
 }
 
+.dialog-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dialog-button:disabled:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
 .dialog-button-primary {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
@@ -1293,6 +1303,10 @@ body.is-dialog-open {
   position: fixed;
   top: calc(env(safe-area-inset-top) + 0.9rem);
   left: 50%;
+  /* Neutralize the popover UA stylesheet's inset/margin so top/left win. */
+  right: auto;
+  bottom: auto;
+  margin: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1313,6 +1327,12 @@ body.is-dialog-open {
   transition:
     opacity 180ms ease,
     transform 180ms ease;
+}
+
+/* Closed popovers must stay hidden; without this our display rule above
+ * would beat the UA's. Browsers without :popover-open drop the rule. */
+.toast[popover]:not(:popover-open) {
+  display: none;
 }
 
 .toast.is-visible {
