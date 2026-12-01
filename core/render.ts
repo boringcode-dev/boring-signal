@@ -51,6 +51,16 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
+/** One glyph for every daily-briefing affordance: the header history link
+ * and the settings toggle must read as the same feature. */
+function briefingsIcon(className: string): string {
+  return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">
+              <rect x="4.5" y="5" width="15" height="14" rx="1.6"/>
+              <path d="M8 8.8h8v3H8z" stroke-width="1.5"/>
+              <path d="M8 14.8h8M8 17.2h5" stroke-width="1.5"/>
+            </svg>`;
+}
+
 function sourceIconPath(source: string): string {
   switch (source) {
     case "hackernews":
@@ -216,10 +226,7 @@ export function renderIndexPage(data: PageData): string {
   // setting can never hide the history entry point.
   const briefingsLink = data.briefingsHref
     ? `<a class="icon-button briefings-button" href="${escapeHtml(data.briefingsHref)}" aria-label="Daily briefings" title="Daily briefings">
-            <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/>
-              <path d="M12 8v4.3l2.9 1.7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            </svg>
+            ${briefingsIcon("theme-icon")}
           </a>`
     : "";
 
@@ -473,12 +480,7 @@ export function renderIndexPage(data: PageData): string {
             <label class="config-option">
               <input type="checkbox" data-digest-toggle checked />
               <span class="config-option-icon" aria-hidden="true">
-                <svg class="choice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">
-                  <path d="M6 3.5h8.5L19 8v12.5H6Z"/>
-                  <path d="M14 3.5V8h4.5"/>
-                  <path d="M9 12h6"/>
-                  <path d="M9 15.5h6"/>
-                </svg>
+                ${briefingsIcon("choice-icon")}
               </span>
               <span class="config-option-body">
                 <span class="config-option-title">Show the daily briefing</span>
@@ -951,8 +953,11 @@ function renderBriefingEntry(entry: BriefingEntryData, open: boolean): string {
     .join("");
   return `<details class="briefing-entry" id="briefing-${entry.id}"${open ? " open" : ""}>
           <summary class="briefing-summary">
-            <span class="briefing-date">${escapeHtml(formatBriefingDate(entry.createdAt))}</span>
-            <span class="briefing-headline">${escapeHtml(entry.headline)}</span>
+            <span class="briefing-chevron" aria-hidden="true"></span>
+            <span class="briefing-summary-text">
+              <span class="briefing-date">${escapeHtml(formatBriefingDate(entry.createdAt))}</span>
+              <span class="briefing-headline">${escapeHtml(entry.headline)}</span>
+            </span>
           </summary>
           <div class="briefing-content">
             <ul class="digest-bullets">${bullets}

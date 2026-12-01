@@ -200,6 +200,7 @@ describe("renderBriefingsPage", () => {
     );
     expect(html).toContain('<details class="briefing-entry" id="briefing-1">');
     expect(html).toContain("Dec 1, 2026 · 11:45 UTC");
+    expect(html).toContain('class="briefing-chevron"');
   });
 
   it("does not auto-open an entry on later pages", () => {

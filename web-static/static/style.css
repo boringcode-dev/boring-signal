@@ -26,6 +26,8 @@
   --font-mono:
     ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   --control-height: 2.2rem;
+  /* One rhythm for the briefing history page: header → heading → list. */
+  --briefings-gap: 5.5rem;
   --preview-panel-padding: 0.75rem;
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
@@ -2184,23 +2186,27 @@ body.is-dialog-open {
 }
 
 .briefings-header {
-  padding-bottom: 0.35rem;
+  padding-bottom: var(--briefings-gap);
+}
+
+/* The history page is a borderless reading flow; the feed header keeps its
+   divider. */
+.briefings-header .header-top {
+  border-bottom: none;
 }
 
 .briefings-back {
   text-decoration: none;
 }
 
-.briefings-body {
-  padding-top: 0.35rem;
-}
-
 .briefings-panel {
-  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--briefings-gap);
 }
 
 .briefings-heading {
-  padding: 1rem 0.2rem 0.85rem;
+  padding: 0 0.2rem;
 }
 
 .briefings-title {
@@ -2226,13 +2232,45 @@ body.is-dialog-open {
 }
 
 .briefing-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
   padding: 0.9rem 0.2rem;
   cursor: pointer;
+  list-style: none;
+}
+
+.briefing-summary::-webkit-details-marker {
+  display: none;
+}
+
+.briefing-chevron {
+  flex: 0 0 auto;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-right: 1.6px solid var(--muted);
+  border-bottom: 1.6px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 140ms ease;
+}
+
+.briefing-entry[open] .briefing-chevron {
+  transform: rotate(45deg);
+}
+
+.briefing-summary-text {
+  min-width: 0;
 }
 
 .briefing-date,
 .briefing-headline {
   display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .briefing-chevron {
+    transition: none;
+  }
 }
 
 .briefing-date {
