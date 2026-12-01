@@ -57,7 +57,9 @@ Response (item objects are shared with the MCP tools):
           "brief_suffix": null,
           "brief_date_iso": "2026-12-01T00:00:00.000Z",
           "brief_date_kind": "published",
-          "host": "example.com"
+          "host": "example.com",
+          "also_on": ["github"],
+          "duplicates": []
         }
       ]
     }

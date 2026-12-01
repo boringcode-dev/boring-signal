@@ -19,6 +19,7 @@ import {
   normalizePreviewUrl,
   PreviewUnavailableError,
 } from "../../../core/preview.ts";
+import { collapseClusterItems } from "../../../core/personalize/cluster.ts";
 import {
   MAX_INTERESTS_LENGTH,
   itemKey,
@@ -804,8 +805,11 @@ async function handlePersonalize(
   }
 
   const ordered = mergeRankedKeysOrder(fullPool, rankedKeys);
-  const page = paginate(ordered, limit, offset);
-  const hasNext = offset + page.length < ordered.length;
+  // Same collapse as the server-rendered All view: one card per story
+  // cluster, while explicit source views keep every stored item.
+  const collapsed = source === "" ? collapseClusterItems(ordered) : ordered;
+  const page = paginate(collapsed, limit, offset);
+  const hasNext = offset + page.length < collapsed.length;
   const cards = buildCards(page, offset);
 
   return Response.json({
@@ -943,7 +947,19 @@ async function handleInternalRefresh(
   const sourceKey = url.pathname.slice("/internal/refresh/".length);
   const source = sources.find((s) => s.key() === sourceKey);
   if (!source) return new Response("unknown source", { status: 404 });
-  const outcome = await refreshOne(source, repo, new CloudflareEmbedder(env.AI));
+  const config = loadConfig(env);
+  const outcome = await refreshOne(
+    source,
+    repo,
+    new CloudflareEmbedder(env.AI),
+    {
+      poolSize: config.clusterPoolSize,
+      options: {
+        cosineThreshold: config.clusterCosineThreshold,
+        tokenOverlapThreshold: config.clusterTokenOverlap,
+      },
+    },
+  );
   return Response.json(outcome);
 }
 

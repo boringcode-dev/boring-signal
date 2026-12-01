@@ -152,6 +152,16 @@ class StubRepository implements FeedRepository {
   }> {
     return { items: [], embeddings: new Map() };
   }
+
+  async listClusterPool(): Promise<FeedItem[]> {
+    return [];
+  }
+
+  async listItemEmbeddings(): Promise<Map<string, number[]>> {
+    return new Map();
+  }
+
+  async updateItemClusters(): Promise<void> {}
 }
 
 function context(): McpContext {

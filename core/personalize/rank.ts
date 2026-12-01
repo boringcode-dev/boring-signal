@@ -92,7 +92,9 @@ export function mergeRankedOrder(
 /** Stable identifier for a FeedItem — the domain type has no numeric id,
  * so (source, externalId) is the natural key for referencing an item
  * across requests (e.g. in a cached ranking). */
-export function itemKey(item: FeedItem): string {
+export function itemKey(
+  item: Pick<FeedItem, "source" | "externalId">,
+): string {
   return `${item.source} ${item.externalId}`;
 }
 

@@ -4,11 +4,10 @@
 // repository adapters behaviorally identical.
 //
 // Ports internal/repository/sqlite.go's ListFeedItems: sorting and
-// pagination happen in application memory there too (not in SQL), because
-// total item count across all sources is small. Source/search filtering
-// in the Go app happens in the SQL WHERE clause; the D1 adapter mirrors that
-// with SQL LIKE, then calls sortFeedItems/paginate from here for ordering.
-// A KV-backed adapter (no SQL available) would call filterFeedItems too.
+// pagination in application memory. The D1 adapter now pushes filtering,
+// ordering, and pagination into SQL (its feedOrderBySql must stay in sync
+// with sortFeedItems), while listFeedItemsForRanking and a future KV-backed
+// adapter (no SQL available) still use these helpers.
 
 import type { FeedItem } from "../domain.ts";
 
