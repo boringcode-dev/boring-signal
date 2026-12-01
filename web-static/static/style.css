@@ -2189,12 +2189,6 @@ body.is-dialog-open {
   padding-bottom: var(--briefings-gap);
 }
 
-/* The history page is a borderless reading flow; the feed header keeps its
-   divider. */
-.briefings-header .header-top {
-  border-bottom: none;
-}
-
 .briefings-back {
   text-decoration: none;
 }
