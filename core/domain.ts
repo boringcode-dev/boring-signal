@@ -22,6 +22,19 @@ export interface FeedItem {
   fetchedAt?: string;
   sourceRank: number;
   metadata: Record<string, unknown>;
+  /**
+   * Stable cross-source story cluster id, assigned at refresh time and never
+   * rewritten once present (see core/personalize/cluster.ts). Absent when
+   * the item has no known duplicate.
+   */
+  clusterId?: string;
+  /** Number of stored items sharing this cluster, including this one. */
+  clusterSize?: number;
+  /**
+   * Other cluster members hidden by the All view's collapse. Populated by
+   * the repository's read path only; never persisted from this field.
+   */
+  duplicates?: FeedItem[];
 }
 
 export interface SyncState {
@@ -50,6 +63,14 @@ export interface RefreshOutcome {
   error?: string;
 }
 
+export interface DuplicateView {
+  source: string;
+  title: string;
+  url: string;
+  host: string;
+  commentsUrl?: string;
+}
+
 export interface CardView {
   source: string;
   index: number;
@@ -62,6 +83,10 @@ export interface CardView {
   briefDateIso?: string;
   briefDateKind: string;
   host: string;
+  /** Other sources the same story appears on, for the card's chips. */
+  alsoOn: string[];
+  /** Cluster members hidden by the All view's collapse. */
+  duplicates: DuplicateView[];
 }
 
 export interface ErrorView {

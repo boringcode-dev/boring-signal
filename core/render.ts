@@ -4,7 +4,7 @@
 // interpolated value. All other markup (head, header SVGs, settings dialog)
 // has zero template directives in the original and is copied verbatim.
 
-import type { CardView, ErrorView } from "./domain.ts";
+import type { CardView, DuplicateView, ErrorView } from "./domain.ts";
 
 export interface SourceFilterView {
   key: string;
@@ -54,6 +54,40 @@ function sourceIconPath(source: string): string {
     default:
       return "";
   }
+}
+
+function sourceLabel(source: string): string {
+  switch (source) {
+    case "hackernews":
+      return "Hacker News";
+    case "github":
+      return "GitHub";
+    case "huggingface":
+      return "Hugging Face";
+    default:
+      return source;
+  }
+}
+
+function clusterToggleTitle(card: CardView): string {
+  const sources = card.alsoOn.map(sourceLabel).join(", ");
+  const count = card.duplicates.length;
+  const noun = count === 1 ? "duplicate" : "duplicates";
+  return sources !== ""
+    ? `Also on ${sources}. Show ${count} ${noun}`
+    : `Show ${count} ${noun}`;
+}
+
+function renderClusterChip(source: string): string {
+  return `<span class="item-cluster-chip" title="Also on ${escapeHtml(sourceLabel(source))}"><img class="source-icon-image source-icon-image--chip source-icon-image--${escapeHtml(source)}" src="${escapeHtml(sourceIconPath(source))}" alt="" aria-hidden="true" /></span>`;
+}
+
+function renderDuplicate(duplicate: DuplicateView): string {
+  return `<li class="item-duplicate" data-source="${escapeHtml(duplicate.source)}">
+              <img class="source-icon-image source-icon-image--duplicate source-icon-image--${escapeHtml(duplicate.source)}" src="${escapeHtml(sourceIconPath(duplicate.source))}" alt="" aria-hidden="true" />
+              <a class="item-duplicate-title" href="${escapeHtml(duplicate.url)}" target="_blank" rel="noreferrer">${escapeHtml(duplicate.title)}</a>
+              <span class="item-duplicate-host">${escapeHtml(duplicate.host)}</span>
+            </li>`;
 }
 
 function renderFilterButton(filter: SourceFilterView): string {
@@ -128,13 +162,25 @@ function renderCard(card: CardView): string {
           </p>`
     : "";
   const moreAction = `<button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog"><svg class="item-action-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg></button>`;
+  const duplicates = card.duplicates;
+  const clusterToggle =
+    duplicates.length > 0
+      ? `<button class="item-cluster-toggle" type="button" data-duplicates-toggle aria-expanded="false" aria-controls="cluster-duplicates-${card.index}" aria-label="${escapeHtml(clusterToggleTitle(card))}" title="${escapeHtml(clusterToggleTitle(card))}"><span class="item-cluster-prefix">${card.alsoOn.length > 0 ? "Also on" : "Duplicates"}</span>${card.alsoOn.map(renderClusterChip).join("")}<span class="item-cluster-count" data-duplicates-toggle-label>+${duplicates.length}</span></button>`
+      : "";
+  const clusterPanel =
+    duplicates.length > 0
+      ? `
+          <ul class="item-duplicates is-hidden" id="cluster-duplicates-${card.index}" data-cluster-duplicates>
+            ${duplicates.map(renderDuplicate).join("\n            ")}
+          </ul>`
+      : "";
   return `
         <article class="item-card" data-source="${escapeHtml(card.source)}" data-comments-url="${escapeHtml(card.commentsUrl ?? "")}">
           <h2 class="item-title">
             <span class="item-index">${card.index}.</span>
             <a href="${escapeHtml(card.url)}" target="_blank" rel="noreferrer">${escapeHtml(card.title)}</a>
           </h2>${briefBlock}
-          <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeHtml(card.source)}" src="${escapeHtml(sourceIconPath(card.source))}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(card.host)}</span><span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false"><svg class="bookmark-icon bookmark-icon--outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="bookmark-icon bookmark-icon--filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="currentColor"/></svg></button>${moreAction}</span></p>
+          <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeHtml(card.source)}" src="${escapeHtml(sourceIconPath(card.source))}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(card.host)}</span>${clusterToggle}<span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false"><svg class="bookmark-icon bookmark-icon--outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="bookmark-icon bookmark-icon--filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="currentColor"/></svg></button>${moreAction}</span></p>${clusterPanel}
         </article>`;
 }
 
@@ -195,7 +241,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
-    <script src="/static/app.js?v=120" defer></script>
+    <script src="/static/app.js?v=126" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -206,7 +252,7 @@ export function renderIndexPage(data: PageData): string {
       <span class="boot-veil-track" aria-hidden="true"><span class="boot-veil-bar"></span></span>
     </div>
     <header class="shell page-header">
-      <div class="toast" data-toast role="status" aria-live="polite"></div>
+      <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">
         <h1 class="brand"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></h1>
         <div class="header-actions">
@@ -294,11 +340,12 @@ export function renderIndexPage(data: PageData): string {
             </svg>
           </button>
         </div>
-        <p class="config-dialog-copy">Adjust appearance, reading, personalization, and sources.</p>
+        <p class="config-dialog-copy">Adjust appearance, reading, personalization, sources, and sync.</p>
         <div class="config-tabs" role="tablist" aria-label="Settings sections">
           <button class="config-tab" id="config-tab-appearance" type="button" role="tab" aria-selected="true" aria-controls="config-panel-appearance" data-config-tab="appearance">Appearance</button>
           <button class="config-tab" id="config-tab-reading" type="button" role="tab" aria-selected="false" aria-controls="config-panel-reading" data-config-tab="reading" tabindex="-1">Reading</button>
           <button class="config-tab" id="config-tab-sources" type="button" role="tab" aria-selected="false" aria-controls="config-panel-sources" data-config-tab="sources" tabindex="-1">Sources</button>
+          <button class="config-tab" id="config-tab-sync" type="button" role="tab" aria-selected="false" aria-controls="config-panel-sync" data-config-tab="sync" tabindex="-1">Sync</button>
         </div>
         <div class="config-tab-panels">
         <div class="config-tab-panel" id="config-panel-appearance" role="tabpanel" aria-labelledby="config-tab-appearance" data-config-panel="appearance">
@@ -448,6 +495,36 @@ export function renderIndexPage(data: PageData): string {
               </span>
             </label>
           </div>
+        </section>
+        </div>
+        <div class="config-tab-panel" id="config-panel-sync" role="tabpanel" aria-labelledby="config-tab-sync" data-config-panel="sync" hidden>
+        <section class="config-section" aria-labelledby="config-sync-title">
+          <div class="config-section-header">
+            <h3 id="config-sync-title" class="config-section-title">Sync across devices</h3>
+            <p class="config-section-copy">Keep bookmarks, visited links, interests, and settings aligned between this device and your others. There is no account — the key is the only credential. Anyone who has it can read and change the synced copy; if you lose it, the synced copy is unreachable.</p>
+          </div>
+          <input class="interests-input" type="text" data-sync-key-display readonly aria-label="Current sync key" placeholder="No sync key yet" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <div class="config-dialog-actions">
+            <button class="dialog-button" type="button" data-sync-copy>Copy key</button>
+            <button class="dialog-button dialog-button-primary" type="button" data-sync-generate>New key</button>
+          </div>
+          <input class="interests-input" type="text" data-sync-key-input placeholder="Paste a key from another device" aria-label="Key from another device" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <div class="config-dialog-actions">
+            <button class="dialog-button" type="button" data-sync-stop>Stop syncing</button>
+            <button class="dialog-button dialog-button-primary" type="button" data-sync-apply>Use key</button>
+          </div>
+          <p class="config-section-copy" data-sync-status role="status" aria-live="polite">Sync is off. This device works fully offline without a key.</p>
+        </section>
+        <section class="config-section" aria-labelledby="config-export-title">
+          <div class="config-section-header">
+            <h3 id="config-export-title" class="config-section-title">Export and import</h3>
+            <p class="config-section-copy">Download a JSON backup of bookmarks, visited links, interests, and preferences, or import one on another device. OPML export arrives with custom feeds.</p>
+          </div>
+          <div class="config-dialog-actions">
+            <button class="dialog-button" type="button" data-export-button>Export JSON</button>
+            <button class="dialog-button dialog-button-primary" type="button" data-import-button>Import JSON</button>
+          </div>
+          <input class="sr-only" type="file" accept="application/json,.json" data-import-input aria-hidden="true" tabindex="-1" />
         </section>
         </div>
         </div>

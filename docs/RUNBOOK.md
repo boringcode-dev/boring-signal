@@ -66,19 +66,48 @@ With real Workers AI credentials, exercise `/api/personalize` with two paraphras
 
 ## Daily AI briefing
 
-`scheduled()` generates one digest per refresh window after the per-source fan-out completes — never per visitor. `platforms/cloudflare/src/digestGenerator.ts` reads the healthy sources' current items, ranks them by within-source normalized score and recency (`core/digest.ts`'s `selectDigestItems`), and makes one batched Workers AI call (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, falling back to `@cf/meta/llama-3.1-8b-instruct-fp8`). The result is stored in the `digests` table (`body_json` holds the headline, 3–5 bullets, and `itemKey` citations) and served by `GET /api/digest`, edge-cached until the next source refresh (`sync_state.last_success_at` is part of the cache key). A digest whose `window_end` already covers the latest success stamp is reused, so repeated cron firings within one window cost nothing.
+`scheduled()` generates one digest per refresh window after the per-source fan-out completes — never per visitor. `platforms/cloudflare/src/digestGenerator.ts` reads the healthy sources' current items, ranks them by within-source normalized score and recency (`core/digest.ts`'s `selectDigestItems`), and makes one batched Workers AI call (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, falling back to `@cf/meta/llama-3.2-3b-instruct`). The result is stored in the `digests` table (`body_json` holds the headline, 3–5 bullets, and `itemKey` citations) and served by `GET /api/digest`, edge-cached until the next source refresh (`sync_state.last_success_at` is part of the cache key). A digest whose `window_end` already covers the latest success stamp is reused, so repeated cron firings within one window cost nothing.
 
-**Trust boundary**: upstream titles and summaries are untrusted data. `buildDigestPrompt` labels them as such, and `parseDigestResponse` drops any bullet whose `itemKey` citations do not resolve to an item that was actually in the prompt, then rejects the response entirely if fewer than 3 bullets survive. `GET /api/digest` re-resolves citations against stored rows, so a digest never links to a pruned or fabricated item. Sources whose latest attempt failed (`sync_state.last_error` set) or that returned no items are excluded from the prompt.
+**Trust boundary**: upstream titles and summaries are untrusted data. `buildDigestPrompt` labels them as such, and `parseDigestResponse` drops any citation that does not resolve to an item that was actually in the prompt, then rejects the response entirely if fewer than 3 bullets survive. `GET /api/digest` re-resolves citations against stored rows, so a digest never links to a pruned or fabricated item. Sources whose latest attempt failed (`sync_state.last_error` set) or that returned no items are excluded from the prompt.
 
-**Cost**: one call per hourly window (plus one retry on the fallback model if the primary errors or returns invalid JSON). The prompt carries at most 20 items; output is capped at 900 tokens. Set `SIGNAL_AI_DIGEST=false` to disable generation and make `GET /api/digest` return `404` (the client then leaves the lead card hidden). Troubleshoot via the `digest_generated`, `digest_generation_invalid`, `digest_generation_failed`, and `digest_save_failed` log events.
+**Cost**: one call per hourly window (plus one retry on the fallback model if the primary errors or returns invalid JSON). The prompt carries at most 20 items; output is capped at 1,200 tokens. Set `SIGNAL_AI_DIGEST=false` to disable generation and make `GET /api/digest` return `404` (the client then leaves the lead card hidden). Troubleshoot via the `digest_generated`, `digest_generation_invalid`, `digest_generation_failed`, and `digest_save_failed` log events.
+
+## Cross-source story clusters
+
+`refreshOne` clusters its snapshot against the recent pool (the most recently seen `SIGNAL_CLUSTER_POOL_SIZE` items, default 150) after embedding new items. A merge requires BOTH a title-token Jaccard overlap of at least `SIGNAL_CLUSTER_TOKEN_OVERLAP` (default 0.5) and an embedding cosine similarity of at least `SIGNAL_CLUSTER_COSINE_THRESHOLD` (default 0.86) — false merges are worse than duplicates, so raise rather than lower these when tuning. The title-overlap pass runs first; only pairs that clear it fetch and parse stored embeddings, which bounds the per-invocation CPU cost.
+
+Cluster ids are stable: `cluster_id` is derived from the earliest-published member when a cluster first forms (`cluster:<source>:<external_id>`), and both the snapshot upsert and `updateItemClusters` use `coalesce(...)`, so an existing id is never replaced and repeated backfills are idempotent. Unclustered duplicates in the recent pool are backfilled during the same pass. `cluster_size` is recomputed for affected clusters on write, and for every clustered row at the weekly prune.
+
+Manual check after a refresh:
+
+```bash
+npm run db:migrate:local
+wrangler d1 execute boring-signal --local --config platforms/cloudflare/wrangler.toml \
+  --command "SELECT source, external_id, cluster_id, cluster_size FROM items WHERE cluster_id IS NOT NULL ORDER BY cluster_id LIMIT 20"
+```
 
 ## Weekly item-retention prune
 
-`scheduled()`'s single hourly trigger does double duty: every firing, `isWeeklyPruneWindow` checks whether `event.scheduledTime` landed on Sunday 16:00 UTC (23:00 ICT) and, if so, runs `D1Repository.pruneOldItems` before the normal refresh fan-out. It deletes all but the `SIGNAL_MAX_ITEMS_PER_SOURCE` (default 1000) most recent items per source. GitHub rows are ordered by `last_seen_at DESC`, then `source_rank ASC` within a snapshot, matching the explicit GitHub view; other sources use `coalesce(published_at, first_seen_at) DESC, ...`.
+`scheduled()`'s single hourly trigger does double duty: every firing, `isWeeklyPruneWindow` checks whether `event.scheduledTime` landed on Sunday 16:00 UTC (23:00 ICT) and, if so, runs `D1Repository.pruneOldItems` before the normal refresh fan-out. It deletes all but the `SIGNAL_MAX_ITEMS_PER_SOURCE` (default 1000) most recent items per source. GitHub rows are ordered by `last_seen_at DESC`, then `source_rank ASC` within a snapshot, matching the explicit GitHub view; other sources use `coalesce(published_at, first_seen_at) DESC, ...`. After deleting, it recomputes `cluster_size` for every clustered row, since a prune can shrink or dissolve a story cluster.
 
 **Why not a second Cron Trigger:** that was the original design, but deploying a second `[triggers]` cron entry alongside the hourly one made `wrangler deploy` fail outright — `[ERROR] Some triggers failed to deploy for the then-current Worker name: - A request to the Cloudflare API (/accounts/.../workers/scripts/<worker-name>/schedules) failed.`, with no further detail (Wrangler doesn't currently surface the underlying API error for trigger-deploy failures — see [cloudflare/workers-sdk#14288](https://github.com/cloudflare/workers-sdk/issues/14288)). The script, bindings, and vars deployed fine each time; only the schedules update failed, leaving only the original single cron registered. Root cause against the live Cloudflare API was never confirmed (no token available outside CI to reproduce with verbose logging). If you want to retry the two-cron-trigger approach, capture `wrangler deploy --log-level debug` output to get the actual API error body before assuming it'll work differently this time.
 
-1000/source was sized against rows-read cost, not disk: `listFeedItems` reads every row matching its WHERE clause with no SQL `LIMIT` (sorting/pagination happens in memory — see `core/sources/listInMemory.ts`), so an unfiltered home-page hit reads `sources × cap` rows from D1 every time. At 3 sources × 1000 that's 3,000 rows/request — cheap in isolation, but worth keeping in mind against D1 Free's 5M-rows-read/day budget if traffic grows or source count grows well past 3. Raising the cap or adding more sources should come with either moving sort/pagination into SQL (the existing `idx_items_feed_order` index already matches the sort order but is unused by the current query shape) or checking D1 Free's rows-read budget isn't at risk.
+1000/source was sized against rows-read cost, not disk. `listFeedItems` now pushes filtering, ordering, and pagination into SQL (`ORDER BY` matching `idx_items_feed_order`, plus `LIMIT`/`OFFSET`), so an unfiltered home-page hit reads only the requested page plus the `limit + 1` lookahead row `core/service.ts` adds to detect a next page — not every matching row. `OFFSET` still makes SQLite walk `offset + limit` index entries before returning rows, so deep pages cost more than the first one; watch D1 Free's 5M-rows-read/day budget as traffic and source count grow. The GitHub view orders by `last_seen_at` (its own view semantics) and sorts that single source's rows in a temp b-tree, which is fine at the per-source cap. The All view is the exception to the page-only read: collapsing one card per story cluster requires ranking every cluster member (`ROW_NUMBER() OVER (PARTITION BY ...)`), so that query scans the filtered set before applying `LIMIT`/`OFFSET`; explicit source views keep the index-backed page path.
+
+## MCP endpoint and llms.txt
+
+`POST /mcp` is a stateless, read-only MCP server (`core/mcp.ts`) over Streamable HTTP. It answers from D1 only — `get_item` matches an exact stored URL or `<source> <external_id>` key and never fetches the URL. Verify locally with:
+
+```bash
+npm run db:migrate:local
+npm run dev
+curl -s http://127.0.0.1:8788/mcp \
+  -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+curl -s http://127.0.0.1:8788/llms.txt
+```
+
+A `403` means the request's `Origin` was not this deployment's origin or a localhost development origin. A `429` means the per-IP limiter (60 per minute, namespace `mcp`) rejected the request. `GET`/`DELETE` return `405`; that is expected, since the endpoint is POST-only.
 
 ## Reading cron execution history
 

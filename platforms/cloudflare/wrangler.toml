@@ -75,6 +75,14 @@ SIGNAL_MAX_ITEMS_PER_SOURCE = "1000"
 # the remaining slots are filled from the top similarity hits. See
 # src/index.ts's handlePersonalize and src/embedder.ts.
 SIGNAL_PERSONALIZE_POLISH_POOL_SIZE = "30"
+# Story clustering (core/personalize/cluster.ts): each per-source refresh
+# compares its snapshot against the most recently seen items and merges only
+# when BOTH signals clear their thresholds. The pool size bounds the refresh
+# invocation's CPU; false merges are worse than duplicates, so keep the
+# thresholds high.
+SIGNAL_CLUSTER_POOL_SIZE = "150"
+SIGNAL_CLUSTER_COSINE_THRESHOLD = "0.86"
+SIGNAL_CLUSTER_TOKEN_OVERLAP = "0.5"
 # Workers AI Markdown Conversion fallback for previews the built-in extractor
 # can't read (PDFs/Office documents, JavaScript shells, truncated bodies).
 # Set to "false" to disable it without a code change.

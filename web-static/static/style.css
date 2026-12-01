@@ -1279,6 +1279,16 @@ body.is-dialog-open {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
 }
 
+.dialog-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.dialog-button:disabled:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
 .dialog-button-primary {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
@@ -1293,6 +1303,10 @@ body.is-dialog-open {
   position: fixed;
   top: calc(env(safe-area-inset-top) + 0.9rem);
   left: 50%;
+  /* Neutralize the popover UA stylesheet's inset/margin so top/left win. */
+  right: auto;
+  bottom: auto;
+  margin: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1313,6 +1327,12 @@ body.is-dialog-open {
   transition:
     opacity 180ms ease,
     transform 180ms ease;
+}
+
+/* Closed popovers must stay hidden; without this our display rule above
+ * would beat the UA's. Browsers without :popover-open drop the rule. */
+.toast[popover]:not(:popover-open) {
+  display: none;
 }
 
 .toast.is-visible {
@@ -3113,5 +3133,101 @@ body.is-dialog-open {
 
   .brand {
     font-size: 1.35rem;
+  }
+}
+
+/* Cross-source story clusters: a chip toggle in the card host row and the
+   collapsible duplicate list beneath it (core/personalize/cluster.ts). */
+.item-cluster-toggle {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 0.2rem;
+  margin-left: 0.15rem;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.item-cluster-toggle:hover,
+.item-cluster-toggle:focus-visible,
+.item-cluster-toggle[aria-expanded='true'] {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.item-cluster-prefix {
+  white-space: nowrap;
+}
+
+.item-cluster-chip {
+  display: inline-flex;
+  align-items: center;
+}
+
+.item-cluster-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.item-duplicates {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.45rem 0 0;
+  padding: 0.4rem 0 0 2.35rem;
+  border-top: 1px dashed var(--border);
+  list-style: none;
+}
+
+.item-duplicate {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  min-width: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.item-duplicate-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.item-duplicate-title:hover {
+  color: var(--accent);
+}
+
+.item-duplicate-host {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.source-icon-image--chip,
+.source-icon-image--duplicate {
+  width: 0.85rem;
+  height: 0.85rem;
+}
+
+@media (max-width: 640px) {
+  .item-duplicates {
+    padding-left: 1.85rem; /* matches .item-brief/.item-host on narrow screens */
   }
 }

@@ -10,18 +10,38 @@ import type {
   SourceSnapshot,
 } from "./domain.ts";
 import type { Embedder, FeedRepository } from "./ports.ts";
+import {
+  assignClusters,
+  DEFAULT_CLUSTER_POOL_SIZE,
+  shortlistClusterPool,
+  type ClusterCandidate,
+  type ClusterOptions,
+} from "./personalize/cluster.ts";
 import { itemKey } from "./personalize/rank.ts";
 import type { Source } from "./sources/index.ts";
 
 const MAX_EMBEDDING_TEXT_LENGTH = 1000;
 
+export interface RefreshClusterConfig {
+  /** Recent items compared against, newest `last_seen_at` first. */
+  poolSize?: number;
+  options?: ClusterOptions;
+}
+
+interface PendingClusterUpdate {
+  source: string;
+  externalId: string;
+  clusterId: string;
+}
+
 export async function refreshAll(
   sources: Source[],
   repo: FeedRepository,
   embedder: Embedder,
+  clusterConfig: RefreshClusterConfig = {},
 ): Promise<RefreshOutcome[]> {
   return Promise.all(
-    sources.map((source) => refreshOne(source, repo, embedder)),
+    sources.map((source) => refreshOne(source, repo, embedder, clusterConfig)),
   );
 }
 
@@ -29,6 +49,7 @@ export async function refreshOne(
   source: Source,
   repo: FeedRepository,
   embedder: Embedder,
+  clusterConfig: RefreshClusterConfig = {},
 ): Promise<RefreshOutcome> {
   const attemptedAtIso = new Date().toISOString();
   let items: FeedItem[];
@@ -45,6 +66,12 @@ export async function refreshOne(
     return { source: source.key(), ok: false, itemCount: 0, error: message };
   }
   const embeddings = await embedNewItems(source.key(), items, repo, embedder);
+  const pendingClusterUpdates = await assignSnapshotClusters(
+    items,
+    embeddings,
+    repo,
+    clusterConfig,
+  );
   try {
     await repo.saveSnapshot(source.key(), attemptedAtIso, items, embeddings);
   } catch (error) {
@@ -52,7 +79,104 @@ export async function refreshOne(
     await repo.recordFailure(source.key(), attemptedAtIso, message);
     return { source: source.key(), ok: false, itemCount: 0, error: message };
   }
+  if (pendingClusterUpdates.length > 0) {
+    try {
+      await repo.updateItemClusters(pendingClusterUpdates);
+    } catch {
+      // Pool rows may already carry the assignments from the saveSnapshot
+      // coalesce; failing to persist a retroactive backfill is not worth
+      // failing an otherwise-successful refresh.
+    }
+  }
   return { source: source.key(), ok: true, itemCount: items.length };
+}
+
+/**
+ * Assigns cluster ids to the current snapshot before it is saved. Existing
+ * cluster ids are carried forward from the recent pool (never recomputed),
+ * which is what keeps history stable; the pool's unclustered duplicates are
+ * backfilled in the same pass and returned for a follow-up update. Best
+ * effort: any failure leaves the snapshot unclustered rather than failing
+ * the refresh.
+ */
+async function assignSnapshotClusters(
+  items: FeedItem[],
+  embeddings: Map<string, number[]>,
+  repo: FeedRepository,
+  config: RefreshClusterConfig,
+): Promise<PendingClusterUpdate[]> {
+  try {
+    const pool = await repo.listClusterPool(
+      config.poolSize ?? DEFAULT_CLUSTER_POOL_SIZE,
+    );
+    if (pool.length === 0) return [];
+    const poolByKey = new Map(pool.map((item) => [itemKey(item), item]));
+    for (const item of items) {
+      const stored = poolByKey.get(itemKey(item));
+      if (!item.clusterId && stored?.clusterId) {
+        item.clusterId = stored.clusterId;
+      }
+    }
+
+    const snapshotKeys = new Set(items.map((item) => itemKey(item)));
+    const poolItems = pool.filter((item) => !snapshotKeys.has(itemKey(item)));
+    const shortlist = shortlistClusterPool(items, poolItems, config.options);
+    const shortlistKeys = new Set(shortlist.map((item) => itemKey(item)));
+
+    const embeddingTargets = new Map<
+      string,
+      Pick<FeedItem, "source" | "externalId">
+    >();
+    for (const item of [...items, ...shortlist]) {
+      embeddingTargets.set(itemKey(item), {
+        source: item.source,
+        externalId: item.externalId,
+      });
+    }
+    const storedEmbeddings = await repo.listItemEmbeddings([
+      ...embeddingTargets.values(),
+    ]);
+
+    const candidates: ClusterCandidate[] = [
+      ...shortlist.map((item) => ({
+        item,
+        embedding: storedEmbeddings.get(itemKey(item)) ?? null,
+      })),
+      // Not shortlisted means no title can reach the overlap threshold, so
+      // its embedding would never be used — keep it as an anchor only.
+      ...poolItems
+        .filter((item) => !shortlistKeys.has(itemKey(item)))
+        .map((item) => ({ item, embedding: null })),
+      ...items.map((item) => ({
+        item,
+        embedding:
+          embeddings.get(itemKey(item)) ??
+          storedEmbeddings.get(itemKey(item)) ??
+          null,
+      })),
+    ];
+    const assignments = assignClusters(candidates, config.options);
+
+    for (const item of items) {
+      const assignment = assignments.get(itemKey(item));
+      if (assignment) item.clusterId = assignment.clusterId;
+    }
+
+    const updates: PendingClusterUpdate[] = [];
+    for (const [key, assignment] of assignments) {
+      if (snapshotKeys.has(key)) continue;
+      const poolItem = poolByKey.get(key);
+      if (!poolItem || poolItem.clusterId) continue;
+      updates.push({
+        source: poolItem.source,
+        externalId: poolItem.externalId,
+        clusterId: assignment.clusterId,
+      });
+    }
+    return updates;
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -170,11 +294,44 @@ export async function healthPayload(
   };
 }
 
+/** Wire shape for a card, shared by GET /api/items and the MCP tools so both
+ * surfaces expose identical item objects. */
+export function cardsToJson(cards: CardView[]) {
+  return cards.map((card) => ({
+    source: card.source,
+    index: card.index,
+    title: card.title,
+    url: card.url,
+    comments_url: card.commentsUrl ?? null,
+    brief: card.brief ?? null,
+    brief_prefix: card.briefPrefix ?? null,
+    brief_suffix: card.briefSuffix ?? null,
+    brief_date_iso: card.briefDateIso ?? null,
+    brief_date_kind: card.briefDateKind,
+    host: card.host,
+    also_on: card.alsoOn,
+    duplicates: card.duplicates.map((duplicate) => ({
+      source: duplicate.source,
+      title: duplicate.title,
+      url: duplicate.url,
+      host: duplicate.host,
+      comments_url: duplicate.commentsUrl ?? null,
+    })),
+  }));
+}
+
 export function buildCards(items: FeedItem[], offset: number): CardView[] {
   return items.map((item, i) => {
     const briefPrefix = cardBriefPrefix(item);
     const briefSuffix = cardBriefSuffix(item);
     const [briefDateIso, briefDateKind] = cardDateParts(item);
+    const duplicates = (item.duplicates ?? []).map((duplicate) => ({
+      source: duplicate.source,
+      title: duplicate.title,
+      url: duplicate.url,
+      host: hostLabel(duplicate.url),
+      commentsUrl: duplicate.commentsUrl,
+    }));
     return {
       source: item.source,
       index: offset + i + 1,
@@ -192,6 +349,14 @@ export function buildCards(items: FeedItem[], offset: number): CardView[] {
       briefDateIso,
       briefDateKind,
       host: hostLabel(item.url),
+      alsoOn: [
+        ...new Set(
+          duplicates
+            .map((duplicate) => duplicate.source)
+            .filter((source) => source !== item.source),
+        ),
+      ],
+      duplicates,
     };
   });
 }

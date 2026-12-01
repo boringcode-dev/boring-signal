@@ -88,6 +88,42 @@ describe("buildCards", () => {
     );
     expect(card!.brief).toBe("A real description.");
   });
+
+  it("carries cluster duplicates and distinct cross-source chips", () => {
+    const [card] = buildCards(
+      [
+        item({
+          duplicates: [
+            item({
+              source: "huggingface",
+              externalId: "p1",
+              title: "Paper title",
+              url: "https://huggingface.co/papers/p1",
+            }),
+            item({
+              source: "huggingface",
+              externalId: "p2",
+              title: "Second paper",
+              url: "https://huggingface.co/papers/p2",
+            }),
+          ],
+        }),
+      ],
+      0,
+    );
+    expect(card!.alsoOn).toEqual(["huggingface"]);
+    expect(card!.duplicates.map((duplicate) => duplicate.title)).toEqual([
+      "Paper title",
+      "Second paper",
+    ]);
+    expect(card!.duplicates[0]!.host).toBe("huggingface.co");
+  });
+
+  it("has no chips or duplicates for a standalone card", () => {
+    const [card] = buildCards([item({})], 0);
+    expect(card!.alsoOn).toEqual([]);
+    expect(card!.duplicates).toEqual([]);
+  });
 });
 
 describe("buildErrors", () => {
@@ -191,5 +227,83 @@ describe("refreshOne with embeddings", () => {
     expect(outcome.ok).toBe(false);
     expect(embedder.calls).toHaveLength(0);
     expect(repo.saveSnapshotCalls).toHaveLength(0);
+  });
+});
+
+describe("refreshOne clustering", () => {
+  it("clusters the same story from another source and backfills the pool row", async () => {
+    const hnItem = item({
+      source: "hackernews",
+      externalId: "hn-1",
+      title: "Attention Is All You Need",
+      url: "https://example.com/attention",
+      publishedAt: "2026-05-01T00:00:00.000Z",
+    });
+    const poolItem = item({
+      source: "huggingface",
+      externalId: "hf-1",
+      title: "Attention Is All You Need",
+      url: "https://huggingface.co/papers/1",
+      publishedAt: "2026-05-02T00:00:00.000Z",
+    });
+    const repo = new FakeFeedRepository(
+      [],
+      [poolItem],
+      new Map([[itemKey(poolItem), [1, 0.1]]]),
+    );
+    const embedder = new FakeEmbedder((texts) =>
+      texts.map(() => [0.99, 0.12]),
+    );
+
+    const outcome = await refreshOne(
+      fakeSource(async () => [hnItem]),
+      repo,
+      embedder,
+    );
+
+    expect(outcome.ok).toBe(true);
+    expect(repo.saveSnapshotCalls[0]!.items[0]!.clusterId).toBe(
+      "cluster:hackernews:hn-1",
+    );
+    expect(repo.updateClusterCalls).toEqual([
+      [
+        {
+          source: "huggingface",
+          externalId: "hf-1",
+          clusterId: "cluster:hackernews:hn-1",
+        },
+      ],
+    ]);
+  });
+
+  it("does not cluster unrelated items and preserves a stored cluster id", async () => {
+    const hnItem = item({
+      source: "hackernews",
+      externalId: "hn-1",
+      title: "Rust 1.90 Released",
+      url: "https://example.com/rust",
+      publishedAt: "2026-05-01T00:00:00.000Z",
+    });
+    const storedSameItem = { ...hnItem, clusterId: "cluster:hackernews:hn-0" };
+    const unrelatedPool = item({
+      source: "huggingface",
+      externalId: "hf-2",
+      title: "Scaling diffusion models",
+      url: "https://huggingface.co/papers/2",
+      publishedAt: "2026-05-02T00:00:00.000Z",
+    });
+    const repo = new FakeFeedRepository(
+      [],
+      [storedSameItem, unrelatedPool],
+      new Map([[itemKey(unrelatedPool), [0, 1]]]),
+    );
+    const embedder = new FakeEmbedder((texts) => texts.map(() => [1, 0]));
+
+    await refreshOne(fakeSource(async () => [hnItem]), repo, embedder);
+
+    expect(repo.saveSnapshotCalls[0]!.items[0]!.clusterId).toBe(
+      "cluster:hackernews:hn-0",
+    );
+    expect(repo.updateClusterCalls).toEqual([]);
   });
 });

@@ -52,6 +52,7 @@ npx lighthouse https://signal.boringcode.dev --view
   - Hugging Face Trending Papers
 - **Persistent edge storage** with Cloudflare D1
 - **Incremental fetch model** that keeps older items in the database
+- **Cross-source story clustering** groups the same story across Hacker News, GitHub, and Hugging Face: the `All` view shows one card with `Also on` source chips and a duplicate toggle, while explicit source views keep every item
 - **Server-backed incremental loading**: first page loads 12 items, first-load bootstrap/filter/search/refresh show a toast-based loading state, and `View more` appends more items in place
 - **Source-aware card summaries**
   - Hacker News cards show **points** and **comments**
@@ -81,6 +82,7 @@ npx lighthouse https://signal.boringcode.dev --view
 - **Persisted visited-link dimming** for feed card titles across reload/reopen using local storage
 - **Optional article preview** (off by default, toggled in Settings) that opens a article view beside the feed on wide screens or full-screen on phones, with inline links/emphasis, image captions, tables, code blocks with language labels and one-tap copy, optional Mermaid diagram rendering, publication date/reading time, a Workers AI Markdown fallback for PDFs, Office documents, and HTML pages with no readable blocks, a Browser Run fallback for JavaScript-rendered pages, source-specific Hacker News comments, and an **Open source** button
 - **Saved articles** with an optional per-card bookmark toggle, a `Saved` filter, and a preview-panel toggle; bookmark controls are disabled by default and can be enabled in Settings, with saved items stored locally under `signal.bookmarks`
+- **Optional anonymous multi-device sync** — a random sync key generated in Settings keeps bookmarks, visited links, interests, and preferences aligned across the macOS app and phone PWA with no account; the key is sent only in a request header and only its hash is stored. Settings → Sync also exports/imports the same state as JSON (OPML export is deferred until custom feeds exist)
 - **PWA-ready assets and offline caching** including manifest, service worker, touch icons, cached shell assets, cached `/api/items` responses for previously visited views, a standalone launch veil, and skeleton loading states
 - **Reconnect list refresh** re-fetches the current view from backend stored items only; it does **not** refresh upstream sources
 - **Cloudflare-native deployment** with Workers, D1, Cron Triggers, and Workers Static Assets
@@ -298,6 +300,24 @@ Returns a `For You` ranking for an interests string. Cache-miss requests are lim
 ### `POST /api/refresh`
 
 Triggers an immediate upstream refresh across all sources and returns per-source outcomes.
+
+### `GET /llms.txt`
+
+A plain-text index of the public API for agents: endpoints, parameters, response shapes, MCP tools, and rate limits.
+
+### `POST /mcp`
+
+Read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint over Streamable HTTP (stateless; `GET` and `DELETE` return `405`). Tools:
+
+- `search_items` — search stored items by query and optional source
+- `get_item` — look up one stored item by URL or `item_key`
+- `list_sources` — list sources with item counts and last refresh
+
+Tools serve only items already stored in D1 — no tool fetches an arbitrary URL — and reuse the `/api/items` item shape. The endpoint speaks MCP `2026-07-28` (per-request metadata) and the `initialize` handshake for `2025-11-25` and earlier, and is limited to 60 requests per minute per IP. Connect with:
+
+```bash
+claude mcp add --transport http signal https://signal.boringcode.dev/mcp
+```
 
 ### `POST /internal/refresh/:source`
 
