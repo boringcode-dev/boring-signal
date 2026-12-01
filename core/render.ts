@@ -241,7 +241,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
-    <script src="/static/app.js?v=126" defer></script>
+    <script src="/static/app.js?v=127" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -445,6 +445,28 @@ export function renderIndexPage(data: PageData): string {
             </label>
           </div>
         </section>
+        <section class="config-section" aria-labelledby="config-digest-title">
+          <div class="config-section-header">
+            <h3 id="config-digest-title" class="config-section-title">Daily briefing</h3>
+            <p class="config-section-copy">Show the AI-generated digest above the feed.</p>
+          </div>
+          <div class="config-options">
+            <label class="config-option">
+              <input type="checkbox" data-digest-toggle checked />
+              <span class="config-option-icon" aria-hidden="true">
+                <svg class="choice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">
+                  <path d="M6 3.5h8.5L19 8v12.5H6Z"/>
+                  <path d="M14 3.5V8h4.5"/>
+                  <path d="M9 12h6"/>
+                  <path d="M9 15.5h6"/>
+                </svg>
+              </span>
+              <span class="config-option-body">
+                <span class="config-option-title">Show the daily briefing</span>
+              </span>
+            </label>
+          </div>
+        </section>
         <section class="config-section" aria-labelledby="config-personalization-title">
           <div class="config-section-header">
             <h3 id="config-personalization-title" class="config-section-title">AI personalization</h3>
@@ -596,7 +618,15 @@ export function renderIndexPage(data: PageData): string {
 ${errorsBlock}
     <main class="shell page-body" data-page-body>
       <div class="feed-column">
-      <section class="digest-card is-hidden" data-digest-card aria-label="Today's AI briefing"></section>
+      <section class="digest-card is-hidden" data-digest-card aria-label="Today's AI briefing">
+        <button class="digest-close" type="button" data-digest-close aria-label="Dismiss briefing" title="Dismiss briefing">
+          <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+          </svg>
+        </button>
+        <div data-digest-body></div>
+      </section>
       <p class="personalized-indicator is-hidden" data-personalized-indicator>
         <svg class="personalized-indicator-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.937A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L13.5 8.5a2 2 0 0 0 1.437 1.437l6.135 1.582a.5.5 0 0 1 0 .962L14.937 14.063A2 2 0 0 0 13.5 15.5l-1.582 6.135a.5.5 0 0 1-.963 0z"/>

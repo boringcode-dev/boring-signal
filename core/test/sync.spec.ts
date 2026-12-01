@@ -50,6 +50,7 @@ function blob(overrides: Partial<SyncBlob> = {}): SyncBlob {
       articlePreviewEnabled: false,
       mermaidEnabled: false,
       bookmarksEnabled: false,
+      digestEnabled: true,
     },
   };
   return { ...base, ...overrides };
@@ -114,6 +115,7 @@ describe("normalizeSyncBlob", () => {
       articlePreviewEnabled: false,
       mermaidEnabled: false,
       bookmarksEnabled: false,
+      digestEnabled: true,
     });
   });
 

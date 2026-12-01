@@ -63,6 +63,9 @@ export interface SyncPreferences {
   articlePreviewEnabled: boolean;
   mermaidEnabled: boolean;
   bookmarksEnabled: boolean;
+  /** Shown by default, so a blob without this field (or any malformed
+   * value) normalizes to true. */
+  digestEnabled: boolean;
 }
 
 export interface SyncBlob {
@@ -175,6 +178,8 @@ export function normalizeSyncPreferences(raw: unknown): SyncPreferences {
     articlePreviewEnabled: record.articlePreviewEnabled === true,
     mermaidEnabled: record.mermaidEnabled === true,
     bookmarksEnabled: record.bookmarksEnabled === true,
+    // Opt-out preference: older blobs predate the field and mean "show it".
+    digestEnabled: record.digestEnabled !== false,
   };
 }
 

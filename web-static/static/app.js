@@ -42,6 +42,7 @@
   );
   const mermaidToggle = document.querySelector("[data-mermaid-toggle]");
   const bookmarksToggle = document.querySelector("[data-bookmarks-toggle]");
+  const digestToggle = document.querySelector("[data-digest-toggle]");
   const syncKeyDisplay = document.querySelector("[data-sync-key-display]");
   const syncKeyInput = document.querySelector("[data-sync-key-input]");
   const syncCopyKeyButton = document.querySelector("[data-sync-copy]");
@@ -125,6 +126,8 @@
     "[data-personalized-indicator]",
   );
   const digestCard = document.querySelector("[data-digest-card]");
+  const digestBody = document.querySelector("[data-digest-body]");
+  const digestClose = document.querySelector("[data-digest-close]");
   const connectionIndicator = document.querySelector(
     "[data-connection-indicator]",
   );
@@ -176,6 +179,7 @@
   const visitedLinksLimit = 500;
   const bookmarksStorageKey = `${STORAGE_PREFIX}bookmarks`;
   const bookmarksEnabledStorageKey = `${STORAGE_PREFIX}bookmarksEnabled`;
+  const digestEnabledStorageKey = `${STORAGE_PREFIX}digestEnabled`;
   const bookmarksLimit = 500;
   const themeStorageKey = `${STORAGE_PREFIX}theme`;
   const themePreferences = [
@@ -224,6 +228,8 @@
   let currentPreviewBlocks = [];
   let personalizedActive = false;
   let digestLoaded = false;
+  let digestDismissed = false;
+  let digestEnabled = loadDigestEnabled();
   let installPromptHidden = loadInstallPromptHidden();
   // Anonymous multi-device sync (issue #46). "applyingSyncState" suppresses
   // the dirty/push hooks while merged state is written back to localStorage,
@@ -602,6 +608,20 @@
 
   function persistBookmarksEnabled(next) {
     localStorage.setItem(bookmarksEnabledStorageKey, next ? "true" : "false");
+    markPreferencesChanged();
+  }
+
+  // Shown by default; only an explicit opt-out is stored.
+  function loadDigestEnabled() {
+    try {
+      return localStorage.getItem(digestEnabledStorageKey) !== "false";
+    } catch {
+      return true;
+    }
+  }
+
+  function persistDigestEnabled(next) {
+    localStorage.setItem(digestEnabledStorageKey, next ? "true" : "false");
     markPreferencesChanged();
   }
 
@@ -1046,6 +1066,8 @@
   function renderDigestVisibility() {
     if (!digestCard) return;
     const visible =
+      digestEnabled &&
+      !digestDismissed &&
       digestLoaded &&
       activeFilter === "all" &&
       !activeQuery &&
@@ -1054,7 +1076,7 @@
   }
 
   async function loadDigest() {
-    if (!digestCard) return;
+    if (!digestCard || !digestBody) return;
     try {
       const response = await fetch("/api/digest", {
         headers: { Accept: "application/json" },
@@ -1084,13 +1106,20 @@
         .filter(Boolean)
         .join(""); // Model text and stored titles/URLs are escaped above.
       if (!bulletsHtml) return;
-      digestCard.innerHTML = `<p class="digest-eyebrow">Today's briefing</p><h2 class="digest-headline">${escapeHtml(payload.headline)}</h2><ul class="digest-bullets">${bulletsHtml}</ul>`;
+      digestBody.innerHTML = `<p class="digest-eyebrow">Today's briefing</p><h2 class="digest-headline">${escapeHtml(payload.headline)}</h2><ul class="digest-bullets">${bulletsHtml}</ul>`;
       digestLoaded = true;
       renderDigestVisibility();
     } catch {
       // Best-effort: a missing digest just leaves the lead card hidden.
     }
   }
+
+  // Dismissing is per page view: a feed refresh (or reload) brings the
+  // briefing back, unless it is turned off in settings.
+  digestClose?.addEventListener("click", () => {
+    digestDismissed = true;
+    renderDigestVisibility();
+  });
 
   function syncConfigOptions() {
     configOptions.forEach((option) => {
@@ -1152,6 +1181,12 @@
   function syncBookmarksOption() {
     if (bookmarksToggle) {
       bookmarksToggle.checked = bookmarksEnabled;
+    }
+  }
+
+  function syncDigestOption() {
+    if (digestToggle) {
+      digestToggle.checked = digestEnabled;
     }
   }
 
@@ -3594,6 +3629,10 @@
     setRefreshButtonLoading(true);
     renderFeedBody();
     try {
+      digestDismissed = false;
+      if (digestEnabled) {
+        void loadDigest();
+      }
       await refetchCurrentView({ loadingMessage: "Refreshing feed…" });
       showToast(
         activeFilter === "saved" ? "Saved list refreshed" : "Feed refreshed",
@@ -3774,6 +3813,7 @@
       articlePreviewEnabled,
       mermaidEnabled,
       bookmarksEnabled,
+      digestEnabled,
     };
   }
 
@@ -3841,6 +3881,7 @@
     const nextArticlePreview = prefs.articlePreviewEnabled === true;
     const nextMermaid = prefs.mermaidEnabled === true;
     const nextBookmarksEnabled = prefs.bookmarksEnabled === true;
+    const nextDigestEnabled = prefs.digestEnabled !== false;
 
     const sourcesChanged = nextSources.join(",") !== selectedSources.join(",");
     const interestsChanged = nextInterests !== interests;
@@ -3865,6 +3906,8 @@
       persistMermaidEnabled(mermaidEnabled);
       bookmarksEnabled = nextBookmarksEnabled;
       persistBookmarksEnabled(bookmarksEnabled);
+      digestEnabled = nextDigestEnabled;
+      persistDigestEnabled(digestEnabled);
       selectedSources = nextSources;
       persistSelectedSources();
       uiDensity = nextDensity;
@@ -3884,6 +3927,11 @@
     syncArticlePreviewOption();
     syncMermaidOption();
     syncBookmarksOption();
+    syncDigestOption();
+    renderDigestVisibility();
+    if (digestEnabled && !digestLoaded) {
+      void loadDigest();
+    }
     syncSyncControls();
     const previousFilter = activeFilter;
     ensureActiveFilterIsVisible();
@@ -4178,6 +4226,7 @@
     nextArticlePreviewEnabled,
     nextMermaidEnabled,
     nextBookmarksEnabled,
+    nextDigestEnabled,
   ) {
     const normalizedSources = normalizeSelectedSources(nextSources);
     if (normalizedSources.length === 0) {
@@ -4210,6 +4259,7 @@
     const mermaidEnabledChanged = nextMermaidEnabled !== mermaidEnabled;
     const bookmarksEnabledChanged =
       nextBookmarksEnabled !== bookmarksEnabled;
+    const digestEnabledChanged = nextDigestEnabled !== digestEnabled;
 
     if (themeChanged) {
       applyTheme(normalizedTheme);
@@ -4265,6 +4315,16 @@
       renderFilters();
       renderSearch();
       applyBookmarkState();
+    }
+
+    if (digestEnabledChanged) {
+      digestEnabled = nextDigestEnabled;
+      persistDigestEnabled(digestEnabled);
+      syncDigestOption();
+      if (digestEnabled && !digestLoaded) {
+        void loadDigest();
+      }
+      renderDigestVisibility();
     }
 
     if (
@@ -4339,6 +4399,7 @@
           articlePreviewToggle?.checked ?? false,
           mermaidToggle?.checked ?? false,
           bookmarksToggle?.checked ?? false,
+          digestToggle?.checked ?? true,
         );
       } catch (error) {
         showToast("Failed to apply settings", "error");
@@ -4759,6 +4820,7 @@
   syncMermaidOption();
   applyArticlePreviewEnabledState();
   syncBookmarksOption();
+  syncDigestOption();
   activateConfigTab("appearance");
   applyVisitedLinkState();
   applyBookmarkState();
@@ -4779,7 +4841,9 @@
   renderFilters();
   renderSearch();
   renderFeedBody();
-  void loadDigest();
+  if (digestEnabled) {
+    void loadDigest();
+  }
   setRefreshButtonLoading(false);
   renderConnectionIndicator();
   dismissBootVeil();
