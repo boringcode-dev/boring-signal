@@ -124,6 +124,7 @@
   const personalizedIndicator = document.querySelector(
     "[data-personalized-indicator]",
   );
+  const digestCard = document.querySelector("[data-digest-card]");
   const connectionIndicator = document.querySelector(
     "[data-connection-indicator]",
   );
@@ -222,6 +223,7 @@
   let mermaidEnabled = loadMermaidEnabled();
   let currentPreviewBlocks = [];
   let personalizedActive = false;
+  let digestLoaded = false;
   let installPromptHidden = loadInstallPromptHidden();
   // Anonymous multi-device sync (issue #46). "applyingSyncState" suppresses
   // the dirty/push hooks while merged state is written back to localStorage,
@@ -1040,6 +1042,56 @@
     personalizedIndicator.classList.toggle("is-hidden", !personalizedActive);
   }
 
+  // The briefing covers all sources, so it only leads the unfiltered feed.
+  function renderDigestVisibility() {
+    if (!digestCard) return;
+    const visible =
+      digestLoaded &&
+      activeFilter === "all" &&
+      !activeQuery &&
+      !offlineViewUnavailable;
+    digestCard.classList.toggle("is-hidden", !visible);
+  }
+
+  async function loadDigest() {
+    if (!digestCard) return;
+    try {
+      const response = await fetch("/api/digest", {
+        headers: { Accept: "application/json" },
+      });
+      // 404 means the feature flag is off; a non-available payload means no
+      // digest was generated for this window yet. Either way, stay hidden.
+      if (!response.ok) return;
+      const payload = await response.json();
+      const bullets = Array.isArray(payload.bullets) ? payload.bullets : [];
+      if (!payload.available || !payload.headline || bullets.length === 0) {
+        return;
+      }
+      const bulletsHtml = bullets
+        .map((bullet) => {
+          const links = (Array.isArray(bullet.items) ? bullet.items : [])
+            .filter((item) => isHttpUrl(item.url))
+            .map(
+              (item) =>
+                `<a href="${escapeAttr(item.url)}" target="_blank" rel="noreferrer">${escapeHtml(item.title || "")}</a>`,
+            )
+            .join(
+              '<span class="digest-bullet-sep" aria-hidden="true">·</span>',
+            );
+          if (!links) return "";
+          return `<li class="digest-bullet"><p class="digest-bullet-text">${escapeHtml(bullet.text || "")}</p><p class="digest-bullet-sources">${links}</p></li>`;
+        })
+        .filter(Boolean)
+        .join(""); // Model text and stored titles/URLs are escaped above.
+      if (!bulletsHtml) return;
+      digestCard.innerHTML = `<p class="digest-eyebrow">Today's briefing</p><h2 class="digest-headline">${escapeHtml(payload.headline)}</h2><ul class="digest-bullets">${bulletsHtml}</ul>`;
+      digestLoaded = true;
+      renderDigestVisibility();
+    } catch {
+      // Best-effort: a missing digest just leaves the lead card hidden.
+    }
+  }
+
   function syncConfigOptions() {
     configOptions.forEach((option) => {
       option.checked = selectedSources.includes(option.value);
@@ -1314,6 +1366,7 @@
       );
     }
     renderViewMore();
+    renderDigestVisibility();
   };
 
   const setFeedLoading = (active, { mode = "replace", message = "" } = {}) => {
@@ -4726,6 +4779,7 @@
   renderFilters();
   renderSearch();
   renderFeedBody();
+  void loadDigest();
   setRefreshButtonLoading(false);
   renderConnectionIndicator();
   dismissBootVeil();
@@ -4744,6 +4798,17 @@
       return url.hostname.replace(/^www\./, "");
     } catch {
       return rawURL;
+    }
+  }
+
+  // Digest citations are rendered as links, so keep them to public http(s)
+  // URLs — a stored or model-adjacent value must never become javascript:.
+  function isHttpUrl(rawURL) {
+    try {
+      const url = new URL(String(rawURL || ""));
+      return url.protocol === "http:" || url.protocol === "https:";
+    } catch {
+      return false;
     }
   }
 

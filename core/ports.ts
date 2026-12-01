@@ -5,7 +5,7 @@
 //
 // core/ never imports a concrete implementation of this interface.
 
-import type { FeedItem, SyncState } from "./domain.ts";
+import type { DigestRecord, FeedItem, SyncState } from "./domain.ts";
 
 export interface FeedRepository {
   /**
@@ -107,6 +107,20 @@ export interface FeedRepository {
       clusterId: string;
     }>,
   ): Promise<void>;
+  /**
+   * Appends one generated briefing. Digests are immutable once written, so
+   * the latest row for a scope is the current one.
+   */
+  saveDigest(digest: DigestRecord): Promise<void>;
+  /** Most recent digest for `sourceScope`, or null when none was generated
+   * yet (or the stored body is unreadable). */
+  getLatestDigest(sourceScope: string): Promise<DigestRecord | null>;
+  /**
+   * Resolves digest citations (`itemKey()` values) back to stored items.
+   * Keys that no longer resolve — the item was pruned — are simply absent
+   * from the result, never an error.
+   */
+  findItemsByKeys(keys: string[]): Promise<FeedItem[]>;
 }
 
 /**

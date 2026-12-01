@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FeedItem, SyncState } from "../domain.ts";
+import type { DigestRecord, FeedItem, SyncState } from "../domain.ts";
 import {
   MCP_DEFAULT_LEGACY_PROTOCOL_VERSION,
   MCP_MODERN_PROTOCOL_VERSIONS,
@@ -162,6 +162,16 @@ class StubRepository implements FeedRepository {
   }
 
   async updateItemClusters(): Promise<void> {}
+
+  async saveDigest(): Promise<void> {}
+
+  async getLatestDigest(): Promise<DigestRecord | null> {
+    return null;
+  }
+
+  async findItemsByKeys(): Promise<FeedItem[]> {
+    return [];
+  }
 }
 
 function context(): McpContext {

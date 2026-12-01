@@ -6,8 +6,13 @@
 // still sorts in application memory because it returns every candidate's
 // embedding, so it has to read the full pool anyway.
 
-import type { FeedItem, SyncState } from "../../../core/domain.ts";
+import type {
+  DigestRecord,
+  FeedItem,
+  SyncState,
+} from "../../../core/domain.ts";
 import type { FeedRepository } from "../../../core/ports.ts";
+import { isDigestBody } from "../../../core/digest.ts";
 import { itemKey } from "../../../core/personalize/rank.ts";
 import {
   fetchedAtForView,
@@ -44,6 +49,15 @@ interface SyncStateRow {
   last_success_at: string | null;
   last_error: string | null;
   item_count: number;
+}
+
+interface DigestRow {
+  window_start: string;
+  window_end: string;
+  source_scope: string;
+  body_json: string;
+  model: string;
+  created_at: string;
 }
 
 interface ClientStateRow {
@@ -592,6 +606,78 @@ export class D1Repository implements FeedRepository {
       )
       .bind(...clusterIds);
   }
+
+  async saveDigest(digest: DigestRecord): Promise<void> {
+    await this.db
+      .prepare(
+        `
+      INSERT INTO digests (window_start, window_end, source_scope, body_json, model, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `,
+      )
+      .bind(
+        digest.windowStart,
+        digest.windowEnd,
+        digest.sourceScope,
+        JSON.stringify(digest.body),
+        digest.model,
+        digest.createdAt,
+      )
+      .run();
+  }
+
+  async getLatestDigest(sourceScope: string): Promise<DigestRecord | null> {
+    const row = await this.db
+      .prepare(
+        `
+      SELECT window_start, window_end, source_scope, body_json, model, created_at
+      FROM digests
+      WHERE source_scope = ?
+      ORDER BY window_end DESC, id DESC
+      LIMIT 1
+    `,
+      )
+      .bind(sourceScope)
+      .first<DigestRow>();
+    if (!row) return null;
+    let body: unknown;
+    try {
+      body = JSON.parse(row.body_json);
+    } catch {
+      return null;
+    }
+    if (!isDigestBody(body)) return null;
+    return {
+      windowStart: row.window_start,
+      windowEnd: row.window_end,
+      sourceScope: row.source_scope,
+      body,
+      model: row.model,
+      createdAt: row.created_at,
+    };
+  }
+
+  async findItemsByKeys(keys: string[]): Promise<FeedItem[]> {
+    // D1 caps bound parameters per query (100); a digest can never produce
+    // more than 5 bullets × 3 citations, but the cap keeps a hand-edited or
+    // future-format row from exceeding the limit.
+    const pairs = keys
+      .slice(0, 45)
+      .map(parseItemKey)
+      .filter((pair): pair is [string, string] => pair !== null);
+    if (pairs.length === 0) return [];
+    const placeholders = pairs.map(() => "(?, ?)").join(", ");
+    const { results } = await this.db
+      .prepare(
+        `
+      SELECT ${ITEM_COLUMNS} FROM items
+      WHERE (source, external_id) IN (${placeholders})
+    `,
+      )
+      .bind(...pairs.flat())
+      .all<ItemRow>();
+    return results.map((row) => rowToFeedItem(row));
+  }
 }
 
 /**
@@ -606,6 +692,13 @@ export function feedOrderBySql(viewSource: string): string {
   return viewSource.trim().toLowerCase() === "github"
     ? "coalesce(published_at, last_seen_at) DESC, last_seen_at DESC, source_rank ASC, source ASC, external_id ASC"
     : "coalesce(published_at, first_seen_at) DESC, first_seen_at DESC, source_rank ASC, source ASC, external_id ASC";
+}
+
+/** Splits an `itemKey()` ("source externalId") back into its parts. */
+function parseItemKey(key: string): [string, string] | null {
+  const space = key.indexOf(" ");
+  if (space <= 0 || space === key.length - 1) return null;
+  return [key.slice(0, space), key.slice(space + 1)];
 }
 
 function sourceFilterClause(

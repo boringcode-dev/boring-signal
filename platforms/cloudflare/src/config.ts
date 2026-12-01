@@ -48,3 +48,10 @@ export function loadConfig(env: Env): Config {
     ),
   };
 }
+
+/** `SIGNAL_AI_DIGEST=false` disables the daily AI briefing: the refresh path
+ * stops generating and GET /api/digest returns 404, so the client hides the
+ * lead card. Enabled by default, matching the other SIGNAL_AI_* flags. */
+export function digestEnabled(env: Env): boolean {
+  return (env.SIGNAL_AI_DIGEST ?? "true").trim().toLowerCase() !== "false";
+}

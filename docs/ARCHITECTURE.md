@@ -10,6 +10,7 @@
 | [`core/render.ts`](../core/render.ts)                                                 | Server-side HTML rendering for the feed UI.                                                   |
 | [`core/preview.ts`](../core/preview.ts)                                               | Reader-view URL validation, guarded article fetch, and rich text/image/table extraction.      |
 | [`core/previewMarkdown.ts`](../core/previewMarkdown.ts)                               | Validated Markdown-to-`PreviewBlock` mapping for the optional platform fallback.              |
+| [`core/digest.ts`](../core/digest.ts)                                                 | Daily-briefing prompt building and structured-output validation, including the citation guard. |
 | [`core/sync.ts`](../core/sync.ts)                                                     | Anonymous sync blob validation, key hashing, and merge rules (bookmarks, visited, preferences). |
 | [`core/mcp.ts`](../core/mcp.ts)                                                       | Read-only MCP JSON-RPC handling, protocol negotiation, and tool mapping.                      |
 | [`core/llms.ts`](../core/llms.ts)                                                     | `/llms.txt` generator documenting the public API for agents.                                  |
@@ -18,13 +19,14 @@
 | [`platforms/cloudflare/src/repository.ts`](../platforms/cloudflare/src/repository.ts) | D1-backed `FeedRepository` implementation.                                                    |
 | [`platforms/cloudflare/src/previewFallback.ts`](../platforms/cloudflare/src/previewFallback.ts) | Workers AI `toMarkdown` adapter for document/empty previews.                         |
 | [`platforms/cloudflare/src/browserPreviewFallback.ts`](../platforms/cloudflare/src/browserPreviewFallback.ts) | Browser Run markdown adapter for JavaScript-rendered pages.                   |
+| [`platforms/cloudflare/src/digestGenerator.ts`](../platforms/cloudflare/src/digestGenerator.ts) | Workers AI daily-briefing generator, run once per refresh window from `scheduled()`. |
 | [`platforms/cloudflare/src/rateLimit.ts`](../platforms/cloudflare/src/rateLimit.ts) | Per-IP fixed-window limiter for preview and personalization cache misses.              |
 | [`platforms/cloudflare/migrations/`](../platforms/cloudflare/migrations)              | D1 schema migrations.                                                                         |
 | [`web-static/`](../web-static)                                                        | Browser assets: CSS, JS, icons, manifest, service worker.                                     |
 
 ## Runtime flow
 
-1. The Worker handles `/`, `/api/items`, `/api/preview`, `/api/refresh`, `/healthz`, `/mcp`, and `/llms.txt`.
+1. The Worker handles `/`, `/api/items`, `/api/digest`, `/api/state`, `/api/preview`, `/api/refresh`, `/healthz`, `/mcp`, and `/llms.txt`.
 2. Source adapters fetch upstream content and normalize it into `FeedItem` values.
 3. Snapshots are upserted into D1 by `(source, external_id)`.
 4. The service layer turns stored items into card summaries and HTML/JSON responses.
@@ -85,7 +87,7 @@ This keeps refresh logic, rendering, and feed shaping independent of D1-specific
 ## Caching
 
 - `GET /` is cached per URL (including the raw query string) for five minutes through the Cache API. `APP_VERSION` is part of the key and changes on every deploy, so a release invalidates old HTML; local `wrangler dev` keeps `APP_VERSION` at `dev` and skips the home cache so template/CSS edits are never hidden. The browser-facing response is `private, no-store`: the five-minute copy is internal to the Cache API, which keeps Cloudflare's Browser Cache TTL setting from rewriting the client TTL.
-- `GET /api/items` is edge-cached until the underlying sources next refresh (the key includes `sync_state.last_success_at`). Successful article previews, including AI- and Browser Run-converted ones, are cached for 30 minutes; empty `no_content` results use a 5-minute TTL so a transient fallback failure can retry. Cache-miss previews pass a per-IP fixed-window limiter (Cache API, 20 per minute, per-colo, fail-open); cache-miss `/api/personalize` requests use the same limiter under a separate 10-per-minute bucket, while cached rankings bypass it. Both endpoints use the same split as the home page: the Cache API holds the edge copy, while clients receive `private, no-store`, so the CDN/Browser Cache TTL cannot extend the client TTL.
+- `GET /api/items` is edge-cached until the underlying sources next refresh (the key includes `sync_state.last_success_at`). `GET /api/digest` uses the same keying, and a "not generated yet" answer is never cached, so a digest written moments after a refresh is picked up immediately. The daily briefing itself is generated once per refresh window from `scheduled()`, not per request; `SIGNAL_AI_DIGEST=false` disables generation and returns `404`. Successful article previews, including AI- and Browser Run-converted ones, are cached for 30 minutes; empty `no_content` results use a 5-minute TTL so a transient fallback failure can retry. Cache-miss previews pass a per-IP fixed-window limiter (Cache API, 20 per minute, per-colo, fail-open); cache-miss `/api/personalize` requests use the same limiter under a separate 10-per-minute bucket, while cached rankings bypass it. Both endpoints use the same split as the home page: the Cache API holds the edge copy, while clients receive `private, no-store`, so the CDN/Browser Cache TTL cannot extend the client TTL.
 - `style.css` and `theme-init.js` are read from the `ASSETS` binding once per isolate and inlined into the server-rendered HTML, so first paint has no render-blocking network requests. The files remain the single source of truth and are still served directly for cached shells.
 - [`web-static/_headers`](../web-static/_headers) marks versioned static assets as immutable for a year; `service-worker.js` keeps `must-revalidate` so updates land.
 

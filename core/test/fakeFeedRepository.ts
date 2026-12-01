@@ -1,4 +1,4 @@
-import type { FeedItem, SyncState } from "../domain.ts";
+import type { DigestRecord, FeedItem, SyncState } from "../domain.ts";
 import { itemKey } from "../personalize/rank.ts";
 import type { FeedRepository } from "../ports.ts";
 
@@ -126,5 +126,15 @@ export class FakeFeedRepository implements FeedRepository {
     assignments: ReadonlyArray<ClusterUpdate>,
   ): Promise<void> {
     this.updateClusterCalls.push(assignments.map((entry) => ({ ...entry })));
+  }
+
+  async saveDigest(): Promise<void> {}
+
+  async getLatestDigest(): Promise<DigestRecord | null> {
+    return null;
+  }
+
+  async findItemsByKeys(): Promise<FeedItem[]> {
+    return [];
   }
 }
