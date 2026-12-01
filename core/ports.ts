@@ -115,6 +115,10 @@ export interface FeedRepository {
   /** Most recent digest for `sourceScope`, or null when none was generated
    * yet (or the stored body is unreadable). */
   getLatestDigest(sourceScope: string): Promise<DigestRecord | null>;
+  /** Briefing history, newest first. Rows whose stored body is unreadable
+   * are skipped rather than failing the whole page. */
+  listDigests(limit: number, offset: number): Promise<DigestRecord[]>;
+  countDigests(): Promise<number>;
   /**
    * Resolves digest citations (`itemKey()` values) back to stored items.
    * Keys that no longer resolve — the item was pruned — are simply absent

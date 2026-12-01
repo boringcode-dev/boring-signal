@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { CardView } from "../domain.ts";
-import { renderIndexPage } from "../render.ts";
+import {
+  renderBriefingsPage,
+  renderIndexPage,
+  type BriefingEntryData,
+  type BriefingsPageData,
+} from "../render.ts";
 
-function renderPage(cards: CardView[] = []): string {
+function renderPage(cards: CardView[] = [], briefingsHref?: string): string {
   return renderIndexPage({
     cards,
     errors: [],
@@ -19,6 +24,7 @@ function renderPage(cards: CardView[] = []): string {
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
+    ...(briefingsHref ? { briefingsHref } : {}),
   });
 }
 
@@ -29,6 +35,13 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       '<p class="sr-only" data-feed-status role="status" aria-live="polite"></p>',
     );
+  });
+
+  it("renders the briefings header link only when the feature is enabled", () => {
+    const withLink = renderPage([], "/briefings");
+    expect(withLink).toContain('href="/briefings"');
+    expect(withLink).toContain('aria-label="Daily briefings"');
+    expect(renderPage()).not.toContain('aria-label="Daily briefings"');
   });
 
   it("renders the digest lead card with a dismiss control and settings toggle", () => {
@@ -126,5 +139,110 @@ describe("renderIndexPage", () => {
       '<link rel="manifest" href="/site.webmanifest?v=20" />',
     );
     expect(html).toContain('/favicon.svg?v=9');
+  });
+});
+
+function briefingEntry(
+  overrides: Partial<BriefingEntryData> = {},
+): BriefingEntryData {
+  return {
+    id: 2,
+    createdAt: "2026-12-01T11:45:00.000Z",
+    headline: "A headline",
+    bullets: [
+      {
+        text: "A bullet",
+        items: [
+          {
+            source: "hackernews",
+            title: "A story",
+            url: "https://example.com/story",
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function renderBriefings(
+  entries: BriefingEntryData[],
+  overrides: Partial<BriefingsPageData> = {},
+): string {
+  return renderBriefingsPage({
+    entries,
+    offset: 0,
+    pageSize: 30,
+    hasNewer: false,
+    hasOlder: false,
+    currentYear: 2026,
+    canonicalUrl: "https://example.com/briefings",
+    appVersion: "test",
+    inlineCss: ":root{--bg:#000}",
+    themeInitScript: "document.documentElement.dataset.theme='dark';",
+    ...overrides,
+  });
+}
+
+describe("renderBriefingsPage", () => {
+  it("lists briefings newest first with the newest one open", () => {
+    const html = renderBriefings([
+      briefingEntry({ id: 2, headline: "Newest" }),
+      briefingEntry({
+        id: 1,
+        headline: "Older",
+        createdAt: "2026-11-30T10:00:00.000Z",
+      }),
+    ]);
+    expect(html.indexOf("Newest")).toBeLessThan(html.indexOf("Older"));
+    expect(html).toContain(
+      '<details class="briefing-entry" id="briefing-2" open>',
+    );
+    expect(html).toContain('<details class="briefing-entry" id="briefing-1">');
+    expect(html).toContain("Dec 1, 2026 · 11:45 UTC");
+  });
+
+  it("does not auto-open an entry on later pages", () => {
+    const html = renderBriefings([briefingEntry({ id: 9 })], { offset: 30 });
+    expect(html).toContain('<details class="briefing-entry" id="briefing-9">');
+  });
+
+  it("keeps bullet text when no citation still resolves", () => {
+    const html = renderBriefings([
+      briefingEntry({ bullets: [{ text: "Aging bullet", items: [] }] }),
+    ]);
+    expect(html).toContain("Aging bullet");
+    expect(html).not.toContain('class="digest-bullet-sources"');
+  });
+
+  it("escapes stored digest text", () => {
+    const html = renderBriefings([
+      briefingEntry({
+        headline: '<script>alert("x")</script>',
+        bullets: [{ text: "<img onerror=1>", items: [] }],
+      }),
+    ]);
+    expect(html).not.toContain('<script>alert("x")</script>');
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("&lt;img onerror=1&gt;");
+  });
+
+  it("renders pagination links", () => {
+    const older = renderBriefings([briefingEntry()], { hasOlder: true });
+    expect(older).toContain('href="/briefings?offset=30"');
+    expect(older).toContain(">Older</a>");
+    const newer = renderBriefings([briefingEntry()], {
+      offset: 30,
+      hasNewer: true,
+    });
+    expect(newer).toContain('href="/briefings"');
+    expect(newer).toContain(">Newer</a>");
+    expect(renderBriefings([])).not.toContain('class="briefings-pagination"');
+  });
+
+  it("shows an empty state when no briefings exist", () => {
+    const html = renderBriefings([]);
+    expect(html).toContain("No briefings yet");
+    expect(html).not.toContain('class="briefings-list"');
   });
 });

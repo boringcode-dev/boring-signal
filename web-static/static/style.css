@@ -2173,6 +2173,104 @@ body.is-dialog-open {
   color: var(--muted);
 }
 
+/* Briefing history page (server-rendered; expansion is native <details>). */
+.brand-heading {
+  margin: 0;
+}
+
+.brand-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.briefings-header {
+  padding-bottom: 0.35rem;
+}
+
+.briefings-back {
+  text-decoration: none;
+}
+
+.briefings-body {
+  padding-top: 0.35rem;
+}
+
+.briefings-panel {
+  border-top: 1px solid var(--border);
+}
+
+.briefings-heading {
+  padding: 1rem 0.2rem 0.85rem;
+}
+
+.briefings-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.briefings-copy {
+  margin: 0.3rem 0 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.briefings-empty {
+  margin: 0 0 1rem;
+}
+
+.briefing-entry {
+  border-bottom: 1px solid var(--border);
+}
+
+.briefing-summary {
+  padding: 0.9rem 0.2rem;
+  cursor: pointer;
+}
+
+.briefing-date,
+.briefing-headline {
+  display: block;
+}
+
+.briefing-date {
+  margin-bottom: 0.2rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.briefing-headline {
+  color: var(--text);
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.briefing-entry[open] .briefing-summary {
+  padding-bottom: 0.55rem;
+}
+
+.briefing-content {
+  padding: 0 0.2rem 1rem 1.1rem;
+}
+
+.briefings-pagination {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 1rem 0 0.4rem;
+}
+
+.briefings-pagination a {
+  text-decoration: none;
+}
+
 .error-banner,
 .empty-state {
   padding: 0.8rem 0.9rem;

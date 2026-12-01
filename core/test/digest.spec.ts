@@ -8,6 +8,7 @@ import {
   isDigestBody,
   parseDigestResponse,
   resolveDigestBullets,
+  resolveDigestHistory,
   selectDigestItems,
 } from "../digest.ts";
 import { itemKey } from "../personalize/rank.ts";
@@ -315,5 +316,29 @@ describe("resolveDigestBullets", () => {
 
   it("returns no bullets when nothing resolves", () => {
     expect(resolveDigestBullets(body, [])).toEqual([]);
+  });
+});
+
+describe("resolveDigestHistory", () => {
+  it("keeps every bullet and drops only unresolved citations", () => {
+    const items = [
+      item({ externalId: "1", title: "Stored", url: "https://a.example" }),
+    ];
+    const body: DigestBody = {
+      headline: "Headline",
+      bullets: [
+        { text: "Gone", itemKeys: ["hackernews 404"] },
+        { text: "Here", itemKeys: ["hackernews 1"] },
+      ],
+    };
+    expect(resolveDigestHistory(body, items)).toEqual([
+      { text: "Gone", items: [] },
+      {
+        text: "Here",
+        items: [
+          { source: "hackernews", title: "Stored", url: "https://a.example" },
+        ],
+      },
+    ]);
   });
 });
