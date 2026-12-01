@@ -59,7 +59,7 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       "<script>document.documentElement.dataset.theme='dark';</script>",
     );
-    expect(html).toContain('/static/app.js?v=127');
+    expect(html).toContain('/static/app.js?v=128');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });

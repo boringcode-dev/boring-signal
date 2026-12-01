@@ -2111,6 +2111,9 @@ body.is-dialog-open {
 }
 
 .digest-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
   margin: 0 0 0.45rem;
   color: var(--accent);
   font-family: var(--font-mono);
@@ -2118,6 +2121,12 @@ body.is-dialog-open {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+.digest-eyebrow-icon {
+  width: 0.85rem;
+  height: 0.85rem;
+  flex: 0 0 auto;
 }
 
 .digest-headline {
@@ -2231,9 +2240,11 @@ body.is-dialog-open {
 }
 
 /* The last entry's border already closes the list; the footer's own border
-   would draw a second line right below it. */
+   would draw a second line right below it. Dropping the footer margin keeps
+   the line → footer-text gap identical to the homepage's. */
 .briefings-body .site-footer {
   border-top: none;
+  margin-top: 0;
 }
 
 .briefing-summary {
