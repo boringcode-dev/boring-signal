@@ -173,7 +173,6 @@ function renderBriefings(
     entries,
     offset: 0,
     pageSize: 30,
-    hasNewer: false,
     hasOlder: false,
     currentYear: 2026,
     canonicalUrl: "https://example.com/briefings",
@@ -228,17 +227,29 @@ describe("renderBriefingsPage", () => {
     expect(html).toContain("&lt;img onerror=1&gt;");
   });
 
-  it("renders pagination links", () => {
-    const older = renderBriefings([briefingEntry()], { hasOlder: true });
-    expect(older).toContain('href="/briefings?offset=30"');
-    expect(older).toContain(">Older</a>");
-    const newer = renderBriefings([briefingEntry()], {
-      offset: 30,
-      hasNewer: true,
-    });
-    expect(newer).toContain('href="/briefings"');
-    expect(newer).toContain(">Newer</a>");
-    expect(renderBriefings([])).not.toContain('class="briefings-pagination"');
+  it("renders the View more control that appends instead of navigating", () => {
+    const withMore = renderBriefings(
+      [briefingEntry({ id: 2 }), briefingEntry({ id: 1 })],
+      { hasOlder: true },
+    );
+    expect(withMore).toContain("data-briefings-view-more");
+    expect(withMore).toContain('data-offset="2"');
+    expect(withMore).toContain("View more");
+    expect(withMore).toContain("briefings-body has-more");
+    expect(withMore).toContain("briefings.js?v=1");
+    expect(withMore).not.toContain('href="/briefings?offset=');
+
+    const noMore = renderBriefings([briefingEntry()]);
+    expect(noMore).toContain("data-briefings-footer");
+    expect(noMore).toContain("footer-actions is-hidden");
+    expect(noMore).not.toContain("briefings-body has-more");
+  });
+
+  it("labels the page with the briefing glyph and a back icon", () => {
+    const html = renderBriefings([briefingEntry()]);
+    expect(html).toContain('class="briefings-title-icon"');
+    expect(html).toContain("Back to feed");
+    expect(html).toContain("data-briefings-list");
   });
 
   it("shows an empty state when no briefings exist", () => {

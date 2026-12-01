@@ -855,7 +855,6 @@ export interface BriefingsPageData {
   entries: BriefingEntryData[];
   offset: number;
   pageSize: number;
-  hasNewer: boolean;
   hasOlder: boolean;
   currentYear: number;
   canonicalUrl: string;
@@ -865,24 +864,44 @@ export interface BriefingsPageData {
 }
 
 /**
+ * Renders briefing entries for the page and for the View more fragment.
+ * Only the first page's newest entry starts open.
+ */
+export function renderBriefingEntries(
+  entries: BriefingEntryData[],
+  options: { openFirst?: boolean } = {},
+): string {
+  return entries
+    .map((entry, index) =>
+      renderBriefingEntry(entry, options.openFirst === true && index === 0),
+    )
+    .join("\n        ");
+}
+
+/**
  * Server-rendered history of the AI daily briefings. Entries are plain
  * `<details>` elements, so expansion needs no JavaScript, and the newest
- * entry on the first page is open by default. Deliberately independent of
- * the lead card's dismiss control and the client display setting — this page
- * is only gated by the server-side feature flag.
+ * entry on the first page is open by default. Further pages append in place
+ * through the homepage's View more control (briefings.js → /briefings/list),
+ * so paging never navigates. Deliberately independent of the lead card's
+ * dismiss control and the client display setting — this page is only gated
+ * by the server-side feature flag.
  */
 export function renderBriefingsPage(data: BriefingsPageData): string {
   const entriesBlock =
     data.entries.length > 0
-      ? `<section class="briefings-list" aria-label="Briefing history">
-        ${data.entries
-          .map((entry, index) =>
-            renderBriefingEntry(entry, data.offset === 0 && index === 0),
-          )
-          .join("\n        ")}
+      ? `<section class="briefings-list" data-briefings-list aria-label="Briefing history">
+        ${renderBriefingEntries(data.entries, { openFirst: data.offset === 0 })}
       </section>`
       : `<div class="empty-state briefings-empty">No briefings yet. The next hourly refresh will generate one.</div>`;
-  const paginationBlock = renderBriefingsPagination(data);
+  const moreBlock = `<div class="footer-actions${data.hasOlder ? "" : " is-hidden"}" data-briefings-footer>
+        <button class="view-more" type="button" data-briefings-view-more data-offset="${data.offset + data.entries.length}">
+          <span data-view-more-label>View more</span>
+          <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+          </svg>
+        </button>
+      </div>`;
   return `<!doctype html>
 <html lang="en" data-theme="dark">
   <head>
@@ -905,22 +924,29 @@ export function renderBriefingsPage(data: BriefingsPageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
+    <script src="/static/briefings.js?v=1" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <header class="shell page-header briefings-header">
       <div class="header-top">
         <h1 class="brand-heading"><a class="brand brand-link" href="/" aria-label="Back to the feed"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></a></h1>
-        <a class="pill-button briefings-back" href="/">Back to feed</a>
+        <a class="pill-button briefings-back" href="/">
+          <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19.5 12H5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+            <path d="M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+          </svg>
+          <span>Back to feed</span>
+        </a>
       </div>
     </header>
-    <main class="shell page-body briefings-body">
+    <main class="shell page-body briefings-body${data.hasOlder ? " has-more" : ""}">
       <section class="briefings-panel" aria-labelledby="briefings-title">
         <div class="briefings-heading">
-          <h2 class="briefings-title" id="briefings-title">Daily briefings</h2>
+          <h2 class="briefings-title" id="briefings-title">${briefingsIcon("briefings-title-icon")}<span>Daily briefings</span></h2>
           <p class="briefings-copy">AI-written summaries from each refresh window, newest first.</p>
         </div>
         ${entriesBlock}
-        ${paginationBlock}
+        ${moreBlock}
       </section>
       <footer class="site-footer">
         <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span><span class="footer-sep">·</span><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer"><img class="footer-github-mark" src="/static/source-icons/github.svg" alt="" aria-hidden="true" /><span>GitHub</span></a></p>
@@ -964,23 +990,6 @@ function renderBriefingEntry(entry: BriefingEntryData, open: boolean): string {
             </ul>
           </div>
         </details>`;
-}
-
-function renderBriefingsPagination(data: BriefingsPageData): string {
-  const links: string[] = [];
-  if (data.hasNewer) {
-    const newerOffset = Math.max(0, data.offset - data.pageSize);
-    links.push(
-      `<a class="pill-button" href="${newerOffset === 0 ? "/briefings" : `/briefings?offset=${newerOffset}`}">Newer</a>`,
-    );
-  }
-  if (data.hasOlder) {
-    links.push(
-      `<a class="pill-button" href="/briefings?offset=${data.offset + data.pageSize}">Older</a>`,
-    );
-  }
-  if (links.length === 0) return "";
-  return `<nav class="briefings-pagination" aria-label="Briefing pages">${links.join("")}</nav>`;
 }
 
 function formatBriefingDate(iso: string): string {
