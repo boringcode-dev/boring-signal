@@ -294,6 +294,32 @@ export async function healthPayload(
   };
 }
 
+/** Wire shape for a card, shared by GET /api/items and the MCP tools so both
+ * surfaces expose identical item objects. */
+export function cardsToJson(cards: CardView[]) {
+  return cards.map((card) => ({
+    source: card.source,
+    index: card.index,
+    title: card.title,
+    url: card.url,
+    comments_url: card.commentsUrl ?? null,
+    brief: card.brief ?? null,
+    brief_prefix: card.briefPrefix ?? null,
+    brief_suffix: card.briefSuffix ?? null,
+    brief_date_iso: card.briefDateIso ?? null,
+    brief_date_kind: card.briefDateKind,
+    host: card.host,
+    also_on: card.alsoOn,
+    duplicates: card.duplicates.map((duplicate) => ({
+      source: duplicate.source,
+      title: duplicate.title,
+      url: duplicate.url,
+      host: duplicate.host,
+      comments_url: duplicate.commentsUrl ?? null,
+    })),
+  }));
+}
+
 export function buildCards(items: FeedItem[], offset: number): CardView[] {
   return items.map((item, i) => {
     const briefPrefix = cardBriefPrefix(item);

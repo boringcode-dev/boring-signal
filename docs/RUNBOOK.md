@@ -86,6 +86,21 @@ wrangler d1 execute boring-signal --local --config platforms/cloudflare/wrangler
 
 1000/source was sized against rows-read cost, not disk. `listFeedItems` now pushes filtering, ordering, and pagination into SQL (`ORDER BY` matching `idx_items_feed_order`, plus `LIMIT`/`OFFSET`), so an unfiltered home-page hit reads only the requested page plus the `limit + 1` lookahead row `core/service.ts` adds to detect a next page — not every matching row. `OFFSET` still makes SQLite walk `offset + limit` index entries before returning rows, so deep pages cost more than the first one; watch D1 Free's 5M-rows-read/day budget as traffic and source count grow. The GitHub view orders by `last_seen_at` (its own view semantics) and sorts that single source's rows in a temp b-tree, which is fine at the per-source cap. The All view is the exception to the page-only read: collapsing one card per story cluster requires ranking every cluster member (`ROW_NUMBER() OVER (PARTITION BY ...)`), so that query scans the filtered set before applying `LIMIT`/`OFFSET`; explicit source views keep the index-backed page path.
 
+## MCP endpoint and llms.txt
+
+`POST /mcp` is a stateless, read-only MCP server (`core/mcp.ts`) over Streamable HTTP. It answers from D1 only — `get_item` matches an exact stored URL or `<source> <external_id>` key and never fetches the URL. Verify locally with:
+
+```bash
+npm run db:migrate:local
+npm run dev
+curl -s http://127.0.0.1:8788/mcp \
+  -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+curl -s http://127.0.0.1:8788/llms.txt
+```
+
+A `403` means the request's `Origin` was not this deployment's origin or a localhost development origin. A `429` means the per-IP limiter (60 per minute, namespace `mcp`) rejected the request. `GET`/`DELETE` return `405`; that is expected, since the endpoint is POST-only.
+
 ## Reading cron execution history
 
 Use Cloudflare dashboard → Workers & Pages → `boring-signal` → Triggers → Cron Triggers, or `wrangler tail` while a scheduled run is expected, to confirm `sync_state.last_attempt_at` is updating without user-triggered traffic.
