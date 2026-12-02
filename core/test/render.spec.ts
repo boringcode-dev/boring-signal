@@ -54,6 +54,19 @@ describe("renderIndexPage", () => {
     expect(html).not.toContain("Show the daily briefing");
   });
 
+  it("advertises the published feeds as alternate links", () => {
+    const html = renderPage();
+    expect(html).toContain(
+      '<link rel="alternate" type="application/rss+xml" title="signal. — RSS" href="https://example.com/feed.xml" />',
+    );
+    expect(html).toContain(
+      '<link rel="alternate" type="application/atom+xml" title="signal. — Atom" href="https://example.com/feed.atom" />',
+    );
+    expect(html).toContain(
+      '<link rel="alternate" type="application/feed+json" title="signal. — JSON Feed" href="https://example.com/feed.json" />',
+    );
+  });
+
   it("inlines the theme/bootstrap assets and versions app.js", () => {
     const html = renderPage();
     expect(html).toContain("<style>:root{--bg:#000}</style>");

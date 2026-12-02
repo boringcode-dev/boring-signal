@@ -36,4 +36,12 @@ export interface Env {
    * generation in the refresh path, and the notification routes return 404
    * so the header bell is not rendered. See src/digestGenerator.ts. */
   SIGNAL_AI_DIGEST?: string;
+  /** WebSub hub URL (https). When set, the RSS/Atom/JSON feeds advertise it
+   * and each successful refresh pings it best-effort. Unset disables both.
+   * See src/webSub.ts and docs/RUNBOOK.md. */
+  SIGNAL_WEBSUB_HUB?: string;
+  /** Public origin used to build the topic URLs in a WebSub publish ping
+   * (e.g. https://signal.boringcode.dev). Required when SIGNAL_WEBSUB_HUB is
+   * set; the cron path has no request origin. */
+  SIGNAL_PUBLIC_URL?: string;
 }

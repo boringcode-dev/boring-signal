@@ -59,13 +59,39 @@ import {
 } from "./rateLimit.ts";
 import { previewCacheTtlSeconds } from "./previewCachePolicy.ts";
 import { buildLlmsTxt } from "../../../core/llms.ts";
+import {
+  feedContentType,
+  feedEtag,
+  feedLinkHeader,
+  feedUrl,
+  isFeedNotModified,
+  itemPermalink,
+  renderFeed,
+  stableHash,
+  toHttpDate,
+} from "../../../core/feed.ts";
+import { renderItemPage } from "../../../core/itemPage.ts";
+import {
+  parseFeedPath,
+  parseItemPath,
+  type FeedRoute,
+  type ItemRoute,
+} from "../../../core/feedRoutes.ts";
 import { digestEnabled, loadConfig } from "./config.ts";
 import { generateDigestIfStale } from "./digestGenerator.ts";
 import { handleMcpRequest } from "./mcp.ts";
+import { scheduleWebSubPing, webSubHubUrl } from "./webSub.ts";
 import type { Env } from "./env.d.ts";
 
 const PAGE_SIZE = 12;
 const KNOWN_SOURCES = new Set(["hackernews", "github", "huggingface"]);
+
+// Published feeds: the newest `FEED_ITEM_LIMIT` stored rows for the scope.
+// The edge copy is keyed on sync_state.last_success_at, so a refresh
+// invalidates it immediately; the TTL is only a backstop.
+const FEED_ITEM_LIMIT = 50;
+const FEED_CACHE_TTL_SECONDS = 300;
+const FEED_CACHE_CONTROL = `public, max-age=${FEED_CACHE_TTL_SECONDS}`;
 
 // A second [triggers] cron entry for the weekly prune was tried and reverted:
 // Cloudflare's schedules API rejected the multi-cron deploy ("Some triggers
@@ -129,12 +155,20 @@ const HOME_EDGE_CACHE_CONTROL = `public, max-age=${HOME_CACHE_TTL_SECONDS}`;
 // in previewCachePolicy.ts.
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<Response> {
     const url = new URL(request.url);
     const repo = new D1Repository(env.DB);
     const sources = build();
 
     if (url.pathname === "/") return handleHome(url, env, repo, sources);
+    const feedRoute = parseFeedPath(url.pathname);
+    if (feedRoute) return handleFeed(request, env, repo, sources, feedRoute);
+    const itemRoute = parseItemPath(url.pathname);
+    if (itemRoute) return handleItemPage(url, env, repo, sources, itemRoute);
     if (url.pathname === "/notifications") {
       return handleNotifications(url, env, repo);
     }
@@ -190,7 +224,7 @@ export default {
       return handleRefresh(env, sources);
     }
     if (url.pathname.startsWith("/internal/refresh/")) {
-      return handleInternalRefresh(request, env, repo, sources, url);
+      return handleInternalRefresh(request, env, repo, sources, url, ctx);
     }
     return new Response("not found", { status: 404 });
   },
@@ -297,6 +331,189 @@ function clientCacheResponse(cached: Response): Response {
     status: cached.status,
     statusText: cached.statusText,
     headers,
+  });
+}
+
+/**
+ * Serves the published feeds. ETag and Last-Modified are seeded from
+ * sync_state.last_success_at for the scope, so a successful refresh
+ * invalidates both conditional requests and the Cache API copy (the key
+ * includes the same stamp). Items come from the same listFeedItems path as
+ * the home page, so the combined feed collapses story clusters exactly like
+ * the All view.
+ */
+async function handleFeed(
+  request: Request,
+  env: Env,
+  repo: D1Repository,
+  sources: Source[],
+  route: FeedRoute,
+): Promise<Response> {
+  let sourceLabel: string | undefined;
+  if (route.source !== "") {
+    const source = sources.find(
+      (candidate) => candidate.key() === route.source,
+    );
+    if (!source) return new Response("not found", { status: 404 });
+    sourceLabel = source.label();
+  }
+
+  const origin = new URL(request.url).origin;
+  const states = await repo.listSourceStates();
+  const lastSuccessAt =
+    route.source !== ""
+      ? (states[route.source]?.lastSuccessAt ?? "")
+      : latestSuccessAt(states, "", []);
+  const appVersion = currentAppVersion(env);
+  const hubUrl = webSubHubUrl(env);
+  const etag = feedEtag({
+    format: route.format,
+    source: route.source,
+    lastSuccessAt,
+    appVersion,
+    hubUrl,
+  });
+  const lastModified = toHttpDate(lastSuccessAt);
+
+  if (isFeedNotModified(request.headers, etag, lastSuccessAt)) {
+    return new Response(null, {
+      status: 304,
+      headers: feedHeaders(
+        route,
+        origin,
+        etag,
+        lastModified,
+        hubUrl,
+        false,
+      ),
+    });
+  }
+
+  const cacheEnabled = appVersion !== "dev";
+  const cacheRequest = feedCacheRequest(
+    route,
+    origin,
+    lastSuccessAt,
+    appVersion,
+    hubUrl,
+  );
+  if (cacheEnabled) {
+    const cached = await readEdgeCache(cacheRequest);
+    if (cached) {
+      return new Response(cached.body, {
+        status: 200,
+        headers: feedHeaders(route, origin, etag, lastModified, hubUrl, true),
+      });
+    }
+  }
+
+  const { items } = await feedItems(
+    repo,
+    FEED_ITEM_LIMIT,
+    0,
+    route.source,
+    [],
+    "",
+  );
+  const body = renderFeed(
+    route.format,
+    {
+      origin,
+      source: route.source || undefined,
+      sourceLabel,
+      updatedAt: lastSuccessAt || undefined,
+      hubUrl,
+      generator: `signal. ${appVersion}`,
+      sourceLabels: Object.fromEntries(
+        sources.map((source) => [source.key(), source.label()]),
+      ),
+    },
+    items,
+  );
+  const headers = feedHeaders(route, origin, etag, lastModified, hubUrl, true);
+  if (cacheEnabled) {
+    await writeEdgeCache(
+      cacheRequest,
+      new Response(body, { headers }),
+      FEED_CACHE_TTL_SECONDS,
+    );
+  }
+  return new Response(body, { headers });
+}
+
+function feedHeaders(
+  route: FeedRoute,
+  origin: string,
+  etag: string,
+  lastModified: string | undefined,
+  hubUrl: string | undefined,
+  withContentType: boolean,
+): Headers {
+  const headers = new Headers({
+    "Cache-Control": FEED_CACHE_CONTROL,
+    ETag: etag,
+    Link: feedLinkHeader(
+      feedUrl(origin, route.format, route.source || undefined),
+      hubUrl,
+    ),
+  });
+  if (withContentType) {
+    headers.set("Content-Type", feedContentType(route.format));
+  }
+  if (lastModified) headers.set("Last-Modified", lastModified);
+  return headers;
+}
+
+/** Synthetic GET request used purely as a Cache API key — never fetched.
+ * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
+ * use. The origin is part of the key so preview/workers.dev hostnames never
+ * share a copy whose absolute links point elsewhere. */
+function feedCacheRequest(
+  route: FeedRoute,
+  origin: string,
+  lastSuccessAt: string,
+  appVersion: string,
+  hubUrl: string | undefined,
+): Request {
+  const hub = hubUrl ? stableHash(hubUrl) : "nohub";
+  const raw = `feed:v1:${origin}:${route.format}:${route.source || "all"}:${lastSuccessAt || "never"}:${appVersion}:${hub}`;
+  const cacheUrl = `https://signal-internal.invalid/feed-cache?k=${encodeURIComponent(raw)}`;
+  return new Request(cacheUrl, { method: "GET" });
+}
+
+/** Server-rendered permalink for one stored item. Only rows present in D1
+ * are renderable — the route never fetches the external URL. */
+async function handleItemPage(
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+  sources: Source[],
+  route: ItemRoute,
+): Promise<Response> {
+  const source = sources.find((candidate) => candidate.key() === route.source);
+  if (!source) return new Response("not found", { status: 404 });
+  const item = await repo.findItemByKey(route.source, route.externalId);
+  if (!item) return new Response("not found", { status: 404 });
+
+  const [inlineCss, themeInitScript] = await Promise.all([
+    loadInlineAsset(env, "/static/style.css"),
+    loadInlineAsset(env, "/static/theme-init.js"),
+  ]);
+  const html = renderItemPage({
+    item,
+    canonicalUrl: itemPermalink(url.origin, item.source, item.externalId),
+    siteUrl: url.origin,
+    socialImageUrl: `${url.origin}/og-image.png?v=3`,
+    appVersion: currentAppVersion(env),
+    inlineCss,
+    themeInitScript,
+    currentYear: new Date().getUTCFullYear(),
+  });
+  return new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": FEED_CACHE_CONTROL,
+    },
   });
 }
 
@@ -1414,6 +1631,7 @@ async function handleInternalRefresh(
   repo: D1Repository,
   sources: Source[],
   url: URL,
+  ctx: ExecutionContext,
 ): Promise<Response> {
   if (request.headers.get("X-Refresh-Secret") !== env.REFRESH_SECRET) {
     return new Response("forbidden", { status: 403 });
@@ -1434,6 +1652,11 @@ async function handleInternalRefresh(
       },
     },
   );
+  if (outcome.ok) {
+    // Queued through waitUntil and never awaited: a slow or unreachable hub
+    // cannot block or fail the refresh.
+    scheduleWebSubPing(env, ctx, source.key());
+  }
   return Response.json(outcome);
 }
 

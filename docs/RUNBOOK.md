@@ -38,6 +38,32 @@ npm run db:migrate:remote   # deployed D1 database
 
 New migrations go in `platforms/cloudflare/migrations/` as `NNNN_description.sql`, following on from `0001_init.sql`.
 
+## Published feeds, permalinks, and WebSub
+
+`GET /feed.xml` (RSS 2.0), `GET /feed.atom` (Atom 1.0), and `GET /feed.json` (JSON Feed 1.1) publish the stored feed; `/feed/<source>.xml|.atom|.json` scopes a single source (`hackernews`, `github`, `huggingface`). Each item's GUID is its server-rendered permalink at `/item/<source>/<external_id>`, which returns canonical, Open Graph, and schema.org JSON-LD metadata. Feeds and permalinks serve only stored D1 rows.
+
+**Conditional requests and caching.** `ETag` and `Last-Modified` come from `sync_state.last_success_at` for the feed's scope (the latest success across sources for the combined feeds). A conditional request that matches returns `304` before any item query runs. The Cache API copy is keyed on the same refresh stamp plus origin, format, scope, `APP_VERSION`, and hub flag, so a successful refresh invalidates it; the 300-second TTL is only a backstop. Local `wrangler dev` pins `APP_VERSION` to `dev` and skips the feed cache (the Cache API is a no-op locally anyway), but ETag/304 still work.
+
+**Feed validation.** RSS and Atom were checked with the [W3C Feed Validation Service](https://validator.w3.org/feed/) ("valid RSS feed" / "valid Atom 1.0 feed"). Its recommendations are limited to the expected raw-submission self-URL mismatch (the document's `rel="self"` points at the deployment, not validator.w3.org) and its preference for hex character references in plain-text titles; neither affects validity or reader interoperability. JSON Feed structure (version, required `id`, absolute URLs) is covered by `core/test/feed.spec.ts`; `validator.jsonfeed.org` only accepts a public URL, so validate a deployed feed by entering `https://<deployment>/feed.json` there. Serializers are pure string builders — no I/O, no per-request AI — and `core/test/feed.spec.ts` covers control characters, quotes, ampersands, emoji, GUID stability, and hub advertisement.
+
+Manual check:
+
+```bash
+npm run db:migrate:local
+npm run dev
+curl -s -D - http://127.0.0.1:8788/feed.xml | head -20
+curl -s -D - -H 'If-None-Match: <etag from above>' http://127.0.0.1:8788/feed.xml   # 304
+curl -s http://127.0.0.1:8788/feed/github.json
+curl -s http://127.0.0.1:8788/item/hackernews/<external_id>
+```
+
+**WebSub (optional, external hub required).** Set both variables as Worker vars:
+
+- `SIGNAL_WEBSUB_HUB` — an https WebSub hub endpoint you trust (for production, a managed hub; for testing, a local or disposable WebSub service). Unset keeps hub links and pings off entirely.
+- `SIGNAL_PUBLIC_URL` — the deployment's public origin, e.g. `https://signal.boringcode.dev`. The cron path has no request origin, so this is what the ping's absolute topic URLs are built from. It must match the origin users fetch.
+
+When both are set, RSS/Atom advertise `<link rel="hub">`, JSON Feed carries a `_websub.hub` extension, and every response also sends `Link: <self>; rel="self", <hub>; rel="hub"`. After each successful per-source refresh, the Worker POSTs `hub.mode=publish` with the combined and per-source feed URLs as `hub.url` values. The ping runs through `ctx.waitUntil` with a 5-second timeout: it never blocks the refresh response and never fails a refresh. There is no retry beyond the hub's own behavior; failures log `websub_ping_failed` with the source and status (never the hub URL) and are dropped. A hub may ignore a ping when the feed content did not change; that is expected.
+
 ## "For You" embedding pipeline
 
 `/api/personalize` is retrieve-then-rerank, not a single LLM call: each item gets a `@cf/baai/bge-base-en-v1.5` embedding once at ingestion time (`core/service.ts`'s `refreshOne`, stored in `items.embedding_json`/`embedding_model`), and at request time only the interests string gets embedded — ranking the ~500-item pool by cosine similarity (`core/personalize/similarity.ts`) needs no LLM call. The existing `CloudflareLlmRanker` then runs only as an optional "polish" pass over the `SIGNAL_PERSONALIZE_POLISH_POOL_SIZE` candidates (default 30; set to `0` to disable the LLM step entirely and serve similarity order on its own — no redeploy needed, just a var change). Candidate selection (`selectCandidates`) reserves one page's worth of slots for the newest items, so a freshly ingested story is considered by the ranker instead of always falling below the polished block — without that reserve, pure similarity retrieval never picked up just-ingested items and they effectively never reached the first "For You" page.
