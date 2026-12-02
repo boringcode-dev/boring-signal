@@ -85,8 +85,9 @@ npx lighthouse https://signal.boringcode.dev --view
 - **Persisted visited-link dimming** for feed card titles across reload/reopen using local storage
 - **Optional article preview** (off by default, toggled in Settings) that opens a article view beside the feed on wide screens or full-screen on phones, with inline links/emphasis, image captions, tables, code blocks with language labels and one-tap copy, optional Mermaid diagram rendering, publication date/reading time, a related-reading strip ranked from stored embeddings, a Workers AI Markdown fallback for PDFs, Office documents, and HTML pages with no readable blocks, a Browser Run fallback for JavaScript-rendered pages, source-specific Hacker News comments, and an **Open source** button
 - **Saved articles** with an optional per-card bookmark toggle, a `Saved` filter, and a preview-panel toggle; bookmark controls are disabled by default and can be enabled in Settings, with saved items stored locally under `signal.bookmarks`
+- **Full-text read-later archive** — saving a bookmark stores the article's extracted preview blocks in D1, so the saved article opens with full text offline, survives the weekly prune, can be searched by body text, and offers a **Download for offline** action; archives are scoped to the sync key (or an on-device archive key) and are never exposed publicly
 - **Optional anonymous multi-device sync** — a random sync key generated in Settings keeps bookmarks, visited links, interests, and preferences aligned across the macOS app and phone PWA with no account; the key is sent only in a request header and only its hash is stored. Settings → Sync also exports/imports the same state as JSON (OPML export is not implemented yet)
-- **PWA-ready assets and offline caching** including manifest, service worker, touch icons, cached shell assets, cached `/api/items` responses for previously visited views, a standalone launch veil, and skeleton loading states
+- **PWA-ready assets and offline caching** including manifest, service worker, touch icons, cached shell assets, cached `/api/items` responses for previously visited views, cached archived payloads for saved articles, a standalone launch veil, and skeleton loading states
 - **Reconnect list refresh** re-fetches the current view from backend stored items only; it does **not** refresh upstream sources
 - **Cloudflare-native deployment** with Workers, D1, Cron Triggers, and Workers Static Assets
 
@@ -268,6 +269,9 @@ Runtime configuration:
 | `SIGNAL_PUBLIC_URL`           |          _unset_ | Public origin used to build WebSub ping topic URLs (e.g. `https://signal.boringcode.dev`); required when `SIGNAL_WEBSUB_HUB` is set |
 | `SIGNAL_MAX_STALENESS_HOURS`  | `hackernews=2,github=2,huggingface=26` | Freshness SLO per source (hours) used by `/status` and the feed's stale filter badges; comma-separated `source=hours` overrides |
 | `SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD` | `3` | Consecutive failed refreshes after which a health transition also logs a `source_health_alert` event |
+| `SIGNAL_SAVED_MAX_ARTICLE_BYTES` | `131072` | Largest archived article payload JSON (128 KiB); larger previews are rejected, not truncated |
+| `SIGNAL_SAVED_MAX_ITEMS` | `200` | Archived articles kept per sync key; the oldest archives are evicted on write |
+| `SIGNAL_SAVED_MAX_BYTES` | `16777216` | Total archived bytes kept per sync key (16 MiB); the oldest archives are evicted on write |
 | `REFRESH_SECRET`              | _required secret_ | Shared secret for internal per-source refresh fan-out routes   |
 
 ---
@@ -333,6 +337,17 @@ Returns a article view for a stored feed item: rich text segments, image blocks 
 - `url` — required; must exactly match the URL of an item currently stored in D1
 
 The Worker fetches the article with a 10-second timeout and a 400 KB HTML cap, rejects non-public hosts, and never returns upstream markup. When the built-in extractor finds no readable blocks or the response is a document (PDF/Office), the Worker can convert it through Workers AI's Markdown conversion with a 5 MB cap; if an HTML page still has no readable content, it can render the page through Browser Run. Set `SIGNAL_AI_PREVIEW_FALLBACK=false` or `SIGNAL_BROWSER_PREVIEW_FALLBACK=false` to disable either fallback. Inline targets and images are restricted to validated public http(s) URLs. Responses are edge-cached for 30 minutes (empty `no_content` results for 5 minutes); cache-miss previews are limited to 20 per minute per IP, while cached previews are unrestricted. The client retries a transient `503` once. Returns `404` for unknown URLs and `502` when the upstream page cannot be previewed.
+
+### `GET /api/saved`, `PUT /api/saved`, `DELETE /api/saved`
+
+Full-text read-later archive. All three methods require the client's `X-Sync-Key` header (the same anonymous key used by `/api/state`); D1 stores only its SHA-256 hash, and rows are scoped to that hash, so archived article bodies are personal and are never rendered on a public route.
+
+- `PUT` with a JSON body `{ url, title, site_name, byline, published_at, reading_minutes, blocks }` stores the validated preview payload for `url`. `url` must exactly match an item currently stored in D1 (the same guard as `/api/preview`). Empty, blocked, or unsupported previews carry no blocks and are rejected with `422`; a payload above `SIGNAL_SAVED_MAX_ARTICLE_BYTES` is rejected with `413`. Invalid block shapes and non-public link/image URLs are dropped by `core/saved.ts` before storage.
+- `GET ?url=…` returns one archived payload in the same shape as `/api/preview` (plus `archived_at`/`size_bytes`), or `404` when this key has no archive for it.
+- `GET ?q=…` lists this key's archived articles newest first, searching titles and archived block text; without `q` it lists the whole archive. The response also reports `count`, `total_bytes`, and the configured caps.
+- `DELETE ?url=…` removes one archive and returns `{ ok, removed }`; it is idempotent. The client deletes the archive when its bookmark is removed.
+
+Archives live in the `saved_articles` table, which has no relation to `items`: the weekly prune never deletes them. Each key keeps at most `SIGNAL_SAVED_MAX_ITEMS` articles and `SIGNAL_SAVED_MAX_BYTES` total, with the oldest archives evicted first when a write exceeds either cap; the upsert and eviction run in one atomic D1 batch. Responses are `private, no-store`; archive reads/writes use the Cache API rate limiter (60 reads / 30 writes per minute per IP).
 
 ### `GET /api/related`
 
@@ -415,6 +430,8 @@ scoped to the three built-in sources, per-feed status is exposed through
 
 The UI/API render items from the full stored set, ordered by article date descending by default; `?sort=momentum` ranks by star/point velocity from stored snapshot deltas and uses the date order as its tiebreak.
 
+Read-later archives live in a separate `saved_articles` table (`key_hash`, `url`, `item_key`, `title`, `source`, `blocks_json`, `archived_at`, `size_bytes`). It has no relation to `items`, so the weekly prune never deletes a saved article. `blocks_json` holds the validated preview payload (`core/saved.ts`); `size_bytes` drives the per-key caps and oldest-first eviction.
+
 Presentation-layer note:
 
 - the source adapters persist raw metadata into `metadata_json`
@@ -454,7 +471,7 @@ Presentation-layer note:
 ### Offline and connectivity
 
 - installed PWAs show a theme-matched launch veil instead of a blank frame while the shell starts; it fades out after the first content frame and is never displayed in a regular browser tab
-- the app shell and previously fetched `GET /api/items` views are cached by the service worker for offline reuse
+- the app shell, previously fetched `GET /api/items` views, and archived `GET /api/saved` payloads for saved articles are cached by the service worker for offline reuse
 - this offline/PWA behavior requires a secure-context origin where service workers are available (for example `localhost` or HTTPS)
 - when the browser goes offline, a no-wifi indicator appears in the header action row instead of showing connectivity toasts
 - if an offline view has no cached `/api/items` response yet, the list is replaced with `Offline and no cached items are available for this view yet.`
@@ -526,8 +543,12 @@ Presentation-layer note:
 - bookmark controls are off by default and can be enabled in Settings
 - when enabled, every feed card has a bookmark toggle at the right of its host row; clicking it does not open the article
 - when enabled, the preview panel header (aside layout) or footer (fullscreen layout) has the same toggle for the article currently open
-- when enabled, a `Saved` filter at the end of the filter bar shows saved articles and their count; search filters the saved list locally
-- bookmarks store a display snapshot (title, source, brief, host) in `localStorage` under `signal.bookmarks`, so they survive source pruning and offline use without a server API
+- when enabled, a `Saved` filter at the end of the filter bar shows saved articles and their count; search matches the local display snapshot and, when online, the full text of the archived articles
+- saving a bookmark also archives the article's extracted preview blocks; when the preview panel is already open for that article, the blocks already fetched are reused instead of fetching the article again
+- an archive that fails transiently (offline, rate-limited, or a 5xx) is queued under `signal.pendingArchiveSaves` and retried on reconnect or the next launch; the failure toast offers **Retry**, and permanent failures (blocked/empty/unsupported articles) say the article can't be archived instead of failing silently
+- opening a saved article reads its archive before the live preview, so it shows full text while offline; the service worker caches those archived payloads, and the card `…` dialog offers **Download for offline** to (re)create and cache an archive explicitly
+- removing a bookmark removes its server-side archive and only that article's cached payload (queued locally and retried if the removal happens offline)
+- bookmarks store a display snapshot (title, source, brief, host) in `localStorage` under `signal.bookmarks`, so they survive source pruning and offline use without a server API; the archived body lives in D1, scoped to the sync key or an on-device archive key
 - the list is capped at 500 entries; removing a bookmark updates the count and, while the Saved view is active, removes the card immediately
 - disabling bookmarks hides the card and preview toggles plus the Saved filter, leaves the Saved view if it was active, and keeps saved items in `localStorage` for when the feature is re-enabled
 - the per-card toggle is available on every device; the preview panel also exposes it while reading

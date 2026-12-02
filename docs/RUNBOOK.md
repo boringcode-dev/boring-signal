@@ -361,6 +361,32 @@ If the AI conversion returns nothing for an HTML page, the chain calls Browser R
 
 The Worker logs `preview_unavailable` and `preview_empty` events with the URL, reason, and upstream status; `preview_empty` also records `cache_ttl_seconds`. It logs a `preview_ai_fallback` event for each AI attempt (`kind`, `outcome` = `ok`/`empty`/`error`, `ms`, `blocks`, `tokens`, and a capped `error`), a `preview_browser_fallback` event for each Browser Run attempt (`outcome`, `status`, `page_status`, `browser_ms`, `blocks`, and a capped `error`), and `preview_rate_limited` when the `PREVIEW_RATE_LIMITER` binding rejects a cache miss. Successful previews, including AI- and Browser Run-converted ones, are edge-cached for 30 minutes; empty `no_content` results use a 5-minute TTL so a transient fallback failure can retry. Cache-miss previews pass the Cloudflare Rate Limiting binding (20 per 60s per IP key; see "Edge rate limiting and WAF" below); cache hits bypass it. The client retries a preview `503` once after 500 ms; `429`s are not retried because `Retry-After` is 60 seconds. Browser-facing responses are `private, no-store`. Transient upstream `429`/`5xx` responses are retried once with jitter. If bursts produce transient `503`s, check Workers Logs/CPU: the extractor runs in the request invocation, and sequential retries succeeding usually points at the Workers Free 10 ms CPU limit rather than a lasting upstream block. Hugging Face paper pages are parsed as `<head>`+`<main>` with one combined noise selector to keep them closer to that budget; if `exceededCpu` 503s recur for HF URLs, the next lever is the paper Markdown-content endpoint or a stored-summary fallback. Lowering `DEFAULT_MAX_BYTES` in `core/preview.ts` (400 KB today) reduces the parse cost.
 
+## Read-later archive (saved_articles)
+
+Saving a bookmark archives the extracted preview payload in the D1 `saved_articles` table (migration `0012_saved_articles.sql`). The table is deliberately not related to `items`: the weekly prune only deletes feed rows, so an archived article survives after its source row ages out. Rows are keyed by `(key_hash, url)`, where `key_hash` is the SHA-256 of the client's `X-Sync-Key` (the sync key when sync is on, otherwise a locally generated archive key). An unknown key returns `404`/an empty list, and no public route renders archived bodies.
+
+Caps and eviction:
+
+- `SIGNAL_SAVED_MAX_ARTICLE_BYTES` (default 131072): one payload's JSON. A larger preview is rejected with `413` and never stored.
+- `SIGNAL_SAVED_MAX_ITEMS` (default 200) and `SIGNAL_SAVED_MAX_BYTES` (default 16777216): per key. The upsert and the eviction delete run in one `DB.batch` (atomic). Eviction is a newest-first prefix ordered by `archived_at DESC, url DESC`: rows stay while the running byte total and row count fit the caps, and the first row over a cap is deleted with everything older, so eviction is deterministic and oldest-first. The just-written URL is never deleted.
+- Empty, blocked, unsupported, and invalid previews carry no usable blocks and are rejected with `422`; invalid block shapes and non-public link/image URLs are dropped in `core/saved.ts` before storage.
+- Writes are rate-limited to 30 per minute per IP and reads to 60 (`saved-write`/`saved-read` Cache API limiter namespaces). Responses are `private, no-store`; only the client service-worker cache holds archived payloads for offline reading.
+
+Deleting a bookmark deletes its archive (`DELETE /api/saved?url=…`, idempotent) and only that article's cached payload (`saved-forget` with the URL). An offline removal is queued in `localStorage` under `signal.pendingArchiveDeletes` and retried on reconnect or the next page load; the queue is persisted after each success, so a crash mid-flush retries the rest. A sync-key change clears the whole saved cache (`saved-forget-all`) because those payloads belong to the old key.
+
+Client-side archive failures are not silent: transient failures (offline, `429`, `5xx`) stay queued in `signal.pendingArchiveSaves` and retry on reconnect/launch, and the failure toast offers **Retry**; permanent failures (blocked/empty/unsupported, `404`, `413`, `422`) say the article cannot be archived. The Worker logs `saved_request_failed` for an unexpected endpoint error and `saved_payload_corrupt` when a stored `blocks_json` row no longer validates (an ordinary cache miss is not logged). Saved full-text search failures show a "showing title matches only" toast.
+
+Useful checks:
+
+```bash
+npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
+  --command "SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes FROM saved_articles"
+npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
+  --command "SELECT key_hash, COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes FROM saved_articles GROUP BY key_hash ORDER BY bytes DESC LIMIT 20"
+```
+
+If D1 storage climbs unexpectedly, look for many distinct `key_hash` values (each cap applies per key). Rows are personal reading data: do not add them to public pages, feeds, `/llms.txt`, or the MCP tools, and do not log `blocks_json` contents.
+
 ## Related reading
 
 The preview panel's related-reading strip is served by `GET /api/related?url=…`, which only answers for URLs that still exist in `items` (otherwise `404`) and never fetches anything. It ranks stored embeddings by cosine similarity in `core/personalize/related.ts` — no Workers AI call — excludes the item itself and its story-cluster members, and caches the result per item URL + `sync_state.last_success_at` (empty results for five minutes). If the strip is missing, check that the item and its recent neighbors have `embedding_json`: the maintenance Workflow's embedding backfill fills gaps, and an empty result degrades to no strip rather than an error.
@@ -495,6 +521,7 @@ The launch veil and skeleton styles are part of the server-rendered HTML/CSS she
 
 - bump the `app.js?v=` value in `core/render.ts` and `web-static/service-worker.js`
 - bump `SHELL_CACHE` in `web-static/service-worker.js`
+- bump `SAVED_CACHE` in `web-static/service-worker.js` when the archived payload shape served by `GET /api/saved` changes, so old cached payloads are dropped
 - when replacing `web-static/static/mermaid.min.js` or `web-static/static/purify.min.js`, bump the matching `?v=` value in `web-static/static/app.js`
 
 The service worker navigation handler is network-first, but the version bump ensures installed clients install the new shell atomically.

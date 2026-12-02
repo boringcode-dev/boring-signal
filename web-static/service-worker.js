@@ -1,8 +1,12 @@
-const SHELL_CACHE = "signal-shell-v166";
+const SHELL_CACHE = "signal-shell-v167";
 const ITEMS_CACHE = "signal-items-v25";
+// Saved read-later payloads (GET /api/saved) are cached here so a saved
+// article opens with full text while offline. Deletions clear this cache
+// through the "saved-forget" message below.
+const SAVED_CACHE = "signal-saved-v1";
 const CORE_ASSETS = [
   "/",
-  "/static/app.js?v=137",
+  "/static/app.js?v=138",
   "/static/source-icons/hackernews.svg",
   "/static/source-icons/github.svg",
   "/static/source-icons/huggingface.svg",
@@ -36,7 +40,7 @@ self.addEventListener("activate", (event) => {
           .filter(
             (key) =>
               (key.startsWith("reader-") || key.startsWith("signal-")) &&
-              ![SHELL_CACHE, ITEMS_CACHE].includes(key),
+              ![SHELL_CACHE, ITEMS_CACHE, SAVED_CACHE].includes(key),
           )
           .map((key) => caches.delete(key)),
       );
@@ -66,6 +70,11 @@ self.addEventListener("fetch", (event) => {
 
   if (url.pathname === "/api/items") {
     event.respondWith(handleItemsRequest(request));
+    return;
+  }
+
+  if (url.pathname === "/api/saved") {
+    event.respondWith(handleSavedRequest(request));
     return;
   }
 
@@ -132,6 +141,76 @@ async function handleItemsRequest(request) {
     );
   }
 }
+
+async function handleSavedRequest(request) {
+  const cache = await caches.open(SAVED_CACHE);
+  try {
+    const response = await fetch(request);
+    if (request.method === "GET" && response.ok) {
+      await cache.put(request, response.clone()).catch(() => {
+        // Quota or an opaque response: the archive still lives in D1.
+      });
+    }
+    if (response.status >= 500) {
+      // A transient server failure should not lose the offline copy.
+      const cached = await cache.match(request);
+      if (cached) return cached;
+    }
+    return response;
+  } catch {
+    const cached = await cache.match(request);
+    if (cached) {
+      return cached;
+    }
+    // A single archived payload (the request carries ?url=) must fail like a
+    // missing archive so the client can fall back to the live preview; a
+    // list request gets an empty offline result.
+    const single = new URL(request.url).searchParams.has("url");
+    return new Response(
+      JSON.stringify({
+        items: [],
+        offline: true,
+        cache_miss: true,
+        ...(single ? { error: "not archived offline" } : {}),
+      }),
+      {
+        status: single ? 503 : 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
+}
+
+// Removing a bookmark drops only that cached archived payload, so an offline
+// open can never serve an article that is no longer saved while the other
+// saved articles stay readable offline. A sync-key change clears them all.
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (
+    !data ||
+    (data.type !== "saved-forget" && data.type !== "saved-forget-all")
+  ) {
+    return;
+  }
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(SAVED_CACHE);
+      if (data.type === "saved-forget-all") {
+        const keys = await cache.keys();
+        await Promise.all(keys.map((key) => cache.delete(key)));
+        return;
+      }
+      if (typeof data.url !== "string" || data.url.trim() === "") return;
+      const request = new Request(
+        `${self.location.origin}/api/saved?url=${encodeURIComponent(data.url.trim())}`,
+      );
+      await cache.delete(request);
+    })(),
+  );
+});
 
 async function handleStaticAssetRequest(request) {
   const cache = await caches.open(SHELL_CACHE);

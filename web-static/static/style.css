@@ -1423,6 +1423,27 @@ body.is-dialog-open {
   border-color: color-mix(in srgb, var(--warning) 42%, var(--border));
 }
 
+.toast.is-action {
+  /* The base toast is pointer-transparent; an action must be clickable. */
+  pointer-events: auto;
+}
+
+.toast-action {
+  flex: none;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toast-action:hover {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+
 .toast.is-loading::before {
   content: '';
   width: 0.9rem;

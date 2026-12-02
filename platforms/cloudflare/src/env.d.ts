@@ -72,4 +72,10 @@ export interface Env {
   /** Consecutive failed refreshes before a health transition also logs an
    * alert-level event. Default 3. See docs/RUNBOOK.md. */
   SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD?: string;
+  /** Read-later archive caps (issue #48): per-article JSON bytes (default
+   * 131072), per-key article count (default 200), and per-key total stored
+   * bytes (default 16777216). See core/saved.ts and docs/RUNBOOK.md. */
+  SIGNAL_SAVED_MAX_ARTICLE_BYTES?: string;
+  SIGNAL_SAVED_MAX_ITEMS?: string;
+  SIGNAL_SAVED_MAX_BYTES?: string;
 }
