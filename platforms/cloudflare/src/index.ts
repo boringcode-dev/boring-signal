@@ -2091,6 +2091,7 @@ async function handlePersonalize(
 
   const states = await repo.listSourceStates();
   const freshness = latestSuccessAt(states, source, sources);
+  const itemsVersion = await repo.itemsVersion();
   const interestsHash = await hashInterests(interests);
   const responseCacheRequest = personalizeResponseCacheRequest(
     interestsHash,
@@ -2099,6 +2100,7 @@ async function handlePersonalize(
     limit,
     offset,
     freshness,
+    itemsVersion,
   );
   const cachedResponse = await readPersonalizeResponseCache(
     responseCacheRequest,
@@ -2124,6 +2126,7 @@ async function handlePersonalize(
     source,
     sources,
     freshness,
+    itemsVersion,
   );
 
   const cached = await readRankedKeysCache(cacheRequest);
@@ -2294,15 +2297,17 @@ function personalizeCacheRequest(
   source: string,
   sources: string[],
   freshness: string,
+  itemsVersion: number,
 ): Request {
-  const raw = `rank:v2:${interestsHash} ${source} ${sources.join(",")} ${freshness}`;
+  const raw = `rank:v3:${interestsHash} ${source} ${sources.join(",")} ${freshness} ${itemsVersion}`;
   const url = `https://signal-internal.invalid/personalize-rank?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
 
 /** Synthetic Cache API key for a finished personalized page. Unlike the
- * ranking cache, this includes paging, so repeat views of the same page skip
- * the D1 candidate-pool read entirely. */
+ * ranking cache, this includes paging; both include the item version so
+ * prune, feed removal, and embedding backfills invalidate rather than
+ * serving stale item content. */
 function personalizeResponseCacheRequest(
   interestsHash: string,
   source: string,
@@ -2310,8 +2315,9 @@ function personalizeResponseCacheRequest(
   limit: number,
   offset: number,
   freshness: string,
+  itemsVersion: number,
 ): Request {
-  const raw = `rank-response:v1:${interestsHash} ${source} ${sources.join(",")} ${limit} ${offset} ${freshness}`;
+  const raw = `rank-response:v2:${interestsHash} ${source} ${sources.join(",")} ${limit} ${offset} ${freshness} ${itemsVersion}`;
   const url = `https://signal-internal.invalid/personalize-response?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }

@@ -624,6 +624,16 @@ export class D1Repository implements FeedRepository {
     return row?.value ?? 0;
   }
 
+  /** Monotonic stamp bumped by every items INSERT/UPDATE/DELETE (migration
+   * 0018). Cache keys include it so item mutations that do not touch
+   * sync_state — prune, feed removal, embedding backfill — still invalidate. */
+  async itemsVersion(): Promise<number> {
+    const row = await this.db
+      .prepare(`SELECT value FROM item_counters WHERE name = 'items_version'`)
+      .first<{ value: number }>();
+    return row?.value ?? 0;
+  }
+
   async pruneOldItems(maxPerSource: number): Promise<number> {
     // GitHub retention follows the explicit GitHub view: keep the most
     // recently seen rows (and the current Trending order within a snapshot),
