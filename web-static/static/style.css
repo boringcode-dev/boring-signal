@@ -695,9 +695,9 @@ button {
   height: 1.1rem;
   object-fit: contain;
   vertical-align: middle;
-  /* Rounded corners match the bundled HN glyph; transparent-cornered icons
-   * are unaffected. */
-  border-radius: 4px;
+  /* Rounded corners match the bundled HN glyph (5px); transparent-cornered
+   * icons are unaffected. */
+  border-radius: 5px;
 }
 
 .source-icon-image--filter {
@@ -716,9 +716,6 @@ button {
   align-self: center;
 }
 
-.source-icon-image--hackernews {
-  border-radius: 5px;
-}
 
 
 .sr-only {
