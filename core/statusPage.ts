@@ -144,9 +144,10 @@ function renderSourceHealth(
 }
 
 /**
- * The status page intentionally has no client script: health is a
- * point-in-time server render, and the page is small enough that a reload is
- * the refresh mechanism. Every interpolated value goes through escapeHtml.
+ * The status page's only client behavior is history-aware back navigation
+ * (status.js); health itself is a point-in-time server render, and the page
+ * is small enough that a reload is the refresh mechanism. Every interpolated
+ * value goes through escapeHtml.
  */
 export function renderStatusPage(data: StatusPageData): string {
   const sourcesBlock =
@@ -178,6 +179,7 @@ export function renderStatusPage(data: StatusPageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
+    <script src="/static/status.js?v=1" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <header class="shell page-header status-header">
@@ -202,7 +204,8 @@ export function renderStatusPage(data: StatusPageData): string {
         ${sourcesBlock}
       </section>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span><span class="footer-sep">·</span><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer"><img class="footer-github-mark" src="/static/source-icons/github.svg" alt="" aria-hidden="true" /><span>GitHub</span></a></p>
+        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span></p>
+        <p><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a></p>
       </footer>
     </main>
   </body>

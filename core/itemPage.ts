@@ -234,7 +234,8 @@ export function renderItemPage(data: ItemPageData): string {
         </p>
       </article>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span><span class="footer-sep">·</span><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer"><img class="footer-github-mark" src="/static/source-icons/github.svg" alt="" aria-hidden="true" /><span>GitHub</span></a></p>
+        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span></p>
+        <p><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a></p>
       </footer>
     </main>
   </body>

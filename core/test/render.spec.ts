@@ -325,13 +325,14 @@ describe("renderNotificationsPage", () => {
     expect(noMore).not.toContain("notifications-body has-more");
   });
 
-  it("labels the page with the bell glyph, back icon, and filter chip", () => {
+  it("labels the page with the back icon and an iconized filter chip", () => {
     const html = renderNotifications([briefingEntry()]);
-    expect(html).toContain('class="notifications-title-icon"');
+    expect(html).not.toContain("notifications-title-icon");
     expect(html).toContain("Back to feed");
     expect(html).toContain("data-notifications-list");
     expect(html).toContain('data-notification-filters');
     expect(html).toContain("Daily briefings");
+    expect(html).toContain('class="notification-filter-icon"');
     expect(html).toContain("notification-filter-chip is-active");
     expect(html).toContain('href="/notifications?type=briefing"');
   });

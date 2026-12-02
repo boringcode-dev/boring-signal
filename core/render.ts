@@ -570,13 +570,37 @@ export function renderIndexPage(data: PageData): string {
           </div>
           <input class="interests-input" type="text" data-sync-key-display readonly aria-label="Current sync key" placeholder="No sync key yet" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
           <div class="config-dialog-actions">
-            <button class="dialog-button" type="button" data-sync-copy>Copy key</button>
-            <button class="dialog-button dialog-button-primary" type="button" data-sync-generate>New key</button>
+            <button class="dialog-button" type="button" data-sync-copy>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              </svg>
+              <span>Copy key</span>
+            </button>
+            <button class="dialog-button" type="button" data-sync-generate>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M12 8.2v7.6M8.2 12h7.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              </svg>
+              <span>New key</span>
+            </button>
           </div>
           <input class="interests-input" type="text" data-sync-key-input placeholder="Paste a key from another device" aria-label="Key from another device" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
           <div class="config-dialog-actions">
-            <button class="dialog-button" type="button" data-sync-stop>Stop syncing</button>
-            <button class="dialog-button dialog-button-primary" type="button" data-sync-apply>Use key</button>
+            <button class="dialog-button" type="button" data-sync-stop>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M9 9l6 6M15 9l-6 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              </svg>
+              <span>Stop syncing</span>
+            </button>
+            <button class="dialog-button" type="button" data-sync-apply>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12h12.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+                <path d="M13 7.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              </svg>
+              <span>Use key</span>
+            </button>
           </div>
           <p class="config-section-copy" data-sync-status role="status" aria-live="polite">Sync is off. This device works fully offline without a key.</p>
         </section>
@@ -586,8 +610,22 @@ export function renderIndexPage(data: PageData): string {
             <p class="config-section-copy">Download a JSON backup of bookmarks, visited links, interests, and preferences, or import one on another device. OPML export arrives with custom feeds.</p>
           </div>
           <div class="config-dialog-actions">
-            <button class="dialog-button" type="button" data-export-button>Export JSON</button>
-            <button class="dialog-button dialog-button-primary" type="button" data-import-button>Import JSON</button>
+            <button class="dialog-button" type="button" data-export-button>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3.5v10.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+                <path d="M7.8 10.7l4.2 4.2 4.2-4.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+                <path d="M4.5 18.2h15" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              </svg>
+              <span>Export JSON</span>
+            </button>
+            <button class="dialog-button" type="button" data-import-button>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 13.6V3" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+                <path d="M7.8 7.2L12 3l4.2 4.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+                <path d="M4.5 18.2h15" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              </svg>
+              <span>Import JSON</span>
+            </button>
           </div>
           <input class="sr-only" type="file" accept="application/json,.json" data-import-input aria-hidden="true" tabindex="-1" />
         </section>
@@ -683,7 +721,8 @@ ${errorsBlock}
         </button>
       </div>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span><span class="footer-sep">·</span><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer"><img class="footer-github-mark" src="/static/source-icons/github.svg" alt="" aria-hidden="true" /><span>GitHub</span></a><span class="footer-sep">·</span><a class="footer-link" href="/status">Status</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span></p>
+        <p><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a><span class="footer-sep">·</span><a class="footer-link" href="/status">Status</a></p>
       </footer>
       </div>
       <aside class="preview-panel is-hidden" data-preview-panel aria-label="Article preview">
@@ -964,17 +1003,25 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
     <main class="shell page-body notifications-body${data.hasOlder ? " has-more" : ""}">
       <section class="notifications-panel" aria-labelledby="notifications-title">
         <div class="notifications-heading">
-          <h2 class="notifications-title" id="notifications-title">${notificationsIcon("notifications-title-icon")}<span>Notifications</span></h2>
+          <h2 class="notifications-title" id="notifications-title">Notifications</h2>
           <p class="notifications-copy">Daily briefings and updates, newest first.</p>
         </div>
         <nav class="notification-filters" data-notification-filters aria-label="Notification filters">
-          <a class="notification-filter-chip${data.typeFilter === "briefing" ? " is-active" : ""}" href="/notifications?type=briefing"${data.typeFilter === "briefing" ? ' aria-current="true"' : ""} data-notification-filter="briefing">Daily briefings</a>
+          <a class="notification-filter-chip${data.typeFilter === "briefing" ? " is-active" : ""}" href="/notifications?type=briefing"${data.typeFilter === "briefing" ? ' aria-current="true"' : ""} data-notification-filter="briefing">
+            <svg class="notification-filter-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">
+              <rect x="4.5" y="5" width="15" height="14" rx="1.6"/>
+              <path d="M8 8.8h8v3H8z" stroke-width="1.5"/>
+              <path d="M8 14.8h8M8 17.2h5" stroke-width="1.5"/>
+            </svg>
+            <span>Daily briefings</span>
+          </a>
         </nav>
         ${entriesBlock}
         ${moreBlock}
       </section>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span><span class="footer-sep">·</span><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer"><img class="footer-github-mark" src="/static/source-icons/github.svg" alt="" aria-hidden="true" /><span>GitHub</span></a><span class="footer-sep">·</span><a class="footer-link" href="/status">Status</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span></p>
+        <p><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a><span class="footer-sep">·</span><a class="footer-link" href="/status">Status</a></p>
       </footer>
     </main>
   </body>
