@@ -1,10 +1,19 @@
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
-  /** Service binding to this same Worker — used to fan out per-source
-   * refreshes as fresh invocations (fresh 10ms CPU budget each), instead of
-   * a public-internet self-fetch that would need a known hostname. */
+  /** Service binding to this same Worker — used by the manual refresh path
+   * to fan out per-source refreshes as fresh invocations (fresh 10ms CPU
+   * budget each), instead of a public-internet self-fetch that would need a
+   * known hostname. */
   SELF: Fetcher;
+  /** Producer for the cron refresh fan-out; the same Worker consumes it. */
+  REFRESH_QUEUE: Queue<unknown>;
+  /** Dead-letter queue for malformed or repeatedly failing refresh
+   * messages. No consumer — inspect it from the dashboard/API. */
+  REFRESH_DLQ: Queue<unknown>;
+  /** Post-refresh maintenance Workflow (weekly prune -> embedding backfill
+   * -> digest). */
+  MAINTENANCE_WORKFLOW: Workflow<{ runId: number; prune: boolean }>;
   /** Workers AI binding backing the "For You" LlmRanker — see
    * platforms/cloudflare/src/llmRanker.ts. No secret needed. */
   AI: Ai;

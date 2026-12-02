@@ -216,7 +216,9 @@ async function embedNewItems(
   }
 }
 
-function textForEmbedding(item: FeedItem): string {
+/** Text embedded for similarity ranking. Exported so the platform-side
+ * embedding backfill embeds text exactly like ingestion does. */
+export function textForEmbedding(item: FeedItem): string {
   const summary = item.summary?.trim();
   const text = summary ? `${item.title}. ${summary}` : item.title;
   return text.slice(0, MAX_EMBEDDING_TEXT_LENGTH);

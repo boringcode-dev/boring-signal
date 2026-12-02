@@ -3,14 +3,13 @@
 // served by the [assets] binding before any request reaches fetch() below
 // — see wrangler.toml and docs/RUNBOOK.md.
 
-import type { RefreshOutcome, SyncState } from "../../../core/domain.ts";
+import type { RefreshOutcome } from "../../../core/domain.ts";
 import {
   buildCards,
   buildErrors,
   cardsToJson,
   feedItems,
   healthPayload,
-  refreshOne,
 } from "../../../core/service.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
 import {
@@ -60,12 +59,20 @@ import {
 import { previewCacheTtlSeconds } from "./previewCachePolicy.ts";
 import { buildLlmsTxt } from "../../../core/llms.ts";
 import { digestEnabled, loadConfig } from "./config.ts";
-import { generateDigestIfStale } from "./digestGenerator.ts";
+import { KNOWN_SOURCES, latestSuccessAt } from "./freshness.ts";
 import { handleMcpRequest } from "./mcp.ts";
+import {
+  REFRESH_MESSAGE_VERSION,
+  isRunComplete,
+  processRefreshBatch,
+  type RefreshQueueMessage,
+} from "./refreshQueue.ts";
+import { refreshSourceGuarded } from "./refreshRunner.ts";
 import type { Env } from "./env.d.ts";
 
+export { MaintenanceWorkflow } from "./maintenanceWorkflow.ts";
+
 const PAGE_SIZE = 12;
-const KNOWN_SOURCES = new Set(["hackernews", "github", "huggingface"]);
 
 // A second [triggers] cron entry for the weekly prune was tried and reverted:
 // Cloudflare's schedules API rejected the multi-cron deploy ("Some triggers
@@ -74,7 +81,8 @@ const KNOWN_SOURCES = new Set(["hackernews", "github", "huggingface"]);
 // detail surfaced — Wrangler doesn't expose the underlying error, see
 // cloudflare/workers-sdk#14288). Instead, the existing hourly trigger does
 // double duty: every invocation checks whether it landed in the weekly prune
-// window before doing its normal refresh. Sunday 23:00 ICT (Asia/Ho_Chi_Minh,
+// window and marks its refresh messages accordingly; the maintenance Workflow
+// runs the prune only for that tick. Sunday 23:00 ICT (Asia/Ho_Chi_Minh,
 // UTC+7, no DST) = Sunday 16:00 UTC.
 function isWeeklyPruneWindow(scheduledTime: number): boolean {
   const date = new Date(scheduledTime);
@@ -195,20 +203,110 @@ export default {
     return new Response("not found", { status: 404 });
   },
 
+  /**
+   * Publishes one Queue message per source and gets out of the way. The
+   * consumer retries each source independently and dead-letters repeated
+   * failures; the queue message that completes the run starts the maintenance
+   * Workflow (weekly prune -> embedding backfill -> digest). No source
+   * fetch+parse runs inline in this invocation.
+   */
   async scheduled(event: ScheduledController, env: Env): Promise<void> {
+    const weekly = isWeeklyPruneWindow(event.scheduledTime);
+    await enqueueRefresh(env, build(), event.scheduledTime, weekly);
+  },
+
+  /**
+   * Queue consumer for the cron fan-out. `max_batch_size = 1` in
+   * wrangler.toml gives each source its own invocation and CPU budget, so
+   * per-source fault isolation matches the old SELF fan-out.
+   */
+  async queue(
+    batch: MessageBatch<unknown>,
+    env: Env,
+  ): Promise<void> {
     const repo = new D1Repository(env.DB);
-    if (isWeeklyPruneWindow(event.scheduledTime)) {
-      const { maxItemsPerSource } = loadConfig(env);
-      const deleted = await repo.pruneOldItems(maxItemsPerSource);
-      console.log(
-        `pruneOldItems: deleted ${deleted} item(s) beyond ${maxItemsPerSource} per source`,
-      );
-    }
     const sources = build();
-    await fanOutRefresh(env, sources);
-    await generateDigestForCurrentWindow(env, repo, sources);
+    const config = loadConfig(env);
+    const clusterConfig = {
+      poolSize: config.clusterPoolSize,
+      options: {
+        cosineThreshold: config.clusterCosineThreshold,
+        tokenOverlapThreshold: config.clusterTokenOverlap,
+      },
+    };
+
+    await processRefreshBatch(batch, {
+      sources,
+      runRefresh: (source) =>
+        refreshSourceGuarded(
+          source,
+          repo,
+          new CloudflareEmbedder(env.AI),
+          clusterConfig,
+        ),
+      sendToDeadLetter: async (entry) => {
+        await env.REFRESH_DLQ.send(entry);
+      },
+      onRunComplete: (message) =>
+        maybeStartMaintenanceWorkflow(
+          env,
+          repo,
+          message,
+          sources.map((source) => source.key()),
+        ),
+    });
   },
 };
+
+async function enqueueRefresh(
+  env: Env,
+  sources: Source[],
+  runId: number,
+  weekly: boolean,
+): Promise<void> {
+  await Promise.all(
+    sources.map((source) =>
+      env.REFRESH_QUEUE.send({
+        version: REFRESH_MESSAGE_VERSION,
+        source: source.key(),
+        runId,
+        weekly,
+      }),
+    ),
+  );
+}
+
+/**
+ * Starts one maintenance Workflow instance per completed cron run. The
+ * instance id is derived from the run id, so concurrent consumers racing to
+ * observe completion still produce exactly one instance (a duplicate create
+ * throws "already exists", which is treated as success).
+ */
+async function maybeStartMaintenanceWorkflow(
+  env: Env,
+  repo: D1Repository,
+  message: RefreshQueueMessage,
+  sourceKeys: string[],
+): Promise<void> {
+  const states = await repo.listSourceStates();
+  if (!isRunComplete(states, sourceKeys, message.runId)) return;
+
+  try {
+    await env.MAINTENANCE_WORKFLOW.create({
+      id: `maintenance-${message.runId}`,
+      params: { runId: message.runId, prune: message.weekly },
+    });
+  } catch (error) {
+    if (/already exists/i.test(errorMessage(error))) return;
+    console.warn(
+      JSON.stringify({
+        event: "maintenance_workflow_start_failed",
+        run_id: message.runId,
+        error: errorMessage(error),
+      }),
+    );
+  }
+}
 
 async function handleHome(
   url: URL,
@@ -1005,28 +1103,6 @@ function homeCacheRequest(url: URL, appVersion: string): Request {
   return new Request(cacheUrl, { method: "GET" });
 }
 
-/** Latest successful refresh among the sources in scope — used so an edge
- * cache entry (items) and the personalize ranking cache both invalidate
- * themselves whenever new items arrive, without needing an explicit purge. */
-function latestSuccessAt(
-  states: Record<string, SyncState>,
-  source: string,
-  sources: string[],
-): string {
-  const relevant =
-    source !== ""
-      ? [source]
-      : sources.length > 0
-        ? sources
-        : Array.from(KNOWN_SOURCES);
-  let latest = "";
-  for (const key of relevant) {
-    const at = states[key]?.lastSuccessAt ?? "";
-    if (at > latest) latest = at;
-  }
-  return latest;
-}
-
 /** Synthetic GET request used purely as a Cache API key — never fetched.
  * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
  * use, so it's guaranteed not to collide with a real host. */
@@ -1376,38 +1452,6 @@ async function handleRefresh(env: Env, sources: Source[]): Promise<Response> {
   return Response.json({ ok: allOk, outcomes }, { status: allOk ? 200 : 502 });
 }
 
-/**
- * Generates the digest once the hourly refresh completes. Deliberately
- * cron-only: POST /api/refresh is unauthenticated and a caller could
- * otherwise force one Workers AI call per request. Any failure here is
- * logged, never surfaced — the lead card simply stays hidden until the
- * next window.
- */
-async function generateDigestForCurrentWindow(
-  env: Env,
-  repo: D1Repository,
-  sources: Source[],
-): Promise<void> {
-  if (!digestEnabled(env)) return;
-  try {
-    const states = await repo.listSourceStates();
-    await generateDigestIfStale(
-      env,
-      repo,
-      sources.map((source) => source.key()),
-      states,
-      latestSuccessAt(states, "", []),
-    );
-  } catch (error) {
-    console.warn(
-      JSON.stringify({
-        event: "digest_generation_failed",
-        error: errorMessage(error),
-      }),
-    );
-  }
-}
-
 async function handleInternalRefresh(
   request: Request,
   env: Env,
@@ -1422,7 +1466,7 @@ async function handleInternalRefresh(
   const source = sources.find((s) => s.key() === sourceKey);
   if (!source) return new Response("unknown source", { status: 404 });
   const config = loadConfig(env);
-  const outcome = await refreshOne(
+  const result = await refreshSourceGuarded(
     source,
     repo,
     new CloudflareEmbedder(env.AI),
@@ -1434,14 +1478,26 @@ async function handleInternalRefresh(
       },
     },
   );
-  return Response.json(outcome);
+  if (result.status === "busy") {
+    // The cron consumer holds the per-source lock. Report a per-source
+    // outcome rather than running a second refresh that would race it.
+    return Response.json({
+      source: source.key(),
+      ok: false,
+      itemCount: 0,
+      error: "refresh already in progress",
+    });
+  }
+  return Response.json(result.outcome);
 }
 
 /**
- * Issues one fresh Worker invocation per source via the SELF service
- * binding, so each source's fetch+parse — especially GitHub's DOM parse —
- * gets its own 10ms CPU budget instead of sharing one invocation's budget
- * across all sources. See docs/RUNBOOK.md.
+ * Manual refresh path: issues one fresh Worker invocation per source via the
+ * SELF service binding, so each source's fetch+parse — especially GitHub's
+ * DOM parse — gets its own 10ms CPU budget instead of sharing one
+ * invocation's budget across all sources. The internal route takes the same
+ * per-source lock as the Queue consumer, so this path and a cron run can
+ * never refresh the same source concurrently. See docs/RUNBOOK.md.
  */
 async function fanOutRefresh(
   env: Env,

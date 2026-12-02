@@ -15,11 +15,16 @@
 | [`core/mcp.ts`](../core/mcp.ts)                                                       | Read-only MCP JSON-RPC handling, protocol negotiation, and tool mapping.                      |
 | [`core/llms.ts`](../core/llms.ts)                                                     | `/llms.txt` generator documenting the public API for agents.                                  |
 | [`core/sources/`](../core/sources)                                                    | Upstream source adapters plus shared HTTP/HTML parsing helpers.                                |
-| [`platforms/cloudflare/src/index.ts`](../platforms/cloudflare/src/index.ts)           | Worker request router and scheduled entrypoint.                                               |
-| [`platforms/cloudflare/src/repository.ts`](../platforms/cloudflare/src/repository.ts) | D1-backed `FeedRepository` implementation.                                                    |
+| [`platforms/cloudflare/src/index.ts`](../platforms/cloudflare/src/index.ts)           | Worker request router, scheduled entrypoint, and Queue consumer wiring.                       |
+| [`platforms/cloudflare/src/refreshQueue.ts`](../platforms/cloudflare/src/refreshQueue.ts) | Refresh message schema/validation, retry classification, dead-letter routing, and run-completion detection. |
+| [`platforms/cloudflare/src/refreshRunner.ts`](../platforms/cloudflare/src/refreshRunner.ts) | Per-source refresh lock; the one guarded `refreshOne` call shared by the queue and manual paths. |
+| [`platforms/cloudflare/src/maintenanceWorkflow.ts`](../platforms/cloudflare/src/maintenanceWorkflow.ts) | `WorkflowEntrypoint` that runs prune -> embedding backfill -> digest after a completed cron run. |
+| [`platforms/cloudflare/src/maintenanceSteps.ts`](../platforms/cloudflare/src/maintenanceSteps.ts) | Testable step ordering/summary for the maintenance Workflow.                                  |
+| [`platforms/cloudflare/src/embeddingBackfill.ts`](../platforms/cloudflare/src/embeddingBackfill.ts) | Bounded re-embed of rows still missing a stored vector.                                       |
+| [`platforms/cloudflare/src/repository.ts`](../platforms/cloudflare/src/repository.ts) | D1-backed `FeedRepository` implementation plus refresh locks and embedding backfill writes.   |
 | [`platforms/cloudflare/src/previewFallback.ts`](../platforms/cloudflare/src/previewFallback.ts) | Workers AI `toMarkdown` adapter for document/empty previews.                         |
 | [`platforms/cloudflare/src/browserPreviewFallback.ts`](../platforms/cloudflare/src/browserPreviewFallback.ts) | Browser Run markdown adapter for JavaScript-rendered pages.                   |
-| [`platforms/cloudflare/src/digestGenerator.ts`](../platforms/cloudflare/src/digestGenerator.ts) | Workers AI daily-briefing generator, run once per refresh window from `scheduled()`. |
+| [`platforms/cloudflare/src/digestGenerator.ts`](../platforms/cloudflare/src/digestGenerator.ts) | Workers AI daily-briefing generator, run once per refresh window from the maintenance Workflow. |
 | [`platforms/cloudflare/src/rateLimit.ts`](../platforms/cloudflare/src/rateLimit.ts) | Per-IP fixed-window limiter for preview and personalization cache misses.              |
 | [`platforms/cloudflare/migrations/`](../platforms/cloudflare/migrations)              | D1 schema migrations.                                                                         |
 | [`web-static/`](../web-static)                                                        | Browser assets: CSS, JS, icons, manifest, service worker.                                     |
@@ -30,7 +35,8 @@
 2. Source adapters fetch upstream content and normalize it into `FeedItem` values.
 3. Snapshots are upserted into D1 by `(source, external_id)`.
 4. The service layer turns stored items into card summaries and HTML/JSON responses.
-5. The cron trigger fans out one refresh invocation per source through the `SELF` binding.
+5. The hourly cron trigger publishes one Queue message per source. The consumer runs each message in its own invocation behind a per-source refresh lock, retries failures, and dead-letters repeated ones.
+6. The consumer that settles the last source of a cron run starts the maintenance Workflow (weekly prune, embedding backfill, digest) with an instance id derived from the run id.
 
 ## Platform boundaries
 
@@ -87,7 +93,7 @@ This keeps refresh logic, rendering, and feed shaping independent of D1-specific
 ## Caching
 
 - `GET /` is cached per URL (including the raw query string) for five minutes through the Cache API. `APP_VERSION` is part of the key and changes on every deploy, so a release invalidates old HTML; local `wrangler dev` keeps `APP_VERSION` at `dev` and skips the home cache so template/CSS edits are never hidden. The browser-facing response is `private, no-store`: the five-minute copy is internal to the Cache API, which keeps Cloudflare's Browser Cache TTL setting from rewriting the client TTL.
-- `GET /api/items` is edge-cached until the underlying sources next refresh (the key includes `sync_state.last_success_at`). The daily briefing is generated once per refresh window from `scheduled()`, not per request; `SIGNAL_AI_DIGEST=false` disables generation and makes the notification routes return `404`. Notifications are derived from stored digests: `GET /api/notifications` feeds the header dropdown with the three latest, and the server-rendered `/notifications` page lists them newest first, 30 per page. Both are edge-cached on the digest row count (a new briefing changes the key) with a one-hour backstop. Page entries expand with native `<details>` and a small `notifications.js` appends further pages through the cached `/notifications/list` JSON fragment, so paging never navigates. Read state is a timestamp in localStorage, merged across devices through the sync blob (`notificationsSeenAt`, later value wins), and drives the header dot. Successful article previews, including AI- and Browser Run-converted ones, are cached for 30 minutes; empty `no_content` results use a 5-minute TTL so a transient fallback failure can retry. Cache-miss previews pass a per-IP fixed-window limiter (Cache API, 20 per minute, per-colo, fail-open); cache-miss `/api/personalize` requests use the same limiter under a separate 10-per-minute bucket, while cached rankings bypass it. Both endpoints use the same split as the home page: the Cache API holds the edge copy, while clients receive `private, no-store`, so the CDN/Browser Cache TTL cannot extend the client TTL.
+- `GET /api/items` is edge-cached until the underlying sources next refresh (the key includes `sync_state.last_success_at`). The daily briefing is generated once per refresh window by the maintenance Workflow, not per request; `SIGNAL_AI_DIGEST=false` disables generation and makes the notification routes return `404`. Notifications are derived from stored digests: `GET /api/notifications` feeds the header dropdown with the three latest, and the server-rendered `/notifications` page lists them newest first, 30 per page. Both are edge-cached on the digest row count (a new briefing changes the key) with a one-hour backstop. Page entries expand with native `<details>` and a small `notifications.js` appends further pages through the cached `/notifications/list` JSON fragment, so paging never navigates. Read state is a timestamp in localStorage, merged across devices through the sync blob (`notificationsSeenAt`, later value wins), and drives the header dot. Successful article previews, including AI- and Browser Run-converted ones, are cached for 30 minutes; empty `no_content` results use a 5-minute TTL so a transient fallback failure can retry. Cache-miss previews pass a per-IP fixed-window limiter (Cache API, 20 per minute, per-colo, fail-open); cache-miss `/api/personalize` requests use the same limiter under a separate 10-per-minute bucket, while cached rankings bypass it. Both endpoints use the same split as the home page: the Cache API holds the edge copy, while clients receive `private, no-store`, so the CDN/Browser Cache TTL cannot extend the client TTL.
 - `style.css` and `theme-init.js` are read from the `ASSETS` binding once per isolate and inlined into the server-rendered HTML, so first paint has no render-blocking network requests. The files remain the single source of truth and are still served directly for cached shells.
 - [`web-static/_headers`](../web-static/_headers) marks versioned static assets as immutable for a year; `service-worker.js` keeps `must-revalidate` so updates land.
 
@@ -95,12 +101,23 @@ This keeps refresh logic, rendering, and feed shaping independent of D1-specific
 
 Cloudflare Workers Free has a tight per-invocation CPU budget. Fetching and parsing all three sources in one handler would create unnecessary coupling between unrelated source failures and CPU spikes.
 
-Instead:
+The automatic (cron) path uses Cloudflare Queues:
 
-- `scheduled()` and `POST /api/refresh` fan out through the `SELF` binding
+- `scheduled()` publishes one message per source to `REFRESH_QUEUE`
+- the consumer is configured with `max_batch_size = 1`, so every source refresh is a fresh invocation with its own CPU budget
+- a failed source is retried up to 3 deliveries, independently of the other sources; the final failure is written to `REFRESH_DLQ` with the original message and error
+- malformed messages are dead-lettered immediately
+- `refreshOne` runs behind a D1-backed per-source lock (`refresh_locks`) so no two invocations can interleave `items`/`sync_state` writes for the same source
+
+The manual path (`POST /api/refresh`) stays synchronous and still fans out through the `SELF` binding:
+
 - each source refresh runs as a fresh invocation at `POST /internal/refresh/:source`
 - `REFRESH_SECRET` gates those internal routes
-- a failure in one source updates only that source's `sync_state` row
+- the internal route takes the same per-source lock, so a manual refresh and the cron consumer cannot race; a locked source returns `ok: false` with `refresh already in progress`
+
+Either path records a failure in only that source's `sync_state` row and never wipes its existing `items` rows.
+
+After a cron run, the consumer that settles the run's last source starts the `MaintenanceWorkflow` (instance id `maintenance-<runId>`). Its steps are prune (weekly tick only), embedding backfill, and digest generation; each step has its own retry policy and appears in the instance history. Moving the digest here keeps one Workers AI call per refresh window and guarantees it runs after the queue refreshes instead of racing them.
 
 ## Article preview
 

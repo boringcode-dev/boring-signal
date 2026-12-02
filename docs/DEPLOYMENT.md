@@ -17,11 +17,16 @@ npm install
 wrangler login
 wrangler d1 create boring-signal
 # copy the returned database_id into platforms/cloudflare/wrangler.toml
+wrangler queues create boring-signal-refresh
+wrangler queues create boring-signal-refresh-dlq
 wrangler secret put REFRESH_SECRET --config platforms/cloudflare/wrangler.toml
 npm run db:migrate:remote
+npm run deploy
 ```
 
-`REFRESH_SECRET` gates the internal per-source refresh routes used by the Worker fan-out path. Any random high-entropy string is fine; it is only compared, never read back.
+`REFRESH_SECRET` gates the internal per-source refresh routes used by the manual refresh fan-out path. Any random high-entropy string is fine; it is only compared, never read back.
+
+The two queues must exist before the first deploy — `wrangler deploy` validates that every queue named in `wrangler.toml` already exists and fails otherwise (it does not create them). `boring-signal-refresh-dlq` is declared both as a producer binding and as the consumer's `dead_letter_queue`. The `boring-signal-maintenance` Workflow itself is created/updated by `wrangler deploy`; no separate dashboard step is needed.
 
 ## Local development
 
@@ -30,7 +35,16 @@ npm run db:migrate:local
 npm run dev
 ```
 
-`wrangler dev` runs the Worker locally against a local D1 simulator and serves `web-static/*` through the `[assets]` binding. It pins `APP_VERSION` to `dev`, which disables the five-minute home-page HTML cache so template and stylesheet edits are visible immediately.
+`wrangler dev` runs the Worker locally against local D1, Queue, and Workflow simulators and serves `web-static/*` through the `[assets]` binding. It pins `APP_VERSION` to `dev`, which disables the five-minute home-page HTML cache so template and stylesheet edits are visible immediately.
+
+Queues and Workflows are simulated locally with no production impact. To exercise the cron path without waiting for the clock:
+
+```bash
+npx wrangler dev --test-scheduled
+curl "http://127.0.0.1:8788/__scheduled?cron=0+*+*+*+*"
+```
+
+The log shows one `QUEUE boring-signal-refresh 1/1` line per source; the consumer that settles the run starts a local maintenance Workflow instance (`npx wrangler workflows instances list boring-signal-maintenance --local --port 8788`). `wrangler dev --remote` is not supported for Queues.
 
 ## Deploy
 
@@ -62,7 +76,9 @@ The checked-in `wrangler.toml` config does not hardcode a route. Domain attachme
 
 - D1: 5GB storage, 5M row reads/day, 100k row writes/day.
 - Workers: 100k requests/day, 10ms CPU time per invocation, 50 subrequests per request.
-- Source refreshes fetch one page per source per hourly fan-out. Hugging Face reads about 272 KB of JSON from `/api/daily_papers` instead of the ~1.4 MB `/papers/trending` HTML page; source error details are capped at 200 characters, and HTML error pages are reduced to a fixed message before they reach D1 or the UI. GitHub 429s use a concise rate-limit message while cached GitHub items remain available.
+- Queues (Free): 10K operations/day. Message retention is fixed at 24 hours and cannot be raised. Each hourly run is 3 produces + 3 deliveries (+ retries) — a few hundred operations per day, and the dead-letter queue stores failures for at most 24 hours.
+- Workflows (Free): 3,000 steps/day. The maintenance Workflow uses 2 steps on an hourly run and 3 on the weekly run (at most ~72/day), each with a small retry budget.
+- Source refreshes fetch one page per source per hourly fan-out; the Queue consumer runs one source per invocation (`max_batch_size = 1`). Hugging Face reads about 272 KB of JSON from `/api/daily_papers` instead of the ~1.4 MB `/papers/trending` HTML page; source error details are capped at 200 characters, and HTML error pages are reduced to a fixed message before they reach D1 or the UI. GitHub 429s use a concise rate-limit message while cached GitHub items remain available. A source that fails a delivery is retried 30 seconds later, up to 3 deliveries, then dead-lettered.
 - The five-minute home-page cache absorbs most `GET /` traffic, so only cache misses run the feed query and render the HTML. The browser response is `private, no-store`; edge caching is the Worker Cache API, not the CDN, so the zone's Browser Cache TTL setting cannot rewrite the client TTL. Each cold-isolate cache miss also reads `style.css` and `theme-init.js` through the `ASSETS` binding (two local subrequests), then reuses them in memory.
 - The standalone launch veil and skeleton styles are inlined with the existing HTML/CSS, so they add no extra requests. Bump the shell cache version when the HTML shell or `app.js` changes; see [RUNBOOK.md](RUNBOOK.md#pwa-shell-updates).
 - Article previews add one outbound fetch (and one `node-html-parser` parse) per uncached `/api/preview` request. The 400 KB HTML body cap, 30-minute edge cache (5 minutes for empty results), and a per-IP limiter (20 cache-miss previews per minute; cached previews bypass it) bound that cost; transient upstream `429`/`5xx` responses are retried once. PDFs/Office documents and HTML pages with no readable blocks can additionally call Workers AI's `toMarkdown` (5 MB download cap; document text conversion is free and the fallback disables AI image-description conversion). That call runs only on a cache miss and its result is cached for the same 30 minutes; set `SIGNAL_AI_PREVIEW_FALLBACK=false` to disable it. HTML pages that still have no readable content after AI conversion can call Browser Run's `markdown` Quick Action; Workers Free includes 10 browser-minutes/day and paces Quick Actions to one request per 10 seconds. Browser Run runs only on a cache miss, uses no browser sessions (so the concurrent-browser limit does not apply), and its result is cached for 30 minutes; set `SIGNAL_BROWSER_PREVIEW_FALLBACK=false` to disable it. Hugging Face paper pages parse only `<head>`+`<main>` with one combined noise selector, reducing their extraction CPU. The browser retries a preview `503` once after 500 ms; `429`s are not retried. Browser-facing preview and `/api/items` responses are `private, no-store`; their edge copies live in the Cache API. Watch the CPU-time panel if preview usage is heavy — bursts can hit the Workers Free 10 ms limit, so see [RUNBOOK.md](RUNBOOK.md#article-preview-failures). Richer preview blocks (inline links, captions, tables) increase the cached response payload but not the upstream fetch count; the same byte cap and cache TTL apply. The daily AI briefing adds exactly one Workers AI chat call per hourly refresh window (plus one fallback attempt only when the primary errors or returns invalid JSON), never one per visitor; `SIGNAL_AI_DIGEST=false` disables it.
