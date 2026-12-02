@@ -17,11 +17,16 @@ npm install
 wrangler login
 wrangler d1 create boring-signal
 # copy the returned database_id into platforms/cloudflare/wrangler.toml
+wrangler queues create boring-signal-refresh
+wrangler queues create boring-signal-refresh-dlq
 wrangler secret put REFRESH_SECRET --config platforms/cloudflare/wrangler.toml
 npm run db:migrate:remote
+npm run deploy
 ```
 
-`REFRESH_SECRET` gates the internal per-source refresh routes used by the Worker fan-out path. Any random high-entropy string is fine; it is only compared, never read back.
+`REFRESH_SECRET` gates the internal per-source refresh routes used by the manual refresh fan-out path. Any random high-entropy string is fine; it is only compared, never read back.
+
+The two queues must exist before the first deploy — `wrangler deploy` validates that every queue named in `wrangler.toml` already exists and fails otherwise (it does not create them). `boring-signal-refresh-dlq` is declared both as a producer binding and as the consumer's `dead_letter_queue`. The `boring-signal-maintenance` Workflow itself is created/updated by `wrangler deploy`; no separate dashboard step is needed.
 
 Feed publishing needs no extra bindings. WebSub is opt-in: set `SIGNAL_WEBSUB_HUB` (https) and `SIGNAL_PUBLIC_URL` as vars to advertise a hub and ping it after successful refreshes; leave both unset to disable it. See [README.md](../README.md#configuration) and [RUNBOOK.md](RUNBOOK.md#published-feeds-permalinks-and-websub).
 
@@ -32,7 +37,16 @@ npm run db:migrate:local
 npm run dev
 ```
 
-`wrangler dev` runs the Worker locally against a local D1 simulator and serves `web-static/*` through the `[assets]` binding. It pins `APP_VERSION` to `dev`, which disables the five-minute home-page HTML cache so template and stylesheet edits are visible immediately.
+`wrangler dev` runs the Worker locally against local D1, Queue, and Workflow simulators and serves `web-static/*` through the `[assets]` binding. It pins `APP_VERSION` to `dev`, which disables the five-minute home-page HTML cache so template and stylesheet edits are visible immediately.
+
+Queues and Workflows are simulated locally with no production impact. To exercise the cron path without waiting for the clock:
+
+```bash
+npx wrangler dev --test-scheduled
+curl "http://127.0.0.1:8788/__scheduled?cron=0+*+*+*+*"
+```
+
+The log shows one `QUEUE boring-signal-refresh 1/1` line per source; the consumer that settles the run starts a local maintenance Workflow instance (`npx wrangler workflows instances list boring-signal-maintenance --local --port 8788`). `wrangler dev --remote` is not supported for Queues.
 
 ## Deploy
 
@@ -64,7 +78,9 @@ The checked-in `wrangler.toml` config does not hardcode a route. Domain attachme
 
 - D1: 5GB storage, 5M row reads/day, 100k row writes/day.
 - Workers: 100k requests/day, 10ms CPU time per invocation, 50 subrequests per request.
-- Source refreshes fetch one page per source per hourly fan-out. Hugging Face reads about 272 KB of JSON from `/api/daily_papers` instead of the ~1.4 MB `/papers/trending` HTML page; source error details are capped at 200 characters, and HTML error pages are reduced to a fixed message before they reach D1 or the UI. GitHub 429s use a concise rate-limit message while cached GitHub items remain available.
+- Queues (Free): 10K operations/day. Message retention is fixed at 24 hours and cannot be raised. Each hourly run is 3 produces + 3 deliveries (+ retries) — a few hundred operations per day, and the dead-letter queue stores failures for at most 24 hours.
+- Workflows (Free): 3,000 steps/day. The maintenance Workflow uses 2 steps on an hourly run and 3 on the weekly run (at most ~72/day), each with a small retry budget.
+- Source refreshes fetch one page per source per hourly fan-out; the Queue consumer runs one source per invocation (`max_batch_size = 1`). Hugging Face reads about 272 KB of JSON from `/api/daily_papers` instead of the ~1.4 MB `/papers/trending` HTML page; source error details are capped at 200 characters, and HTML error pages are reduced to a fixed message before they reach D1 or the UI. GitHub 429s use a concise rate-limit message while cached GitHub items remain available. A source that fails a delivery is retried 30 seconds later, up to 3 deliveries, then dead-lettered.
 - The five-minute home-page cache absorbs most `GET /` traffic, so only cache misses run the feed query and render the HTML. The browser response is `private, no-store`; edge caching is the Worker Cache API, not the CDN, so the zone's Browser Cache TTL setting cannot rewrite the client TTL. Each cold-isolate cache miss also reads `style.css` and `theme-init.js` through the `ASSETS` binding (two local subrequests), then reuses them in memory.
 - Published feeds (`/feed.xml`, `/feed.atom`, `/feed.json`, and per-source variants) each run one feed query for at most 50 entries on a Cache API miss, then pure string serialization — no AI calls or upstream fetches. The combined feed uses the same cluster-collapse query as the home page's All view; per-source feeds stay index-backed. `sync_state.last_success_at` keys the edge copy, so readers see fresh content after the hourly refresh; conditional requests return `304` before the item query. Item permalinks (`/item/:source/:externalId`) run one indexed `findItemByKey` lookup. An optional WebSub ping is one outbound subrequest per successful source refresh, capped at 5 seconds and run through `waitUntil`, so it does not block refresh latency.
 - Source-health transition logging is write-free on a stable hourly tick: `scheduled()` persists `sync_state.health_state` only when a source's derived `ok`/`degraded`/`stalled` state changes, and `consecutive_failures` rides on the success/failure writes that already happen. `GET /status` is uncached and reads only `sync_state`.

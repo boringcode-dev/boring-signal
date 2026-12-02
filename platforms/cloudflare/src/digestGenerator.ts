@@ -1,9 +1,10 @@
 // Workers AI-backed daily briefing generator. Runs at most once per refresh
-// window, never per visitor: scheduled() calls this after the per-source
-// fan-out completes, and a digest whose window_end already covers the latest
-// source success stamp is reused instead of regenerated. Everything here is
-// best-effort — any failure is logged and skipped, so a missing digest only
-// hides the lead card until the next window rather than failing the refresh.
+// window, never per visitor: the maintenance Workflow runs this after the
+// queue-backed per-source refresh run has completed, and a digest whose
+// window_end already covers the latest source success stamp is reused instead
+// of regenerated. Everything here is best-effort — any failure is logged and
+// skipped, so a missing digest only hides the lead card until the next window
+// rather than failing the run.
 
 import type {
   DigestRecord,
@@ -18,6 +19,7 @@ import {
 } from "../../../core/digest.ts";
 import { digestEnabled, loadConfig } from "./config.ts";
 import type { Env } from "./env.d.ts";
+import { latestSuccessAt } from "./freshness.ts";
 import type { D1Repository } from "./repository.ts";
 
 const MAX_OUTPUT_TOKENS = 1200;
@@ -78,11 +80,19 @@ function responseText(result: unknown): string {
   return "";
 }
 
+export type DigestGenerationStatus =
+  | "disabled"
+  | "up_to_date"
+  | "no_candidates"
+  | "generated"
+  | "failed";
+
 /**
  * Generates and stores a digest when `freshness` (the latest successful
  * source refresh stamp) is newer than the stored digest's window. Callers
- * pass the same stamp they use for the /api/digest cache key, so generation
- * and invalidation always agree on what "this window" means.
+ * pass the same stamp they use for the cache keys, so generation and
+ * invalidation always agree on what "this window" means. Never throws — the
+ * returned status feeds the maintenance Workflow's summary log.
  */
 export async function generateDigestIfStale(
   env: Env,
@@ -90,15 +100,16 @@ export async function generateDigestIfStale(
   sourceKeys: string[],
   states: Record<string, SyncState>,
   freshness: string,
-): Promise<void> {
-  if (!digestEnabled(env) || freshness === "") return;
+): Promise<DigestGenerationStatus> {
+  if (!digestEnabled(env)) return "disabled";
+  if (freshness === "") return "up_to_date";
 
   const latest = await repo.getLatestDigest(SOURCE_SCOPE);
-  if (latest && latest.windowEnd >= freshness) return;
+  if (latest && latest.windowEnd >= freshness) return "up_to_date";
 
   const candidates = await loadCandidates(env, repo, sourceKeys, states);
   const selected = selectDigestItems(candidates, DIGEST_PROMPT_ITEM_LIMIT);
-  if (selected.length === 0) return;
+  if (selected.length === 0) return "no_candidates";
 
   const prompt = buildDigestPrompt(selected);
   for (const model of MODEL_CHAIN) {
@@ -144,7 +155,7 @@ export async function generateDigestIfStale(
           error: errorMessage(error),
         }),
       );
-      return;
+      return "failed";
     }
     console.log(
       JSON.stringify({
@@ -154,7 +165,39 @@ export async function generateDigestIfStale(
         window_end: freshness,
       }),
     );
-    return;
+    return "generated";
+  }
+  return "failed";
+}
+
+/**
+ * Reads the current source stamps and generates the digest they imply. This
+ * is the maintenance Workflow's digest step; it runs after the cron run's
+ * refreshes have finished, so "this window" includes them.
+ */
+export async function generateDigestForCurrentState(
+  env: Env,
+  repo: D1Repository,
+  sourceKeys: string[],
+): Promise<DigestGenerationStatus> {
+  if (!digestEnabled(env)) return "disabled";
+  try {
+    const states = await repo.listSourceStates();
+    return await generateDigestIfStale(
+      env,
+      repo,
+      sourceKeys,
+      states,
+      latestSuccessAt(states, "", []),
+    );
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "digest_generation_failed",
+        error: errorMessage(error),
+      }),
+    );
+    return "failed";
   }
 }
 

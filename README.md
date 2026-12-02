@@ -144,6 +144,8 @@ It optimizes for:
 
 - Cloudflare Workers
 - Cron Triggers
+- Cloudflare Queues (refresh fan-out + dead-letter queue)
+- Cloudflare Workflows (weekly prune, embedding backfill, digest)
 - Workers Static Assets
 
 ---
@@ -155,12 +157,14 @@ At a high level:
 1. source adapters fetch upstream content
 2. items are upserted into D1 by `(source, external_id)`
 3. the Worker reads stored items ordered by article date descending (the explicit GitHub view orders by last-seen)
-4. the cron trigger refreshes hourly on wall-clock boundaries
+4. the cron trigger publishes one Queue message per source every hour; the consumer runs each source in its own invocation, retries failures, and dead-letters repeated ones
+5. once a cron run's sources have reported, a Workflow runs the weekly prune, embedding backfill, and daily-briefing digest
 
 Key properties:
 
 - old items are retained in the database
 - fetch failures do not wipe existing data
+- a failed source is retried without affecting the other sources; repeated failures land in the `boring-signal-refresh-dlq` dead-letter queue for 24 hours
 - sources without a native article date fall back to the initial fetch time (`first_seen_at`) for ordering; the explicit GitHub view instead orders by `last_seen_at`, so repositories that re-enter Trending surface again
 - later refreshes preserve the original `published_at`/`first_seen_at` values; only the explicit GitHub view substitutes the refreshed `last_seen_at` for ordering and display
 - the weekly prune keeps the most recently seen GitHub items (matching the GitHub view) and the most recent published/first-seen items for the other sources
@@ -215,9 +219,13 @@ npm install
 wrangler login
 wrangler d1 create boring-signal
 # copy the returned database_id into platforms/cloudflare/wrangler.toml
+wrangler queues create boring-signal-refresh
+wrangler queues create boring-signal-refresh-dlq
 wrangler secret put REFRESH_SECRET --config platforms/cloudflare/wrangler.toml
 npm run db:migrate:remote
 ```
+
+Both queues must exist before `wrangler deploy`; it validates them but does not create them.
 
 ### Deploy
 
@@ -235,8 +243,11 @@ Bindings configured in `platforms/cloudflare/wrangler.toml`:
 
 - `DB` — D1 database binding
 - `ASSETS` — Workers Static Assets binding for `web-static/`
-- `SELF` — service binding back to the same Worker for per-source refresh fan-out
-- `AI` — Workers AI binding for personalization, the daily digest, and the Markdown preview fallback
+- `SELF` — service binding back to the same Worker for the manual per-source refresh fan-out
+- `REFRESH_QUEUE` — Queue producer for the hourly cron fan-out (the same Worker consumes it)
+- `REFRESH_DLQ` — dead-letter queue for malformed or repeatedly failing refresh messages
+- `MAINTENANCE_WORKFLOW` — Workflow binding for the weekly prune, embedding backfill, and digest
+- `AI` — Workers AI binding for personalization, the daily digest, the embedding backfill, and the Markdown preview fallback
 - `BROWSER` — Browser Run binding for the JavaScript-rendered preview fallback
 - `PREVIEW_RATE_LIMITER` — Cloudflare Rate Limiting binding for preview cache misses (20 per 60s per IP)
 - `PERSONALIZE_RATE_LIMITER` — Cloudflare Rate Limiting binding for personalization cache misses (10 per 60s per IP)
@@ -268,12 +279,14 @@ Behavior:
 
 - runs hourly via `0 * * * *`
 - does **not** perform an immediate refresh just because a deploy completed
-- fans out one fresh Worker invocation per source to stay within free-tier CPU budgets
+- publishes one Queue message per source; the consumer runs each source in its own invocation (`max_batch_size = 1`) to stay within free-tier CPU budgets
+- retries a failed source without affecting the others and dead-letters it after 3 deliveries
+- once a run's sources have settled, starts the maintenance Workflow: prune (Sunday 16:00 UTC only), embedding backfill, then digest generation
 
 On-demand refresh is available through:
 
 - the header refresh button for re-fetching the current backend-stored feed view
-- `POST /api/refresh` for triggering an immediate upstream source refresh across all sources
+- `POST /api/refresh` for triggering an immediate upstream source refresh across all sources; it stays synchronous and returns per-source outcomes
 
 ---
 
@@ -323,7 +336,7 @@ Returns a `For You` ranking for an interests string. Cache-miss requests are lim
 
 ### `POST /api/refresh`
 
-Triggers an immediate upstream refresh across all sources and returns per-source outcomes.
+Triggers an immediate upstream refresh across all sources and returns per-source outcomes. It fans out through the `SELF` binding and takes each source's refresh lock, so it cannot race the hourly Queue consumer; a source that is already refreshing returns `ok: false` with `refresh already in progress`.
 
 ### `GET /llms.txt`
 
@@ -345,7 +358,7 @@ claude mcp add --transport http signal https://signal.boringcode.dev/mcp
 
 ### `POST /internal/refresh/:source`
 
-Internal fan-out route used by the Worker itself. It requires the `X-Refresh-Secret` header and is not intended for external callers.
+Internal fan-out route used by the manual refresh path. It requires the `X-Refresh-Secret` header, takes the per-source refresh lock, and is not intended for external callers.
 
 ---
 

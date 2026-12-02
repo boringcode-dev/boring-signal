@@ -40,12 +40,49 @@ database_name = "boring-signal"
 database_id = "085fdcd6-5e07-475c-979f-b89c7add0bc1"
 migrations_dir = "migrations"
 
-# Self-binding used to fan out per-source refreshes as fresh Worker
-# invocations (see docs/RUNBOOK.md) rather than self-fetching over the
-# public internet, which would require hardcoding a hostname.
+# Self-binding used by the manual refresh path (POST /api/refresh) to fan
+# out per-source refreshes as fresh Worker invocations (see docs/RUNBOOK.md)
+# rather than self-fetching over the public internet, which would require
+# hardcoding a hostname.
 [[services]]
 binding = "SELF"
 service = "boring-signal"
+
+# Cron refresh fan-out. scheduled() publishes one message per source; the
+# queue() handler consumes it in a fresh invocation per message and retries
+# failures. Workers Free allows 10K queue operations/day and fixes message
+# retention at 24h. Both queues must exist before `wrangler deploy` —
+# `wrangler deploy` does not create them. See docs/DEPLOYMENT.md.
+[[queues.producers]]
+binding = "REFRESH_QUEUE"
+queue = "boring-signal-refresh"
+
+# Dead-letter queue for malformed messages and sources that exhaust their
+# retry budget. Nothing consumes it; inspect its backlog from the dashboard.
+[[queues.producers]]
+binding = "REFRESH_DLQ"
+queue = "boring-signal-refresh-dlq"
+
+[[queues.consumers]]
+queue = "boring-signal-refresh"
+# One message per invocation: every source keeps its own CPU budget, exactly
+# like the per-source SELF fan-out this replaces.
+max_batch_size = 1
+max_batch_timeout = 1
+# The handler retries a failing source up to REFRESH_MAX_ATTEMPTS (3)
+# deliveries before explicitly dead-lettering it; this setting is the
+# safety net for an unexpected thrown handler.
+max_retries = 3
+dead_letter_queue = "boring-signal-refresh-dlq"
+
+# Post-refresh maintenance. The Queue consumer starts one instance per
+# completed cron run (weekly prune -> embedding backfill -> digest); see
+# platforms/cloudflare/src/maintenanceWorkflow.ts. Workflows bills per step,
+# so each run stays at 2-3 steps.
+[[workflows]]
+name = "boring-signal-maintenance"
+binding = "MAINTENANCE_WORKFLOW"
+class_name = "MaintenanceWorkflow"
 
 # Workers AI binding for the "For You" personalization ranker (see
 # platforms/cloudflare/src/llmRanker.ts). First-party binding — no secret to
@@ -85,10 +122,10 @@ namespace_id = "1002"
 APP_VERSION = "dev"
 SIGNAL_ITEMS_PER_SOURCE = "20"
 SIGNAL_USER_AGENT = "signal/0.1"
-# Per-source row cap enforced by the weekly prune window inside the hourly
-# cron handler (see src/index.ts's isWeeklyPruneWindow and docs/RUNBOOK.md)
-# — keeps the items table, and every full-table-scan query against it,
-# bounded as more sources are added.
+# Per-source row cap enforced by the weekly prune step of the maintenance
+# Workflow (see src/index.ts's isWeeklyPruneWindow and docs/RUNBOOK.md) —
+# keeps the items table, and every full-table-scan query against it, bounded
+# as more sources are added.
 SIGNAL_MAX_ITEMS_PER_SOURCE = "1000"
 # Size of the candidate pool the "For You" LLM polish pass sees per
 # /api/personalize call (0 disables the LLM polish pass, serving similarity

@@ -61,7 +61,7 @@ No dedicated formatter or linter is configured. Match the existing TypeScript st
 - `core/` should use only pure functions and Web Standard APIs such as `fetch`, `URL`, `crypto`, and `Date`.
 - Platform-specific behavior belongs under `platforms/*` behind `core/ports.ts`.
 - D1 has no app-level `BEGIN`/`COMMIT`; use `env.DB.batch([...])` for atomic multi-statement writes.
-- Keep refresh fan-out through the `SELF` binding; do not collapse all source fetch+parse work into a single invocation.
+- Keep automatic refresh fan-out through the `REFRESH_QUEUE` consumer (one source per message) and manual refresh fan-out through the `SELF` binding; do not collapse all source fetch+parse work into a single invocation.
 - Cloudflare Workers Free has a tight per-invocation CPU budget; never fetch and parse multiple upstream sources inline in one handler.
 
 ## Adding a new feed source

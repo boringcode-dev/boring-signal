@@ -443,6 +443,94 @@ export class D1Repository implements FeedRepository {
     return meta.changes ?? 0;
   }
 
+  /**
+   * Acquires the per-source refresh lock used to keep the Queue consumer and
+   * the manual refresh path from running `refreshOne` for the same source at
+   * the same time. The conditional upsert is a single SQLite statement, so
+   * concurrent callers cannot both win. Returns the lock token (this row's
+   * `locked_until` stamp) when acquired, or null when another unexpired lock
+   * is held.
+   */
+  async acquireRefreshLock(
+    source: string,
+    ttlSeconds: number,
+  ): Promise<string | null> {
+    const nowIso = new Date().toISOString();
+    const lockedUntil = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+    const { meta } = await this.db
+      .prepare(
+        `
+      INSERT INTO refresh_locks (source, locked_until)
+      VALUES (?, ?)
+      ON CONFLICT(source) DO UPDATE SET locked_until = excluded.locked_until
+      WHERE refresh_locks.locked_until <= ?
+    `,
+      )
+      .bind(source, lockedUntil, nowIso)
+      .run();
+    return (meta.changes ?? 0) > 0 ? lockedUntil : null;
+  }
+
+  /** Releases the lock only when `token` is still the current holder's stamp,
+   * so an expired-and-reacquired lock is never deleted by the previous
+   * owner. */
+  async releaseRefreshLock(source: string, token: string): Promise<void> {
+    await this.db
+      .prepare(`DELETE FROM refresh_locks WHERE source = ? AND locked_until = ?`)
+      .bind(source, token)
+      .run();
+  }
+
+  /** Rows that never got an embedding (ingestion-time embedding is
+   * best-effort), newest first, for the maintenance Workflow's backfill. */
+  async listItemsMissingEmbeddings(limit: number): Promise<FeedItem[]> {
+    const { results } = await this.db
+      .prepare(
+        `
+      SELECT ${ITEM_COLUMNS} FROM items
+      WHERE embedding_json IS NULL
+      ORDER BY last_seen_at DESC
+      LIMIT ?
+    `,
+      )
+      .bind(limit)
+      .all<ItemRow>();
+    return results.map((row) => rowToFeedItem(row));
+  }
+
+  /** Writes backfilled embeddings. `updateItemClusters`-style chunking keeps
+   * each `batch()` well under D1's statement limit. */
+  async updateItemEmbeddings(
+    entries: ReadonlyArray<{
+      source: string;
+      externalId: string;
+      vector: number[];
+    }>,
+  ): Promise<void> {
+    if (entries.length === 0) return;
+    const updatedAt = new Date().toISOString();
+    const statements = entries.map((entry) =>
+      this.db
+        .prepare(
+          `
+        UPDATE items SET embedding_json = ?, embedding_model = ?, updated_at = ?
+        WHERE source = ? AND external_id = ?
+      `,
+        )
+        .bind(
+          JSON.stringify(entry.vector),
+          EMBEDDING_MODEL_ID,
+          updatedAt,
+          entry.source,
+          entry.externalId,
+        ),
+    );
+    const chunkSize = 50;
+    for (let offset = 0; offset < statements.length; offset += chunkSize) {
+      await this.db.batch(statements.slice(offset, offset + chunkSize));
+    }
+  }
+
   /** Sync blob for `keyHash` (SHA-256 of the client's sync key), or null. */
   async getClientState(keyHash: string): Promise<ClientStateRecord | null> {
     const row = await this.db

@@ -1,23 +1,71 @@
 # Runbook
 
-## Why refresh is split into 3 internal requests
+## Refresh path: one Queue message per source
 
-Cloudflare Workers Free caps CPU time per invocation tightly enough that fetching and parsing all three sources inline in one `scheduled()` run is an unnecessary risk, especially for the DOM-heavy sources.
-
-Instead, both the cron handler and `POST /api/refresh` fan out:
+Cloudflare Workers Free caps CPU time per invocation tightly enough that fetching and parsing all three sources inline in one `scheduled()` run is an unnecessary risk, especially for the DOM-heavy sources. The cron path therefore publishes one Queue message per source and lets the consumer run each one in its own invocation:
 
 ```
-scheduled() / POST /api/refresh
+scheduled()
+        │  env.REFRESH_QUEUE.send() × 3
+        ▼
+boring-signal-refresh (Queue, max_batch_size = 1)
+        │  one consumer invocation per source
+        ▼
+refreshOne(hackernews | github | huggingface)
         │
+        ├─ success ──────────────► sync_state updated
+        └─ failure ── retry (30s) ─► attempt 3 ─► boring-signal-refresh-dlq
+```
+
+- The consumer calls `refreshOne` behind a D1-backed per-source lock (`refresh_locks`, migration `0008_refresh_locks.sql`), so a cron refresh and a manual refresh can never run for the same source at once.
+- A failed source is retried independently of the others (3 deliveries total) and then dead-lettered with the original message, the attempt count, and the error.
+- Malformed messages (unknown version/source, or an invalid `runId`/`weekly` flag) are dead-lettered immediately instead of being retried.
+- Workers Free Queues allows 10K operations/day; message retention is fixed at 24 hours. Nothing consumes the DLQ, so inspect it before the 24-hour expiry.
+
+The manual `POST /api/refresh` path is still synchronous and still uses the `X-Refresh-Secret` internal route. `fanOutRefresh` issues one `env.SELF.fetch()` per source; each internal invocation takes the same per-source lock before calling `refreshOne`. If the cron consumer holds the lock, that source's manual outcome comes back as `ok: false` with `refresh already in progress` instead of racing the cron run.
+
+```
+POST /api/refresh
         │  env.SELF.fetch() × 3, one per source, via the service binding
-        │  (fresh Worker invocation per call)
         ▼
 POST /internal/refresh/hackernews    ─┐
-POST /internal/refresh/github         │  each gated by the
-POST /internal/refresh/huggingface    ─┘  X-Refresh-Secret header
+POST /internal/refresh/github         │  each gated by X-Refresh-Secret,
+POST /internal/refresh/huggingface    ─┘  then the per-source refresh lock
 ```
 
 This preserves per-source fault isolation: one source's failure updates only that source's `sync_state` row and never wipes its existing `items` rows.
+
+### Queue operations
+
+```bash
+# Inspect queues and the consumer wiring
+npx wrangler queues list
+npx wrangler queues info boring-signal-refresh
+npx wrangler queues consumer list boring-signal-refresh
+
+# Pause delivery while investigating repeated failures, then resume
+npx wrangler queues pause-delivery boring-signal-refresh
+npx wrangler queues resume-delivery boring-signal-refresh
+```
+
+Dead-lettered messages are visible in the dashboard under Workers & Pages → Queues → `boring-signal-refresh-dlq`. The DLQ has no consumer, so its backlog is the record. Common entries:
+
+- `invalid_message` — a message body did not match `version: 1` (unknown source, or an invalid `runId`/`weekly` flag). Safe to purge after inspection.
+- `refresh_failed` — the source failed all 3 deliveries; the `error` field matches the source's `sync_state.last_error`.
+- `refresh_busy` — the per-source lock was still held at the final delivery (usually a long manual refresh overlapping cron). The next hourly run retries normally.
+
+### Local queue and Workflow development
+
+`wrangler dev` simulates the producer, consumer, DLQ, and the Workflow locally. Dispatch a scheduled invocation without waiting for the clock:
+
+```bash
+npm run db:migrate:local
+# --test-scheduled exposes /__scheduled; plain `npm run dev` does not.
+npx wrangler dev --config platforms/cloudflare/wrangler.toml --test-scheduled
+curl "http://127.0.0.1:8788/__scheduled?cron=0+*+*+*+*"
+```
+
+The dev log shows `QUEUE boring-signal-refresh 1/1` once per source, after which the maintenance Workflow starts. `npx wrangler workflows instances describe boring-signal-maintenance latest --local --port 8788` shows its step history while the dev session is running.
 
 **Source fetch reliability:** all source requests send a descriptive `User-Agent` and `Accept` header through `core/sources/util.ts`. Retryable responses are attempted twice more; `429` responses honor `Retry-After` (capped at 5 seconds) or use 1s/3s backoff instead of the short 5xx backoff. Error details are capped at 200 characters, and HTML error pages are stored as `upstream returned an HTML error page`, so a large challenge page never lands in `/healthz`, the UI banner, or D1's `last_error` column. GitHub's HTML page can return a 429 abuse/rate-limit page from Cloudflare's shared egress; that case is stored as a concise “temporarily rate-limiting this source; showing cached items” message instead of GitHub's raw JSON, and existing GitHub items remain in place until the next refresh.
 
@@ -68,7 +116,7 @@ When both are set, RSS/Atom advertise `<link rel="hub">`, JSON Feed carries a `_
 
 `/api/personalize` is retrieve-then-rerank, not a single LLM call: each item gets a `@cf/baai/bge-base-en-v1.5` embedding once at ingestion time (`core/service.ts`'s `refreshOne`, stored in `items.embedding_json`/`embedding_model`), and at request time only the interests string gets embedded — ranking the ~500-item pool by cosine similarity (`core/personalize/similarity.ts`) needs no LLM call. The existing `CloudflareLlmRanker` then runs only as an optional "polish" pass over the `SIGNAL_PERSONALIZE_POLISH_POOL_SIZE` candidates (default 30; set to `0` to disable the LLM step entirely and serve similarity order on its own — no redeploy needed, just a var change). Candidate selection (`selectCandidates`) reserves one page's worth of slots for the newest items, so a freshly ingested story is considered by the ranker instead of always falling below the polished block — without that reserve, pure similarity retrieval never picked up just-ingested items and they effectively never reached the first "For You" page.
 
-**Re-embedding trigger is presence-only, not staleness.** `D1Repository.listEmbeddedKeys` skips any item that already has a non-null `embedding_json`, so a source's mostly-unchanged trending items don't get re-embedded every hourly refresh — but if an item's title/summary is edited in place after first ingestion (rare for these sources), its embedding silently goes stale with no automatic re-embed. Existing rows from before this column existed self-backfill within ~1 hour of deploy, since the hourly refresh re-upserts every currently-live item regardless.
+**Re-embedding trigger is presence-only, not staleness.** `D1Repository.listEmbeddedKeys` skips any item that already has a non-null `embedding_json`, so a source's mostly-unchanged trending items don't get re-embedded every hourly refresh — but if an item's title/summary is edited in place after first ingestion (rare for these sources), its embedding silently goes stale with no automatic re-embed. Rows whose ingestion-time embed failed (a transient Workers AI error) stay NULL; the maintenance Workflow's backfill step embeds up to 100 of them per run, so they are picked up within the next hour or two rather than never.
 
 **Neuron budget**: the LLM polish step (one chat-model call over up to ~30 item titles/summaries) dominates Workers AI spend, not the embedder (one batched embed call per source per refresh cycle, only for items missing a vector, plus one tiny embed call per personalize cache-miss request). Under budget pressure, the first lever to pull is `SIGNAL_PERSONALIZE_POLISH_POOL_SIZE`, not the embedding model.
 
@@ -92,7 +140,7 @@ With real Workers AI credentials, exercise `/api/personalize` with two paraphras
 
 ## Daily AI briefing
 
-`scheduled()` generates one digest per refresh window after the per-source fan-out completes — never per visitor. `platforms/cloudflare/src/digestGenerator.ts` reads the healthy sources' current items, ranks them by within-source normalized score and recency (`core/digest.ts`'s `selectDigestItems`), and makes one batched Workers AI call (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, falling back to `@cf/meta/llama-3.2-3b-instruct`). The result is stored in the `digests` table (`body_json` holds the headline, 3–5 bullets, and `itemKey` citations) and surfaced as notifications: `GET /api/notifications` feeds the header dropdown, `GET /notifications` is the server-rendered list, and `GET /notifications/list` is the paging fragment. Both the API and the page are edge-cached on the digest row count, so a new briefing invalidates them; the TTL is a one-hour backstop. A digest whose `window_end` already covers the latest success stamp is reused, so repeated cron firings within one window cost nothing.
+The maintenance Workflow generates one digest per refresh window after the queue-backed per-source fan-out completes — never per visitor. `platforms/cloudflare/src/digestGenerator.ts` reads the healthy sources' current items, ranks them by within-source normalized score and recency (`core/digest.ts`'s `selectDigestItems`), and makes one batched Workers AI call (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, falling back to `@cf/meta/llama-3.2-3b-instruct`). The result is stored in the `digests` table (`body_json` holds the headline, 3–5 bullets, and `itemKey` citations) and surfaced as notifications: `GET /api/notifications` feeds the header dropdown, `GET /notifications` is the server-rendered list, and `GET /notifications/list` is the paging fragment. Both the API and the page are edge-cached on the digest row count, so a new briefing invalidates them; the TTL is a one-hour backstop. A digest whose `window_end` already covers the latest success stamp is reused, so repeated cron firings within one window cost nothing.
 
 **Trust boundary**: upstream titles and summaries are untrusted data. `buildDigestPrompt` labels them as such, and `parseDigestResponse` drops any citation that does not resolve to an item that was actually in the prompt, then rejects the response entirely if fewer than 3 bullets survive. The notifications page re-resolves citations against stored rows, so a digest never links to a pruned or fabricated item. Sources whose latest attempt failed (`sync_state.last_error` set) or that returned no items are excluded from the prompt.
 
@@ -114,9 +162,38 @@ wrangler d1 execute boring-signal --local --config platforms/cloudflare/wrangler
   --command "SELECT source, external_id, cluster_id, cluster_size FROM items WHERE cluster_id IS NOT NULL ORDER BY cluster_id LIMIT 20"
 ```
 
-## Weekly item-retention prune
+## Maintenance Workflow (weekly prune, embedding backfill, digest)
 
-`scheduled()`'s single hourly trigger does double duty: every firing, `isWeeklyPruneWindow` checks whether `event.scheduledTime` landed on Sunday 16:00 UTC (23:00 ICT) and, if so, runs `D1Repository.pruneOldItems` before the normal refresh fan-out. It deletes all but the `SIGNAL_MAX_ITEMS_PER_SOURCE` (default 1000) most recent items per source. GitHub rows are ordered by `last_seen_at DESC`, then `source_rank ASC` within a snapshot, matching the explicit GitHub view; other sources use `coalesce(published_at, first_seen_at) DESC, ...`. After deleting, it recomputes `cluster_size` for every clustered row, since a prune can shrink or dissolve a story cluster.
+The maintenance Workflow (`boring-signal-maintenance`, class `MaintenanceWorkflow`) is started by the Queue consumer once every source in a cron run has recorded an attempt, not directly by the cron handler. The clock check still happens in `scheduled()`: `isWeeklyPruneWindow` marks the Sunday 16:00 UTC (23:00 ICT) tick's messages with `weekly: true`, and that is the only tick whose Workflow instance runs the prune step.
+
+```
+queue message for the final source of a run settles
+        │
+        ▼
+maintenance-<runId> Workflow instance
+  1. prune old items            (weekly tick only)
+  2. backfill missing embeddings (bounded batch, every run)
+  3. generate digest             (every run, no-ops when the window is covered)
+  4. console.log(summary)
+```
+
+- The instance id is `maintenance-<runId>`; a duplicate `create()` from a concurrent consumer is treated as success, so exactly one instance exists per cron run.
+- Workflows bills per step; the plan is 2 steps on an hourly run and 3 on the weekly run, far below the 3,000 free steps/day.
+- `pruneOldItems` deletes all but the `SIGNAL_MAX_ITEMS_PER_SOURCE` (default 1000) most recent items per source. GitHub rows are ordered by `last_seen_at DESC`, then `source_rank ASC` within a snapshot, matching the explicit GitHub view; other sources use `coalesce(published_at, first_seen_at) DESC, ...`. After deleting, it recomputes `cluster_size` for every clustered row, since a prune can shrink or dissolve a story cluster.
+- The embedding backfill embeds up to 100 rows whose `embedding_json` is still NULL (ingestion-time embedding is best-effort), so similarity ranking eventually covers rows that Workers AI missed during their first refresh. Remaining rows are picked up by later runs.
+- Every step has its own retry/backoff and its own entry in the instance history.
+
+Inspect instances and step history:
+
+```bash
+npx wrangler workflows list
+npx wrangler workflows instances list boring-signal-maintenance
+npx wrangler workflows instances describe boring-signal-maintenance latest
+```
+
+The instance's final log line is `{"event":"maintenance_workflow_complete","runId":…,"pruned":…,"embedded":…,"digest":"…"}`; `digest` is one of `generated`, `up_to_date`, `no_candidates`, `disabled`, or `failed`.
+
+If a Workflow step exhausts its retries the instance errors and later steps do not run. The next hourly cron starts a fresh instance, so a transient Workers AI or D1 failure self-heals within an hour; only a repeatedly failing prune waits for the next weekly tick.
 
 **Why not a second Cron Trigger:** that was the original design, but deploying a second `[triggers]` cron entry alongside the hourly one made `wrangler deploy` fail outright — `[ERROR] Some triggers failed to deploy for the then-current Worker name: - A request to the Cloudflare API (/accounts/.../workers/scripts/<worker-name>/schedules) failed.`, with no further detail (Wrangler doesn't currently surface the underlying API error for trigger-deploy failures — see [cloudflare/workers-sdk#14288](https://github.com/cloudflare/workers-sdk/issues/14288)). The script, bindings, and vars deployed fine each time; only the schedules update failed, leaving only the original single cron registered. Root cause against the live Cloudflare API was never confirmed (no token available outside CI to reproduce with verbose logging). If you want to retry the two-cron-trigger approach, capture `wrangler deploy --log-level debug` output to get the actual API error body before assuming it'll work differently this time.
 
@@ -141,6 +218,21 @@ A `403` means the request's `Origin` was not this deployment's origin or a local
 
 Use Cloudflare dashboard → Workers & Pages → `boring-signal` → Triggers → Cron Triggers, or `wrangler tail` while a scheduled run is expected, to confirm `sync_state.last_attempt_at` is updating without user-triggered traffic.
 
+A healthy hourly run shows, in order:
+
+1. the cron firing in Triggers,
+2. three `boring-signal-refresh` deliveries (one per source) in Workers & Pages → Queues,
+3. one `maintenance-<runId>` Workflow instance (`npx wrangler workflows instances list boring-signal-maintenance`),
+4. a `maintenance_workflow_complete` log line whose `digest` field is `generated` or `up_to_date`.
+
+An empty DLQ and an empty `refresh_locks` table are normal. A `refresh_locks` row older than `REFRESH_LOCK_TTL_SECONDS` (120s) is harmless — the next refresh treats it as expired — but a row that keeps reappearing with no matching `sync_state.last_attempt_at` update points at a stuck Worker invocation.
+
+```bash
+# Are any source refresh locks stuck?
+npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
+  --command "SELECT source, locked_until FROM refresh_locks"
+```
+
 ## Source health and freshness SLOs
 
 `GET /status` is the server-rendered health dashboard (linked from the feed footer, `noindex`, `private, no-store`). It lists each source's derived state, last successful refresh, freshness SLO, last attempt, consecutive failed refreshes, and the classified last error. `GET /healthz` is unchanged: same JSON shape as before, for machines.
@@ -155,7 +247,7 @@ Use Cloudflare dashboard → Workers & Pages → `boring-signal` → Triggers �
 
 **Error classification**: `core/service.ts` classifies the raw error message (`rate_limited`, `http_error`, `parse_error`, `unreachable`) before `D1Repository.recordFailure` stores its 500-character copy, and persists it in `sync_state.last_error_kind` (migration `0007_sync_state_health.sql`). Unrecognised messages (for example a D1 write failure) are left unclassified rather than mislabelled. `source returned zero items` is a `parse_error` failure, not a successful quiet refresh. If the fan-out itself fails before an internal invocation runs (SELF binding error or non-2xx), the cron caller records that failure too, detected by `last_attempt_at` not advancing; already-recorded outcomes are not double-counted.
 
-**Transition logging**: after the hourly fan-out, `scheduled()` compares freshly derived health with the state persisted in `sync_state.health_state` and logs `source_health_transition` once per change (`event`, `source`, `from`, `to`, `stale`, `consecutive_failures`, `max_staleness_ms`, `last_success_at`, `last_attempt_at`, `last_error_kind`, `last_error`). A source that stays in the same state produces no log line and no D1 write; `health_state` is written only when it changes. `sync_state.consecutive_failures` is incremented by the existing failure write and reset by a successful snapshot, so this adds no per-tick writes either.
+**Transition logging**: after each queue delivery, the consumer compares freshly derived health with the state persisted in `sync_state.health_state` and logs `source_health_transition` once per change (`event`, `source`, `from`, `to`, `stale`, `consecutive_failures`, `max_staleness_ms`, `last_success_at`, `last_attempt_at`, `last_error_kind`, `last_error`). A source that stays in the same state produces no log line and no D1 write; `health_state` is written only when it changes. `sync_state.consecutive_failures` is incremented by the existing failure write and reset by a successful snapshot, so this adds no per-tick writes either.
 
 **Alerting**: when a transition (or the failure counter crossing `SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD`, default 3) leaves a source `degraded`/`stalled` after at least N consecutive failures, the Worker also logs a `source_health_alert` event at warn level. Alert delivery is deliberately not implemented in the Worker: configure it outside the repo, for example a Cloudflare Logpush job shipping Workers Logs to your observability provider with an alert on `event = "source_health_alert"`, or a dashboard Workers Logs query. Alerts fire once per state change / threshold crossing, not every cron tick.
 
