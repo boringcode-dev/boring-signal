@@ -587,10 +587,12 @@ export class D1Repository implements FeedRepository {
   }
 
   async countTotalItems(): Promise<number> {
+    // Maintained by the items triggers in migration 0014; a single-row read
+    // instead of a full-table COUNT(*) scan.
     const row = await this.db
-      .prepare(`SELECT COUNT(*) as count FROM items`)
-      .first<{ count: number }>();
-    return row?.count ?? 0;
+      .prepare(`SELECT value FROM item_counters WHERE name = 'items_total'`)
+      .first<{ value: number }>();
+    return row?.value ?? 0;
   }
 
   async pruneOldItems(maxPerSource: number): Promise<number> {
