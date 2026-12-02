@@ -45,12 +45,6 @@ export interface SavedArticleLimits {
   maxBytes: number;
 }
 
-export interface SavedArticleEvictionRow {
-  url: string;
-  archivedAt: string;
-  sizeBytes: number;
-}
-
 // 128 KiB comfortably holds an extraction (the extractor stops at ~40K
 // characters of text plus image/table metadata) while keeping one runaway
 // article from consuming a whole key's budget.
@@ -312,35 +306,4 @@ export function parseStoredSavedPayload(
   }
   const result = buildSavedArticlePayload(raw, "");
   return result.ok ? result.payload : null;
-}
-
-/**
- * URLs to delete after writing `keepUrl`, oldest archive first, until the
- * key is back under both the article count and total byte caps. The freshly
- * written article always survives (the per-article cap keeps it under the
- * total cap on its own).
- */
-export function planSavedEvictions(
-  rows: ReadonlyArray<SavedArticleEvictionRow>,
-  limits: Pick<SavedArticleLimits, "maxItems" | "maxBytes">,
-  keepUrl: string,
-): string[] {
-  const ordered = [...rows].sort(
-    (a, b) =>
-      b.archivedAt.localeCompare(a.archivedAt) || b.url.localeCompare(a.url),
-  );
-  const evicted: string[] = [];
-  const keptRow = ordered.find((row) => row.url === keepUrl);
-  let kept = keptRow ? 1 : 0;
-  let bytes = keptRow?.sizeBytes ?? 0;
-  for (const row of ordered) {
-    if (row.url === keepUrl) continue;
-    if (kept + 1 > limits.maxItems || bytes + row.sizeBytes > limits.maxBytes) {
-      evicted.push(row.url);
-      continue;
-    }
-    kept += 1;
-    bytes += row.sizeBytes;
-  }
-  return evicted;
 }

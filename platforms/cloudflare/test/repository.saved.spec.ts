@@ -41,7 +41,24 @@ function asD1(db: DatabaseSync): D1Database {
     });
     return statement([]);
   };
-  return { prepare } as unknown as D1Database;
+  // D1 runs a batch as one atomic transaction; mirror that with SQLite.
+  const batch = async (
+    statements: Array<{ run: () => Promise<unknown> }>,
+  ): Promise<unknown[]> => {
+    const results: unknown[] = [];
+    db.exec("BEGIN");
+    try {
+      for (const statement of statements) {
+        results.push(await statement.run());
+      }
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return results;
+  };
+  return { prepare, batch } as unknown as D1Database;
 }
 
 function rawPreview(url: string, title: string, body: string) {
@@ -183,6 +200,55 @@ describe("saved articles", () => {
     expect(
       (await repo.listSavedArticles("key", "", 10)).map((item) => item.title),
     ).toEqual(["Three", "Two"]);
+  });
+
+  it("evicts as a newest-first prefix with varied payload sizes", async () => {
+    const small = (url: string, title: string) =>
+      builtPayload(url, title, "small body");
+    const smallB = small("https://example.com/b", "B");
+    const keep = small("https://example.com/d", "D");
+    const large = builtPayload(
+      "https://example.com/c",
+      "C",
+      "x".repeat(4_000),
+    );
+    // The newest small fits with the one below it; the large row would push
+    // the prefix over the cap. Older smalls would fit individually after
+    // dropping the large, but oldest-first eviction must drop them too.
+    const limits = {
+      maxItems: 200,
+      maxBytes: keep.sizeBytes + smallB.sizeBytes * 2 + 64,
+    };
+    await save(repo, "key", "https://example.com/a", "A", "small body", "2026-12-01T00:00:00.000Z", limits);
+    await save(repo, "key", "https://example.com/b", "B", "small body", "2026-12-02T00:00:00.000Z", limits);
+    const largeState = { ...large };
+    await repo.putSavedArticle(
+      {
+        keyHash: "key",
+        url: "https://example.com/c",
+        itemKey: "hackernews c",
+        title: "C",
+        source: "hackernews",
+        payload: largeState.payload,
+        archivedAt: "2026-12-03T00:00:00.000Z",
+        sizeBytes: largeState.sizeBytes,
+      },
+      limits,
+    );
+    await save(repo, "key", "https://example.com/d", "D", "small body", "2026-12-04T00:00:00.000Z", limits);
+
+    expect(
+      (await repo.listSavedArticles("key", "", 10)).map((item) => item.title),
+    ).toEqual(["D"]);
+  });
+
+  it("always keeps the article just written, even under a tiny byte cap", async () => {
+    const limits = { maxItems: 200, maxBytes: 1 };
+    await save(repo, "key", "https://example.com/old", "Old", "old", "2026-12-01T00:00:00.000Z", limits);
+    await save(repo, "key", "https://example.com/new", "New", "new", "2026-12-02T00:00:00.000Z", limits);
+
+    expect(await repo.getSavedArticle("key", "https://example.com/new")).not.toBeNull();
+    expect(await repo.getSavedArticle("key", "https://example.com/old")).toBeNull();
   });
 
   it("upserts an existing URL instead of duplicating it", async () => {

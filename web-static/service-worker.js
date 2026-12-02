@@ -146,8 +146,15 @@ async function handleSavedRequest(request) {
   const cache = await caches.open(SAVED_CACHE);
   try {
     const response = await fetch(request);
-    if (response.ok) {
-      cache.put(request, response.clone());
+    if (request.method === "GET" && response.ok) {
+      await cache.put(request, response.clone()).catch(() => {
+        // Quota or an opaque response: the archive still lives in D1.
+      });
+    }
+    if (response.status >= 500) {
+      // A transient server failure should not lose the offline copy.
+      const cached = await cache.match(request);
+      if (cached) return cached;
     }
     return response;
   } catch {
@@ -177,15 +184,31 @@ async function handleSavedRequest(request) {
   }
 }
 
-// A bookmark deletion removes the archived copy; drop cached payloads so an
-// offline open can never serve an article that is no longer saved.
+// Removing a bookmark drops only that cached archived payload, so an offline
+// open can never serve an article that is no longer saved while the other
+// saved articles stay readable offline. A sync-key change clears them all.
 self.addEventListener("message", (event) => {
-  if (event.data?.type !== "saved-forget") return;
+  const data = event.data;
+  if (
+    !data ||
+    (data.type !== "saved-forget" && data.type !== "saved-forget-all")
+  ) {
+    return;
+  }
   event.waitUntil(
-    caches.open(SAVED_CACHE).then(async (cache) => {
-      const keys = await cache.keys();
-      await Promise.all(keys.map((key) => cache.delete(key)));
-    }),
+    (async () => {
+      const cache = await caches.open(SAVED_CACHE);
+      if (data.type === "saved-forget-all") {
+        const keys = await cache.keys();
+        await Promise.all(keys.map((key) => cache.delete(key)));
+        return;
+      }
+      if (typeof data.url !== "string" || data.url.trim() === "") return;
+      const request = new Request(
+        `${self.location.origin}/api/saved?url=${encodeURIComponent(data.url.trim())}`,
+      );
+      await cache.delete(request);
+    })(),
   );
 });
 

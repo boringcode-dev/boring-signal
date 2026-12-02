@@ -29,7 +29,6 @@ import {
 } from "../../../core/momentum.ts";
 import {
   parseStoredSavedPayload,
-  planSavedEvictions,
   type SavedArticleLimits,
   type SavedArticlePayload,
   type SavedArticleSummary,
@@ -763,9 +762,16 @@ export class D1Repository implements FeedRepository {
   }
 
   /**
-   * Upserts one archived article for `write.keyHash` and then applies the
-   * per-key caps, deleting the oldest archives first. The just-written URL
-   * always survives (it is the newest row and is under the per-article cap).
+   * Upserts one archived article and applies the per-key caps in the same
+   * `DB.batch` (D1's atomic unit; there is no app-level BEGIN/COMMIT).
+   *
+   * Eviction is a deterministic newest-first prefix: rows are ranked by
+   * `archived_at DESC, url DESC` and the key keeps that prefix while both
+   * the running byte total and the row count stay within their caps. The
+   * first row that would exceed either cap is evicted together with
+   * everything older, so a run of old small archives can never outlive a
+   * newer large one. The just-written URL is excluded from deletion even if
+   * a misconfigured per-key byte cap is smaller than one article.
    * `saved_articles` is independent of `items`, so the weekly prune never
    * touches archive rows.
    */
@@ -773,7 +779,7 @@ export class D1Repository implements FeedRepository {
     write: SavedArticleWrite,
     limits: Pick<SavedArticleLimits, "maxItems" | "maxBytes">,
   ): Promise<void> {
-    await this.db
+    const upsert = this.db
       .prepare(
         `
       INSERT INTO saved_articles (
@@ -797,35 +803,30 @@ export class D1Repository implements FeedRepository {
         JSON.stringify(write.payload),
         write.archivedAt,
         write.sizeBytes,
-      )
-      .run();
-
-    const { results } = await this.db
+      );
+    const evictOverflow = this.db
       .prepare(
-        `SELECT url, archived_at, size_bytes FROM saved_articles WHERE key_hash = ?`,
-      )
-      .bind(write.keyHash)
-      .all<{ url: string; archived_at: string; size_bytes: number }>();
-    const evictions = planSavedEvictions(
-      results.map((row) => ({
-        url: row.url,
-        archivedAt: row.archived_at,
-        sizeBytes: row.size_bytes,
-      })),
-      limits,
-      write.url,
-    );
-    if (evictions.length === 0) return;
-    const chunkSize = 50;
-    for (let offset = 0; offset < evictions.length; offset += chunkSize) {
-      const chunk = evictions.slice(offset, offset + chunkSize);
-      await this.db
-        .prepare(
-          `DELETE FROM saved_articles WHERE key_hash = ? AND url IN (${chunk.map(() => "?").join(",")})`,
+        `
+      DELETE FROM saved_articles
+      WHERE key_hash = ?
+        AND url <> ?
+        AND url NOT IN (
+          SELECT url FROM (
+            SELECT url,
+              ROW_NUMBER() OVER (ORDER BY archived_at DESC, url DESC) AS saved_rank,
+              SUM(size_bytes) OVER (
+                ORDER BY archived_at DESC, url DESC
+                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+              ) AS running_bytes
+            FROM saved_articles
+            WHERE key_hash = ?
+          )
+          WHERE saved_rank <= ? AND running_bytes <= ?
         )
-        .bind(write.keyHash, ...chunk)
-        .run();
-    }
+    `,
+      )
+      .bind(write.keyHash, write.url, write.keyHash, limits.maxItems, limits.maxBytes);
+    await this.db.batch([upsert, evictOverflow]);
   }
 
   /** One archived article, or null when this key has none (or the stored
@@ -843,7 +844,14 @@ export class D1Repository implements FeedRepository {
       .first<SavedArticleRow>();
     if (!row) return null;
     const payload = parseStoredSavedPayload(row.blocks_json);
-    if (!payload) return null;
+    if (!payload) {
+      // The client falls back to the live preview, but a corrupt row should
+      // be visible in logs rather than presenting as an ordinary cache miss.
+      console.warn(
+        JSON.stringify({ event: "saved_payload_corrupt", url: row.url }),
+      );
+      return null;
+    }
     return {
       keyHash: row.key_hash,
       url: row.url,

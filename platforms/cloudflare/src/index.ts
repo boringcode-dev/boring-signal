@@ -1069,6 +1069,34 @@ async function handleSaved(
   env: Env,
   repo: D1Repository,
 ): Promise<Response> {
+  try {
+    return await handleSavedRequest(request, url, env, repo);
+  } catch (error) {
+    // Keep the failure visible: a corrupt row or D1 error must not present
+    // as an ordinary empty archive.
+    console.warn(
+      JSON.stringify({
+        event: "saved_request_failed",
+        method: request.method,
+        error: errorMessage(error),
+      }),
+    );
+    return savedJson(
+      {
+        error: "saved archive is temporarily unavailable",
+        reason: "unavailable",
+      },
+      503,
+    );
+  }
+}
+
+async function handleSavedRequest(
+  request: Request,
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+): Promise<Response> {
   if (
     request.method !== "GET" &&
     request.method !== "PUT" &&

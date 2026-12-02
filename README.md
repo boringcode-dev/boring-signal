@@ -347,7 +347,7 @@ Full-text read-later archive. All three methods require the client's `X-Sync-Key
 - `GET ?q=…` lists this key's archived articles newest first, searching titles and archived block text; without `q` it lists the whole archive. The response also reports `count`, `total_bytes`, and the configured caps.
 - `DELETE ?url=…` removes one archive and returns `{ ok, removed }`; it is idempotent. The client deletes the archive when its bookmark is removed.
 
-Archives live in the `saved_articles` table, which has no relation to `items`: the weekly prune never deletes them. Each key keeps at most `SIGNAL_SAVED_MAX_ITEMS` articles and `SIGNAL_SAVED_MAX_BYTES` total, with the oldest archives evicted first when a write exceeds either cap. Responses are `private, no-store`; archive reads/writes use the Cache API rate limiter (60 reads / 30 writes per minute per IP).
+Archives live in the `saved_articles` table, which has no relation to `items`: the weekly prune never deletes them. Each key keeps at most `SIGNAL_SAVED_MAX_ITEMS` articles and `SIGNAL_SAVED_MAX_BYTES` total, with the oldest archives evicted first when a write exceeds either cap; the upsert and eviction run in one atomic D1 batch. Responses are `private, no-store`; archive reads/writes use the Cache API rate limiter (60 reads / 30 writes per minute per IP).
 
 ### `GET /api/related`
 
@@ -545,8 +545,9 @@ Presentation-layer note:
 - when enabled, the preview panel header (aside layout) or footer (fullscreen layout) has the same toggle for the article currently open
 - when enabled, a `Saved` filter at the end of the filter bar shows saved articles and their count; search matches the local display snapshot and, when online, the full text of the archived articles
 - saving a bookmark also archives the article's extracted preview blocks; when the preview panel is already open for that article, the blocks already fetched are reused instead of fetching the article again
+- an archive that fails transiently (offline, rate-limited, or a 5xx) is queued under `signal.pendingArchiveSaves` and retried on reconnect or the next launch; the failure toast offers **Retry**, and permanent failures (blocked/empty/unsupported articles) say the article can't be archived instead of failing silently
 - opening a saved article reads its archive before the live preview, so it shows full text while offline; the service worker caches those archived payloads, and the card `…` dialog offers **Download for offline** to (re)create and cache an archive explicitly
-- removing a bookmark removes its server-side archive (queued locally and retried if the removal happens offline)
+- removing a bookmark removes its server-side archive and only that article's cached payload (queued locally and retried if the removal happens offline)
 - bookmarks store a display snapshot (title, source, brief, host) in `localStorage` under `signal.bookmarks`, so they survive source pruning and offline use without a server API; the archived body lives in D1, scoped to the sync key or an on-device archive key
 - the list is capped at 500 entries; removing a bookmark updates the count and, while the Saved view is active, removes the card immediately
 - disabling bookmarks hides the card and preview toggles plus the Saved filter, leaves the Saved view if it was active, and keeps saved items in `localStorage` for when the feature is re-enabled

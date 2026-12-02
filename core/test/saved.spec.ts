@@ -4,7 +4,6 @@ import {
   MAX_SAVED_ARTICLE_BYTES,
   normalizeSavedBlock,
   parseStoredSavedPayload,
-  planSavedEvictions,
   type SavedArticlePayload,
 } from "../saved.ts";
 
@@ -207,41 +206,6 @@ describe("parseStoredSavedPayload", () => {
         }),
       ),
     ).toBeNull();
-  });
-});
-
-describe("planSavedEvictions", () => {
-  const rows = [
-    { url: "https://a", archivedAt: "2026-12-04T00:00:00.000Z", sizeBytes: 10 },
-    { url: "https://b", archivedAt: "2026-12-03T00:00:00.000Z", sizeBytes: 10 },
-    { url: "https://c", archivedAt: "2026-12-02T00:00:00.000Z", sizeBytes: 10 },
-    { url: "https://d", archivedAt: "2026-12-01T00:00:00.000Z", sizeBytes: 10 },
-  ];
-
-  it("evicts the oldest archives past the article cap", () => {
-    expect(
-      planSavedEvictions(rows, { maxItems: 2, maxBytes: 1_000 }, "https://a"),
-    ).toEqual(["https://c", "https://d"]);
-  });
-
-  it("evicts past the byte cap, oldest first", () => {
-    expect(
-      planSavedEvictions(
-        rows,
-        { maxItems: 10, maxBytes: 25 },
-        "https://a",
-      ),
-    ).toEqual(["https://c", "https://d"]);
-  });
-
-  it("always keeps the article just written", () => {
-    expect(
-      planSavedEvictions(
-        rows,
-        { maxItems: 1, maxBytes: 10 },
-        "https://d",
-      ),
-    ).toEqual(["https://a", "https://b", "https://c"]);
   });
 });
 

@@ -303,6 +303,7 @@
   // a locally generated key so the saved bodies stay personal to this device.
   const archiveKeyStorageKey = `${STORAGE_PREFIX}archiveKey`;
   const pendingArchiveDeletesStorageKey = `${STORAGE_PREFIX}pendingArchiveDeletes`;
+  const pendingArchiveSavesStorageKey = `${STORAGE_PREFIX}pendingArchiveSaves`;
   const syncKeyPattern = /^[A-Za-z0-9_-]{32,128}$/;
   const syncDebounceMs = 1500;
   const syncPullIntervalMs = 30 * 1000;
@@ -332,9 +333,13 @@
   let currentPreviewPayload = null;
   let archiveKeyCache = loadArchiveKey();
   let pendingArchiveDeletes = loadPendingArchiveDeletes();
+  let pendingArchiveSaves = loadPendingArchiveSaves();
+  let archiveDeleteFlushInFlight = false;
+  let archiveSaveFlushInFlight = false;
   let savedArchiveQuery = null;
   let savedArchiveMatches = null;
   let savedSearchSequence = 0;
+  let savedSearchFailedQuery = null;
   let personalizedActive = false;
   let notificationsLoaded = false;
   let notificationsLoading = false;
@@ -859,7 +864,7 @@
     const wasSaved = isBookmarked(data.url);
     const saved = toggleBookmark(data);
     showToast(saved ? "Saved for later" : "Removed from saved");
-    if (saved && !wasSaved) void archiveSavedArticle(data);
+    if (saved && !wasSaved) void archiveSavedArticle(data, { announce: true });
     if (!saved && wasSaved) void deleteArchivedArticle(data.url);
   }
 
@@ -917,11 +922,9 @@
     });
   }
 
-  function loadPendingArchiveDeletes() {
+  function loadPendingArchiveUrls(storageKey) {
     try {
-      const parsed = JSON.parse(
-        localStorage.getItem(pendingArchiveDeletesStorageKey) || "null",
-      );
+      const parsed = JSON.parse(localStorage.getItem(storageKey) || "null");
       if (!Array.isArray(parsed)) return [];
       return parsed
         .map((value) => normalizeVisitedHref(value))
@@ -932,15 +935,31 @@
     }
   }
 
-  function persistPendingArchiveDeletes() {
+  function persistPendingArchiveUrls(storageKey, urls) {
     try {
-      localStorage.setItem(
-        pendingArchiveDeletesStorageKey,
-        JSON.stringify(pendingArchiveDeletes),
-      );
+      localStorage.setItem(storageKey, JSON.stringify(urls));
     } catch {
-      // A full localStorage just means an offline delete is retried later.
+      // A full localStorage just means the retry is lost with the page.
     }
+  }
+
+  function loadPendingArchiveDeletes() {
+    return loadPendingArchiveUrls(pendingArchiveDeletesStorageKey);
+  }
+
+  function persistPendingArchiveDeletes() {
+    persistPendingArchiveUrls(
+      pendingArchiveDeletesStorageKey,
+      pendingArchiveDeletes,
+    );
+  }
+
+  function loadPendingArchiveSaves() {
+    return loadPendingArchiveUrls(pendingArchiveSavesStorageKey);
+  }
+
+  function persistPendingArchiveSaves() {
+    persistPendingArchiveUrls(pendingArchiveSavesStorageKey, pendingArchiveSaves);
   }
 
   function queueArchiveDelete(url) {
@@ -949,48 +968,111 @@
     persistPendingArchiveDeletes();
   }
 
+  function queueArchiveSave(url) {
+    if (pendingArchiveSaves.includes(url)) return;
+    pendingArchiveSaves = [...pendingArchiveSaves, url].slice(-100);
+    persistPendingArchiveSaves();
+  }
+
+  function removePendingArchiveSave(url) {
+    if (!pendingArchiveSaves.includes(url)) return;
+    pendingArchiveSaves = pendingArchiveSaves.filter((value) => value !== url);
+    persistPendingArchiveSaves();
+  }
+
   // Offline bookmark removals cannot reach D1 immediately; the URL stays
-  // queued and is deleted on the next online transition or page load.
+  // queued and is deleted on the next online transition or page load. The
+  // queue is persisted after each success rather than emptied up front, so a
+  // crash mid-flush retries the remaining deletes instead of losing them.
   async function flushPendingArchiveDeletes() {
-    if (!browserOnline || pendingArchiveDeletes.length === 0) return;
-    const urls = pendingArchiveDeletes;
-    pendingArchiveDeletes = [];
-    persistPendingArchiveDeletes();
-    for (const url of urls) {
-      try {
-        const response = await fetch(
-          `/api/saved?url=${encodeURIComponent(url)}`,
-          {
-            method: "DELETE",
-            headers: savedRequestHeaders(),
-            cache: "no-store",
-          },
-        );
-        if (!response.ok && response.status !== 404) queueArchiveDelete(url);
-      } catch {
-        queueArchiveDelete(url);
+    if (
+      !browserOnline ||
+      archiveDeleteFlushInFlight ||
+      pendingArchiveDeletes.length === 0
+    ) {
+      return;
+    }
+    archiveDeleteFlushInFlight = true;
+    try {
+      for (const url of [...pendingArchiveDeletes]) {
+        try {
+          const response = await fetch(
+            `/api/saved?url=${encodeURIComponent(url)}`,
+            {
+              method: "DELETE",
+              headers: savedRequestHeaders(),
+              cache: "no-store",
+            },
+          );
+          if (response.ok || response.status === 404) {
+            pendingArchiveDeletes = pendingArchiveDeletes.filter(
+              (value) => value !== url,
+            );
+            persistPendingArchiveDeletes();
+          }
+        } catch {
+          // Keep it queued; the next online transition retries.
+        }
       }
+    } finally {
+      archiveDeleteFlushInFlight = false;
     }
   }
 
-  function forgetSavedCache() {
+  // Archived saves that failed transiently (offline, 5xx, 429) are retried
+  // on the next online transition or page load, and the last failure offers
+  // a Retry action in its toast.
+  async function flushPendingArchiveSaves() {
+    if (
+      !browserOnline ||
+      archiveSaveFlushInFlight ||
+      pendingArchiveSaves.length === 0
+    ) {
+      return;
+    }
+    archiveSaveFlushInFlight = true;
     try {
-      navigator.serviceWorker?.controller?.postMessage({ type: "saved-forget" });
+      for (const url of [...pendingArchiveSaves]) {
+        const bookmark = bookmarks.find((entry) => entry.url === url);
+        if (!bookmark) {
+          removePendingArchiveSave(url);
+          continue;
+        }
+        await archiveSavedArticle(bookmark);
+        if (!isBookmarked(url)) removePendingArchiveSave(url);
+      }
+    } finally {
+      archiveSaveFlushInFlight = false;
+    }
+  }
+
+  function forgetSavedCache(url = "") {
+    try {
+      const message = url
+        ? { type: "saved-forget", url }
+        : { type: "saved-forget-all" };
+      navigator.serviceWorker?.controller?.postMessage(message);
     } catch {
       // No service worker (insecure context): network-first requests remain.
     }
   }
 
+  // A sync-key change swaps the archive namespace, so every cached payload
+  // belongs to a key this device can no longer read.
   function resetSavedArchiveState() {
     savedArchiveQuery = null;
     savedArchiveMatches = null;
+    savedSearchFailedQuery = null;
     forgetSavedCache();
   }
 
   async function deleteArchivedArticle(rawUrl) {
     const url = normalizeVisitedHref(rawUrl);
     if (!url) return;
-    resetSavedArchiveState();
+    savedArchiveQuery = null;
+    savedArchiveMatches = null;
+    removePendingArchiveSave(url);
+    forgetSavedCache(url);
     queueArchiveDelete(url);
     await flushPendingArchiveDeletes();
   }
@@ -1006,14 +1088,69 @@
       : null;
   }
 
-  async function archiveSavedArticle(bookmark) {
+  async function retrySavedArchive(rawUrl) {
+    const url = normalizeVisitedHref(rawUrl);
+    if (!url) return;
+    const bookmark = bookmarks.find((entry) => entry.url === url);
+    if (!bookmark) {
+      removePendingArchiveSave(url);
+      return;
+    }
+    await archiveSavedArticle(bookmark, { announce: true });
+  }
+
+  // Stores one article's archive. The URL is queued before the request so a
+  // tab close mid-write is retried later; it leaves the queue only after a
+  // success or a permanent rejection. `announce` surfaces a non-blocking
+  // failure toast (with Retry for transient failures) instead of failing
+  // silently behind the "Saved for later" toast.
+  async function archiveSavedArticle(bookmark, { announce = false } = {}) {
     const url = normalizeVisitedHref(bookmark?.url);
     if (!url) return false;
+    if (!isBookmarked(url)) {
+      removePendingArchiveSave(url);
+      return false;
+    }
+    queueArchiveSave(url);
+
+    const fail = ({ retry, message }) => {
+      if (!retry) removePendingArchiveSave(url);
+      if (announce) {
+        showToast(
+          message,
+          "error",
+          retry
+            ? {
+                actionLabel: "Retry",
+                onAction: () => void retrySavedArchive(url),
+              }
+            : {},
+        );
+      }
+      return false;
+    };
+
     try {
       let payload = previewPayloadForArchive(url);
       if (!payload) {
+        if (!browserOnline) {
+          return fail({
+            retry: true,
+            message:
+              "Saved — the offline copy will download when you're back online.",
+          });
+        }
         const previewResponse = await fetchPreviewWithRetry(url);
-        if (!previewResponse.ok) return false;
+        if (!previewResponse.ok) {
+          const permanent =
+            previewResponse.status === 404 || previewResponse.status === 422;
+          return fail({
+            retry: !permanent,
+            message: permanent
+              ? "Saved, but this article can't be archived for offline reading."
+              : "Saved, but the offline copy failed.",
+          });
+        }
         payload = await previewResponse.json();
       }
       if (
@@ -1021,12 +1158,19 @@
         !Array.isArray(payload.blocks) ||
         payload.blocks.length === 0
       ) {
-        return false;
+        return fail({
+          retry: false,
+          message:
+            "Saved, but this article can't be archived for offline reading.",
+        });
       }
       // A quick save-then-remove can finish its delete before this fetch
       // returns; never write an archive for an article that is no longer
       // bookmarked, and clean up if the removal lands mid-write.
-      if (!isBookmarked(url)) return false;
+      if (!isBookmarked(url)) {
+        removePendingArchiveSave(url);
+        return false;
+      }
       const response = await fetch("/api/saved", {
         method: "PUT",
         headers: savedRequestHeaders({ "Content-Type": "application/json" }),
@@ -1040,11 +1184,20 @@
           blocks: payload.blocks,
         }),
       });
-      if (!response.ok) return false;
+      if (!response.ok) {
+        const permanent = response.status < 500 && response.status !== 429;
+        return fail({
+          retry: !permanent,
+          message: permanent
+            ? "Saved, but this article can't be archived for offline reading."
+            : "Saved, but the offline copy failed.",
+        });
+      }
       if (!isBookmarked(url)) {
         void deleteArchivedArticle(url);
         return false;
       }
+      removePendingArchiveSave(url);
       savedArchiveQuery = null;
       savedArchiveMatches = null;
       // Warm the service worker cache so the archived copy opens offline
@@ -1056,7 +1209,10 @@
       }
       return true;
     } catch {
-      return false;
+      return fail({
+        retry: true,
+        message: "Saved, but the offline copy failed.",
+      });
     }
   }
 
@@ -1065,23 +1221,47 @@
     showToast(
       archived ? "Downloaded for offline" : "Could not download this article",
       archived ? undefined : "error",
+      archived
+        ? {}
+        : {
+            actionLabel: "Retry",
+            onAction: () => void retrySavedArchive(bookmark.url),
+          },
     );
   }
 
   // Full-text search over this key's archived blocks. Local title/brief
   // matching renders immediately; the server result adds bookmarks whose
-  // saved body matches but whose snapshot text does not.
+  // saved body matches but whose snapshot text does not. A failed archive
+  // search is surfaced once per query instead of silently showing fewer
+  // matches than exist.
+  function reportSavedSearchUnavailable(query) {
+    if (savedSearchFailedQuery === query) return;
+    savedSearchFailedQuery = query;
+    showToast(
+      "Saved search is unavailable — showing title matches only",
+      "error",
+    );
+  }
+
   async function refreshSavedArchiveSearch(query) {
-    if (!browserOnline) return;
+    if (!browserOnline) {
+      reportSavedSearchUnavailable(query);
+      return;
+    }
     const requestId = ++savedSearchSequence;
     try {
       const response = await fetch(
         `/api/saved?q=${encodeURIComponent(query)}`,
         { headers: savedRequestHeaders() },
       );
-      if (!response.ok) return;
+      if (!response.ok) {
+        reportSavedSearchUnavailable(query);
+        return;
+      }
       const payload = await response.json();
       if (requestId !== savedSearchSequence) return;
+      savedSearchFailedQuery = null;
       savedArchiveQuery = query;
       savedArchiveMatches = new Set(
         (Array.isArray(payload.items) ? payload.items : [])
@@ -1092,7 +1272,7 @@
         renderSavedFeed({ query });
       }
     } catch {
-      // Offline: the local Saved search remains available.
+      reportSavedSearchUnavailable(query);
     }
   }
 
@@ -2397,6 +2577,7 @@
       "is-error",
       "is-loading",
       "is-offline",
+      "is-action",
     );
     toast.textContent = "";
     activeToastKind = "";
@@ -2406,7 +2587,7 @@
   const showToast = (
     message,
     kind = "success",
-    { persistent = false } = {},
+    { persistent = false, actionLabel = "", onAction = null } = {},
   ) => {
     if (!toast) return;
     if (toastTimer) {
@@ -2417,15 +2598,29 @@
     // text changes.
     showToastLayer();
     toast.textContent = message;
+    const hasAction =
+      typeof onAction === "function" && actionLabel.trim() !== "";
+    if (hasAction) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "toast-action";
+      button.textContent = actionLabel;
+      button.addEventListener("click", () => {
+        hideToast();
+        onAction();
+      });
+      toast.append(button);
+    }
     toast.classList.toggle("is-error", kind === "error");
     toast.classList.toggle("is-loading", kind === "loading");
     toast.classList.toggle("is-offline", kind === "offline");
+    toast.classList.toggle("is-action", hasAction);
     // Reading layout between opening the popover and the class flip keeps the
     // fade-in transition instead of jumping straight to the end state.
     void toast.offsetWidth;
     toast.classList.add("is-visible");
     activeToastKind = kind;
-    if (persistent) {
+    if (persistent || hasAction) {
       return;
     }
     toastTimer = window.setTimeout(() => {
@@ -4117,7 +4312,7 @@
     const wasSaved = isBookmarked(item.url);
     const saved = toggleBookmark(item);
     showToast(saved ? "Saved for later" : "Removed from saved");
-    if (saved && !wasSaved) void archiveSavedArticle(item);
+    if (saved && !wasSaved) void archiveSavedArticle(item, { announce: true });
     if (!saved && wasSaved) void deleteArchivedArticle(item.url);
   };
 
@@ -5864,6 +6059,7 @@
     renderConnectionIndicator();
     refetchCurrentViewAfterReconnect().catch(() => {});
     flushPendingArchiveDeletes().catch(() => {});
+    flushPendingArchiveSaves().catch(() => {});
   });
 
   // Sync is opportunistic: pull when the app becomes visible again, when the
@@ -5962,6 +6158,7 @@
   syncSyncControls();
   maybeSyncNow();
   void flushPendingArchiveDeletes();
+  void flushPendingArchiveSaves();
 
   if (shouldBootstrapRefetch) {
     refetchCurrentView({ loadingMessage: "Loading feed…" }).catch(() => {

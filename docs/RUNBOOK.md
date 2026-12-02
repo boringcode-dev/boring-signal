@@ -368,11 +368,13 @@ Saving a bookmark archives the extracted preview payload in the D1 `saved_articl
 Caps and eviction:
 
 - `SIGNAL_SAVED_MAX_ARTICLE_BYTES` (default 131072): one payload's JSON. A larger preview is rejected with `413` and never stored.
-- `SIGNAL_SAVED_MAX_ITEMS` (default 200) and `SIGNAL_SAVED_MAX_BYTES` (default 16777216): per key. Each write keeps the article just saved and deletes the oldest `archived_at` rows until both caps hold, so a key can never grow unbounded and the newest save always succeeds.
+- `SIGNAL_SAVED_MAX_ITEMS` (default 200) and `SIGNAL_SAVED_MAX_BYTES` (default 16777216): per key. The upsert and the eviction delete run in one `DB.batch` (atomic). Eviction is a newest-first prefix ordered by `archived_at DESC, url DESC`: rows stay while the running byte total and row count fit the caps, and the first row over a cap is deleted with everything older, so eviction is deterministic and oldest-first. The just-written URL is never deleted.
 - Empty, blocked, unsupported, and invalid previews carry no usable blocks and are rejected with `422`; invalid block shapes and non-public link/image URLs are dropped in `core/saved.ts` before storage.
 - Writes are rate-limited to 30 per minute per IP and reads to 60 (`saved-write`/`saved-read` Cache API limiter namespaces). Responses are `private, no-store`; only the client service-worker cache holds archived payloads for offline reading.
 
-Deleting a bookmark deletes its archive (`DELETE /api/saved?url=…`, idempotent). An offline removal is queued in `localStorage` under `signal.pendingArchiveDeletes` and retried on reconnect or the next page load; the service worker clears its saved-payload cache via a `saved-forget` message so a deleted bookmark can never be served offline.
+Deleting a bookmark deletes its archive (`DELETE /api/saved?url=…`, idempotent) and only that article's cached payload (`saved-forget` with the URL). An offline removal is queued in `localStorage` under `signal.pendingArchiveDeletes` and retried on reconnect or the next page load; the queue is persisted after each success, so a crash mid-flush retries the rest. A sync-key change clears the whole saved cache (`saved-forget-all`) because those payloads belong to the old key.
+
+Client-side archive failures are not silent: transient failures (offline, `429`, `5xx`) stay queued in `signal.pendingArchiveSaves` and retry on reconnect/launch, and the failure toast offers **Retry**; permanent failures (blocked/empty/unsupported, `404`, `413`, `422`) say the article cannot be archived. The Worker logs `saved_request_failed` for an unexpected endpoint error and `saved_payload_corrupt` when a stored `blocks_json` row no longer validates (an ordinary cache miss is not logged). Saved full-text search failures show a "showing title matches only" toast.
 
 Useful checks:
 
