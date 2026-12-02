@@ -22,7 +22,7 @@
 
 ## Screenshot
 
-![signal home screen](docs/assets/signal-home.png?v=4)
+![signal home screen](docs/assets/signal-home.png?v=5)
 
 ---
 
