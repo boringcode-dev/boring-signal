@@ -3065,8 +3065,11 @@ body.is-dialog-open {
   min-width: 0;
 }
 
-/* GitHub star momentum (#43): Δ24h/Δ7d deltas from stored snapshots. */
+/* GitHub star momentum (#43): Δ24h/Δ7d deltas from stored snapshots. The
+   feature is opt-in from Settings, so the SSR badge stays hidden until the
+   client adds the root class. */
 .item-momentum {
+  display: none;
   flex: 0 0 auto;
   padding: 0.08rem 0.36rem;
   border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
@@ -3076,6 +3079,10 @@ body.is-dialog-open {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   white-space: nowrap;
+}
+
+:root.is-momentum-enabled .item-momentum {
+  display: inline;
 }
 
 .item-actions {
