@@ -1225,11 +1225,11 @@ export class D1Repository implements FeedRepository {
     return out;
   }
 
-  async countDigests(): Promise<number> {
+  async latestDigestId(): Promise<number> {
     const row = await this.db
-      .prepare(`SELECT COUNT(*) as count FROM digests`)
-      .first<{ count: number }>();
-    return row?.count ?? 0;
+      .prepare(`SELECT MAX(id) AS id FROM digests`)
+      .first<{ id: number | null }>();
+    return row?.id ?? 0;
   }
 
   async findItemsByKeys(keys: string[]): Promise<FeedItem[]> {

@@ -210,7 +210,7 @@ class StubRepository implements FeedRepository {
     return [];
   }
 
-  async countDigests(): Promise<number> {
+  async latestDigestId(): Promise<number> {
     return 0;
   }
 

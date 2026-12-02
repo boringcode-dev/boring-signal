@@ -1707,8 +1707,8 @@ async function handleNotificationsApi(
 
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
-  const total = await repo.countDigests();
-  const cacheRequest = notificationsApiCacheRequest(limit, total, appVersion);
+  const stamp = await repo.latestDigestId();
+  const cacheRequest = notificationsApiCacheRequest(limit, stamp, appVersion);
   if (cacheEnabled) {
     const cached = await readEdgeCache(cacheRequest);
     if (cached) return clientCacheResponse(cached);
@@ -1748,10 +1748,10 @@ async function handleNotificationsApi(
 /** Synthetic GET request used purely as a Cache API key — never fetched. */
 function notificationsApiCacheRequest(
   limit: number,
-  total: number,
+  stamp: number,
   appVersion: string,
 ): Request {
-  const raw = `notifications:v1:${limit}|${total}|${appVersion}`;
+  const raw = `notifications:v2:${limit}|${stamp}|${appVersion}`;
   const url = `https://signal-internal.invalid/notifications-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
@@ -1773,11 +1773,11 @@ async function handleNotifications(
   const offset = parseNonNegativeInt(url.searchParams.get("offset"), 0);
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
-  const total = await repo.countDigests();
+  const stamp = await repo.latestDigestId();
   const cacheRequest = notificationsCacheRequest(
     typeFilter,
     offset,
-    total,
+    stamp,
     appVersion,
   );
   if (cacheEnabled) {
@@ -1785,7 +1785,7 @@ async function handleNotifications(
     if (cached) return clientCacheResponse(cached);
   }
 
-  const entries = await loadNotificationEntries(repo, offset);
+  const { entries, hasOlder } = await loadNotificationEntries(repo, offset);
   const [inlineCss, themeInitScript] = await Promise.all([
     loadInlineAsset(env, "/static/style.css"),
     loadInlineAsset(env, "/static/theme-init.js"),
@@ -1795,7 +1795,7 @@ async function handleNotifications(
     entries,
     offset,
     pageSize: NOTIFICATIONS_PAGE_SIZE,
-    hasOlder: offset + entries.length < total,
+    hasOlder,
     typeFilter,
     currentYear: new Date().getUTCFullYear(),
     canonicalUrl: `${url.origin}${url.pathname}${url.search}`,
@@ -1827,10 +1827,10 @@ async function handleNotifications(
 function notificationsCacheRequest(
   typeFilter: string,
   offset: number,
-  total: number,
+  stamp: number,
   appVersion: string,
 ): Request {
-  const raw = `notifications:v1:${typeFilter}|${offset}|${total}|${appVersion}`;
+  const raw = `notifications:v2:${typeFilter}|${offset}|${stamp}|${appVersion}`;
   const url = `https://signal-internal.invalid/notifications-page-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
@@ -1852,11 +1852,11 @@ async function handleNotificationsList(
   const offset = parseNonNegativeInt(url.searchParams.get("offset"), 0);
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
-  const total = await repo.countDigests();
+  const stamp = await repo.latestDigestId();
   const cacheRequest = notificationsListCacheRequest(
     typeFilter,
     offset,
-    total,
+    stamp,
     appVersion,
   );
   if (cacheEnabled) {
@@ -1864,11 +1864,11 @@ async function handleNotificationsList(
     if (cached) return clientCacheResponse(cached);
   }
 
-  const entries = await loadNotificationEntries(repo, offset);
+  const { entries, hasOlder } = await loadNotificationEntries(repo, offset);
   const body = JSON.stringify({
     html: renderNotificationEntries(entries),
     count: entries.length,
-    hasOlder: offset + entries.length < total,
+    hasOlder,
   });
   const clientHeaders = {
     "Content-Type": "application/json",
@@ -1893,10 +1893,10 @@ async function handleNotificationsList(
 function notificationsListCacheRequest(
   typeFilter: string,
   offset: number,
-  total: number,
+  stamp: number,
   appVersion: string,
 ): Request {
-  const raw = `notifications-list:v1:${typeFilter}|${offset}|${total}|${appVersion}`;
+  const raw = `notifications-list:v2:${typeFilter}|${offset}|${stamp}|${appVersion}`;
   const url = `https://signal-internal.invalid/notifications-list-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
@@ -1911,23 +1911,28 @@ function normalizeNotificationType(raw: string | null): string {
 }
 
 /** Loads one page of briefing entries and resolves their citations in one
- * batched lookup; shared by the page and the View more fragment. */
+ * batched lookup; shared by the page and the View more fragment. Fetches one
+ * extra row to derive hasOlder without a COUNT(*) over the digests table. */
 async function loadNotificationEntries(
   repo: D1Repository,
   offset: number,
-): Promise<BriefingEntryData[]> {
-  const records = await repo.listDigests(NOTIFICATIONS_PAGE_SIZE, offset);
+): Promise<{ entries: BriefingEntryData[]; hasOlder: boolean }> {
+  const records = await repo.listDigests(NOTIFICATIONS_PAGE_SIZE + 1, offset);
+  const pageRecords = records.slice(0, NOTIFICATIONS_PAGE_SIZE);
   const items = await repo.findItemsByKeys(
-    records.flatMap((record) =>
+    pageRecords.flatMap((record) =>
       record.body.bullets.flatMap((bullet) => bullet.itemKeys),
     ),
   );
-  return records.map((record, index) => ({
-    id: record.id ?? offset + index,
-    createdAt: record.createdAt,
-    headline: record.body.headline,
-    bullets: resolveDigestHistory(record.body, items),
-  }));
+  return {
+    entries: pageRecords.map((record, index) => ({
+      id: record.id ?? offset + index,
+      createdAt: record.createdAt,
+      headline: record.body.headline,
+      bullets: resolveDigestHistory(record.body, items),
+    })),
+    hasOlder: records.length > NOTIFICATIONS_PAGE_SIZE,
+  };
 }
 
 // The home page inlines style.css and theme-init.js so first paint doesn't

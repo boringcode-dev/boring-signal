@@ -175,7 +175,12 @@ export interface FeedRepository {
   /** Briefing history, newest first. Rows whose stored body is unreadable
    * are skipped rather than failing the whole page. */
   listDigests(limit: number, offset: number): Promise<DigestRecord[]>;
-  countDigests(): Promise<number>;
+  /**
+   * Highest digest row id, or 0 when none exist. Notification caches key on
+   * this rather than a COUNT(*): it changes whenever a briefing is added and
+   * is a single-row lookup.
+   */
+  latestDigestId(): Promise<number>;
   /**
    * Resolves digest citations (`itemKey()` values) back to stored items.
    * Keys that no longer resolve — the item was pruned — are simply absent
