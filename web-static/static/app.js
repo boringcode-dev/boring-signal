@@ -1656,8 +1656,6 @@
     markPreferencesChanged();
   }
 
-  // Device-local by design, like keyboard preferences: the momentum opt-in
-  // is not part of the sync or export schema.
   function loadMomentumSortEnabled() {
     try {
       return localStorage.getItem(momentumSortStorageKey) === "true";
@@ -1668,6 +1666,7 @@
 
   function persistMomentumSortEnabled(next) {
     localStorage.setItem(momentumSortStorageKey, next ? "true" : "false");
+    markPreferencesChanged();
   }
 
   // Single-character shortcuts (WCAG 2.1.4). Slash and question mark are
@@ -5384,6 +5383,7 @@
       articlePreviewEnabled,
       mermaidEnabled,
       bookmarksEnabled,
+      momentumSortEnabled,
     };
   }
 
@@ -5455,6 +5455,7 @@
     const nextArticlePreview = prefs.articlePreviewEnabled === true;
     const nextMermaid = prefs.mermaidEnabled === true;
     const nextBookmarksEnabled = prefs.bookmarksEnabled === true;
+    const nextMomentumSort = prefs.momentumSortEnabled === true;
     const rawSeenAt = rawBlob.notificationsSeenAt;
     const nextNotificationsSeenAt =
       typeof rawSeenAt === "string" && !Number.isNaN(Date.parse(rawSeenAt))
@@ -5465,6 +5466,7 @@
     const interestsChanged = nextInterests !== interests;
     const personalizationChanged =
       nextAi !== aiPersonalizationEnabled || interestsChanged;
+    const momentumSortChanged = nextMomentumSort !== momentumSortEnabled;
 
     applyingSyncState = true;
     try {
@@ -5491,6 +5493,9 @@
       persistMermaidEnabled(mermaidEnabled);
       bookmarksEnabled = nextBookmarksEnabled;
       persistBookmarksEnabled(bookmarksEnabled);
+      momentumSortEnabled = nextMomentumSort;
+      persistMomentumSortEnabled(momentumSortEnabled);
+      activeSort = momentumSortEnabled ? "momentum" : "date";
       const localSeenMsBefore = Date.parse(notificationsSeenAt);
       persistNotificationsSeenAt(nextNotificationsSeenAt);
       const remoteSeenMs = Date.parse(nextNotificationsSeenAt);
@@ -5521,6 +5526,7 @@
     syncArticlePreviewOption();
     syncMermaidOption();
     syncBookmarksOption();
+    applyMomentumUiState();
     renderNotificationDot();
     syncSyncControls();
     const previousFilter = activeFilter;
@@ -5537,6 +5543,7 @@
       sourcesChanged ||
       interestsChanged ||
       personalizationChanged ||
+      momentumSortChanged ||
       activeFilter !== previousFilter
     ) {
       if (browserOnline) {

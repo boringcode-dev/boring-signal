@@ -1,4 +1,4 @@
-const SHELL_CACHE = "signal-shell-v172";
+const SHELL_CACHE = "signal-shell-v173";
 const ITEMS_CACHE = "signal-items-v25";
 // Saved read-later payloads (GET /api/saved) are cached here so a saved
 // article opens with full text while offline. Deletions clear this cache
@@ -6,7 +6,7 @@ const ITEMS_CACHE = "signal-items-v25";
 const SAVED_CACHE = "signal-saved-v1";
 const CORE_ASSETS = [
   "/",
-  "/static/app.js?v=143",
+  "/static/app.js?v=144",
   "/static/source-icons/hackernews.svg",
   "/static/source-icons/github.svg",
   "/static/source-icons/huggingface.svg",

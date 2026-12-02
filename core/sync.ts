@@ -67,6 +67,7 @@ export interface SyncPreferences {
   articlePreviewEnabled: boolean;
   mermaidEnabled: boolean;
   bookmarksEnabled: boolean;
+  momentumSortEnabled: boolean;
 }
 
 export interface SyncBlob {
@@ -186,6 +187,7 @@ export function normalizeSyncPreferences(raw: unknown): SyncPreferences {
     articlePreviewEnabled: record.articlePreviewEnabled === true,
     mermaidEnabled: record.mermaidEnabled === true,
     bookmarksEnabled: record.bookmarksEnabled === true,
+    momentumSortEnabled: record.momentumSortEnabled === true,
   };
 }
 
