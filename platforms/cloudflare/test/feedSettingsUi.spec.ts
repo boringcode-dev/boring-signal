@@ -142,6 +142,7 @@ function makeHarness(
     currentSource: "all",
     searchQuery: "",
     searchOpen: false,
+    sort: "date",
     emptyMessage: "No items yet.",
     pageSize: 12,
     hasNext: false,
