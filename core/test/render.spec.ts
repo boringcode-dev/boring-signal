@@ -52,6 +52,39 @@ describe("renderIndexPage", () => {
     expect(html).toContain("data-preview-related-list");
   });
 
+  it("renders an in-app keyboard shortcuts dialog", () => {
+    const html = renderPage();
+    expect(html).toContain('data-shortcuts-dialog');
+    expect(html).toContain('id="shortcuts-dialog-title"');
+    expect(html).toContain('aria-labelledby="shortcuts-dialog-title"');
+    expect(html).toContain("Keyboard shortcuts");
+    expect(html).toContain('<kbd data-shortcut-key="search">/</kbd>');
+    expect(html).toContain('<kbd data-shortcut-key="next">j</kbd>');
+    expect(html).toContain('<kbd data-shortcut-key="prev">k</kbd>');
+    expect(html).toContain('<kbd data-shortcut-key="open">o</kbd>');
+    expect(html).toContain('<kbd data-shortcut-key="save">s</kbd>');
+    expect(html).toContain("Focus search");
+    expect(html).toContain("Next article");
+    expect(html).toContain("Previous article");
+    expect(html).toContain("Open focused article");
+    expect(html).toContain("Save focused article");
+    expect(html).toContain('data-shortcuts-close');
+    expect(html).toContain('data-shortcuts-open-settings');
+  });
+
+  it("renders a keyboard settings tab with disable and remap controls", () => {
+    const html = renderPage();
+    expect(html).toContain('data-config-tab="keyboard"');
+    expect(html).toContain('id="config-panel-keyboard"');
+    expect(html).toContain('aria-controls="config-panel-keyboard"');
+    expect(html).toContain("data-keyboard-shortcuts-toggle");
+    for (const action of ["next", "prev", "open", "save"]) {
+      expect(html).toContain(`data-shortcut-input="${action}"`);
+    }
+    expect(html).toContain('type="text" data-shortcut-input="next" maxlength="1"');
+    expect(html).toContain("data-shortcuts-open");
+  });
+
   it("renders the notifications bell only when the feature is enabled", () => {
     const withBell = renderPage([], "/notifications");
     expect(withBell).toContain("data-notifications-button");
@@ -88,7 +121,7 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       '<script nonce="test-nonce">document.documentElement.dataset.theme=\'dark\';</script>',
     );
-    expect(html).toContain('/static/app.js?v=138');
+    expect(html).toContain('/static/app.js?v=139');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });

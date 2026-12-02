@@ -264,6 +264,30 @@
   );
   const toast = document.querySelector("[data-toast]");
   const updateButton = document.querySelector("[data-update-button]");
+  const pageHeader = document.querySelector(".page-header");
+  const feedColumn = document.querySelector(".feed-column");
+  const shortcutsDialog = document.querySelector("[data-shortcuts-dialog]");
+  const shortcutsCloseButtons = Array.from(
+    document.querySelectorAll("[data-shortcuts-close]"),
+  );
+  const shortcutsOpenButtons = Array.from(
+    document.querySelectorAll("[data-shortcuts-open]"),
+  );
+  const shortcutsSettingsButton = document.querySelector(
+    "[data-shortcuts-open-settings]",
+  );
+  const shortcutsToggle = document.querySelector(
+    "[data-keyboard-shortcuts-toggle]",
+  );
+  const shortcutsDisabledNote = document.querySelector(
+    "[data-shortcuts-disabled-note]",
+  );
+  const shortcutKeyLabels = Array.from(
+    document.querySelectorAll("[data-shortcut-key]"),
+  );
+  const shortcutInputs = Array.from(
+    document.querySelectorAll("[data-shortcut-input]"),
+  );
   const pageSize = Number(cardsGrid?.dataset.pageSize || 12);
   const searchDebounceMs = 1100;
   const reducedMotionMedia = window.matchMedia?.(
@@ -312,6 +336,20 @@
   const syncExportVersion = 1;
   const loadedAppVersion = document.body.dataset.appVersion || "";
   const updateCheckIntervalMs = 15 * 60 * 1000;
+  const shortcutsStorageKey = `${STORAGE_PREFIX}shortcuts`;
+  const shortcutActions = ["next", "prev", "open", "save"];
+  const defaultShortcutKeys = {
+    next: "j",
+    prev: "k",
+    open: "o",
+    save: "s",
+  };
+  const shortcutActionLabels = {
+    next: "next article",
+    prev: "previous article",
+    open: "open article",
+    save: "save article",
+  };
 
   const initialView = new URL(window.location.href).searchParams.get("view");
   let activeFilter =
@@ -329,6 +367,7 @@
   let aiPersonalizationEnabled = interests !== "" && loadAiPersonalizationEnabled();
   let articlePreviewEnabled = loadArticlePreviewEnabled();
   let mermaidEnabled = loadMermaidEnabled();
+  let shortcutPreferences = loadShortcutPreferences();
   let currentPreviewBlocks = [];
   let currentPreviewPayload = null;
   let archiveKeyCache = loadArchiveKey();
@@ -396,6 +435,8 @@
   let previewAbortController = null;
   let relatedAbortController = null;
   let currentPreviewItem = null;
+  let previewReturnFocus = null;
+  let activeCardIndex = 0;
   let currentCardActionData = null;
   let currentCardActionButton = null;
 
@@ -1372,6 +1413,7 @@
         normalizeVisitedHref(link.getAttribute("href") || "") === activeUrl;
       card.classList.toggle("is-previewing", Boolean(isActive));
     });
+    applyCardTabStops();
   }
 
   function updatePreviewNavigation() {
@@ -1393,7 +1435,7 @@
     const data = cardDataFromCard(targetCard);
     if (!data) return;
     rememberVisitedLink(data.url);
-    openArticlePreview(data);
+    openArticlePreview(data, { trigger: targetCard });
     targetCard.scrollIntoView({ block: "nearest" });
   }
 
@@ -1537,6 +1579,115 @@
     markPreferencesChanged();
   }
 
+  // Single-character shortcuts (WCAG 2.1.4). Slash and question mark are
+  // fixed; the four article keys are remappable and the whole set can be
+  // turned off, both persisted in localStorage.
+  function isValidShortcutKey(value) {
+    return (
+      typeof value === "string" &&
+      value.length === 1 &&
+      !/\s/.test(value) &&
+      value !== "/" &&
+      value !== "?"
+    );
+  }
+
+  function loadShortcutPreferences() {
+    const fallback = { enabled: true, keys: { ...defaultShortcutKeys } };
+    try {
+      const parsed = JSON.parse(
+        localStorage.getItem(shortcutsStorageKey) || "null",
+      );
+      if (!parsed || typeof parsed !== "object") return fallback;
+      const keys = {};
+      const seen = new Set();
+      for (const action of shortcutActions) {
+        const key = parsed.keys?.[action];
+        if (!isValidShortcutKey(key) || seen.has(key.toLowerCase())) {
+          return fallback;
+        }
+        seen.add(key.toLowerCase());
+        keys[action] = key;
+      }
+      return { enabled: parsed.enabled !== false, keys };
+    } catch {
+      return fallback;
+    }
+  }
+
+  function persistShortcutPreferences() {
+    // Device-local by design: keyboard preferences are not part of the sync
+    // or export schema, so they never mark the synced state dirty.
+    localStorage.setItem(
+      shortcutsStorageKey,
+      JSON.stringify(shortcutPreferences),
+    );
+  }
+
+  function syncShortcutControls() {
+    if (shortcutsToggle) {
+      shortcutsToggle.checked = shortcutPreferences.enabled;
+    }
+    if (shortcutsDisabledNote) {
+      shortcutsDisabledNote.classList.toggle(
+        "is-hidden",
+        shortcutPreferences.enabled,
+      );
+    }
+    shortcutInputs.forEach((input) => {
+      const action = input.dataset.shortcutInput;
+      if (action && shortcutPreferences.keys[action]) {
+        input.value = shortcutPreferences.keys[action];
+      }
+    });
+    shortcutKeyLabels.forEach((label) => {
+      const action = label.dataset.shortcutKey;
+      if (action === "search") {
+        label.textContent = "/";
+      } else if (action && shortcutPreferences.keys[action]) {
+        label.textContent = shortcutPreferences.keys[action];
+      }
+    });
+  }
+
+  function applyShortcutPreferences(next, { persist = true } = {}) {
+    shortcutPreferences = next;
+    if (persist) {
+      persistShortcutPreferences();
+    }
+    syncShortcutControls();
+  }
+
+  function readShortcutPreferencesFromDialog() {
+    const enabled = shortcutsToggle
+      ? shortcutsToggle.checked
+      : shortcutPreferences.enabled;
+    const keys = {};
+    const seen = new Set();
+    for (const action of shortcutActions) {
+      const input = shortcutInputs.find(
+        (element) => element.dataset.shortcutInput === action,
+      );
+      const value = (input?.value || "").trim();
+      if (!isValidShortcutKey(value)) {
+        showToast(
+          `Use a single character for the ${shortcutActionLabels[action]} shortcut`,
+          "error",
+        );
+        input?.focus();
+        return null;
+      }
+      if (seen.has(value.toLowerCase())) {
+        showToast("Each shortcut needs a different key", "error");
+        input?.focus();
+        return null;
+      }
+      seen.add(value.toLowerCase());
+      keys[action] = value;
+    }
+    return { enabled, keys };
+  }
+
   function loadInstallPromptHidden() {
     try {
       return localStorage.getItem(installPromptHiddenStorageKey) === "true";
@@ -1627,9 +1778,11 @@
         }
         if (key === "saved") {
           const count = bookmarks.length;
+          // Keep the visible count outside parentheses: axe's label-in-name
+          // check strips parentheticals before comparing text.
           const label =
-            count > 0 ? `Saved articles (${count})` : "Saved articles";
-          return `<button class="filter-button filter-button--saved${isActive ? " is-active" : ""}" type="button" data-filter="saved" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">${bookmarkIcons}${count > 0 ? `<span class="filter-badge">${count}</span>` : ""}</button>`;
+            count > 0 ? `Saved articles, ${count} saved` : "Saved articles";
+          return `<button class="filter-button filter-button--saved${isActive ? " is-active" : ""}" type="button" data-filter="saved" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">${bookmarkIcons}${count > 0 ? `<span class="filter-badge" aria-hidden="true">${count}</span>` : ""}</button>`;
         }
         return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></button>`;
       })
@@ -4031,6 +4184,7 @@
     resetPreviewSwipeState();
     closePreviewActionsDialog();
     previewPanel?.classList.add("is-hidden");
+    syncPreviewBackgroundInert();
     currentPreviewItem = null;
     pageBody?.classList.remove("is-preview-open");
     document.body.classList.remove("is-preview-open");
@@ -4088,10 +4242,24 @@
   };
 
   const closeArticlePreview = () => {
+    const wasOpen =
+      previewPanel && !previewPanel.classList.contains("is-hidden");
+    const focusIsInPreview =
+      wasOpen &&
+      (previewPanel.contains(document.activeElement) ||
+        document.activeElement === document.body);
+    const restoreTarget = focusIsInPreview
+      ? previewReturnFocus || visibleCards()[activeCardIndex] || null
+      : null;
     previewRequestSequence += 1;
     previewAbortController?.abort();
     previewAbortController = null;
     resetPreviewPanel();
+    previewReturnFocus = null;
+    if (restoreTarget?.isConnected) {
+      restoreTarget.focus({ preventScroll: true });
+      restoreTarget.scrollIntoView({ block: "nearest" });
+    }
   };
 
   // Cloudflare returns 503 when a Worker invocation exceeds the CPU limit;
@@ -4133,19 +4301,26 @@
     return fetchPreviewWithRetry(previewUrl, signal);
   };
 
-  const openArticlePreview = ({
-    url,
-    title,
-    source,
-    host,
-    brief,
-    briefMeta,
-    commentsUrl,
-  }) => {
+  const openArticlePreview = (
+    {
+      url,
+      title,
+      source,
+      host,
+      brief,
+      briefMeta,
+      commentsUrl,
+    },
+    { trigger = null } = {},
+  ) => {
     if (!url || !isHttpUrl(url) || !previewPanel) {
       return;
     }
 
+    const wasHidden = previewPanel.classList.contains("is-hidden");
+    if (trigger) {
+      previewReturnFocus = trigger;
+    }
     resetPreviewSwipeState();
     closePreviewActionsDialog();
     currentPreviewItem = {
@@ -4173,6 +4348,13 @@
 
     lockPreviewScroll();
     previewPanel.classList.remove("is-hidden");
+    syncPreviewBackgroundInert();
+    // The fullscreen preview covers the feed on small screens; move focus
+    // into it so keyboard and screen-reader users are not left on hidden
+    // content.
+    if (wasHidden && mobilePreviewMedia.matches) {
+      previewCloseButton?.focus({ preventScroll: true });
+    }
     previewPanel.setAttribute("aria-busy", "true");
     pageBody?.classList.add("is-preview-open");
     document.body.classList.add("is-preview-open");
@@ -4405,6 +4587,19 @@
   });
 
   const fullscreenPreviewMedia = window.matchMedia("(max-width: 900px)");
+
+  // On small screens the preview is a full-viewport overlay, so the page
+  // behind it must not take focus (WCAG 2.4.11 Focus Not Obscured).
+  const syncPreviewBackgroundInert = () => {
+    if (!previewPanel) return;
+    const active =
+      !previewPanel.classList.contains("is-hidden") &&
+      mobilePreviewMedia.matches;
+    pageHeader?.toggleAttribute("inert", active);
+    feedColumn?.toggleAttribute("inert", active);
+  };
+
+  mobilePreviewMedia.addEventListener?.("change", syncPreviewBackgroundInert);
 
   // Fullscreen preview keeps the bookmark, overflow, and close controls in the
   // footer next to Prev/Next; the aside layout keeps them in the header.
@@ -5395,6 +5590,7 @@
     syncPersonalizationOptions();
     syncArticlePreviewOption();
     syncMermaidOption();
+    syncShortcutControls();
     syncSyncControls();
     void loadFeeds();
     configDialog?.querySelector(".config-tab-panels")?.scrollTo({ top: 0 });
@@ -5417,6 +5613,28 @@
     }
     configDialog?.removeAttribute("open");
     syncDialogOpenState(false);
+  }
+
+  function openShortcutsDialog() {
+    if (shortcutsDialog?.open) return;
+    syncShortcutControls();
+    if (typeof shortcutsDialog?.showModal === "function") {
+      shortcutsDialog.showModal();
+    } else {
+      shortcutsDialog?.setAttribute("open", "open");
+    }
+    syncDialogOpenState(true);
+  }
+
+  function closeShortcutsDialog() {
+    if (shortcutsDialog?.open && typeof shortcutsDialog.close === "function") {
+      shortcutsDialog.close();
+    } else {
+      shortcutsDialog?.removeAttribute("open");
+    }
+    // The shortcuts dialog can sit on top of Settings, so keep the body
+    // scroll lock while any other dialog is still open.
+    syncDialogOpenState(Boolean(document.querySelector("dialog[open]")));
   }
 
   function isStandaloneDisplay() {
@@ -5652,8 +5870,44 @@
     });
   });
 
+  shortcutsOpenButtons.forEach((button) => {
+    button.addEventListener("click", () => openShortcutsDialog());
+  });
+
+  shortcutsCloseButtons.forEach((button) => {
+    button.addEventListener("click", () => closeShortcutsDialog());
+  });
+
+  if (shortcutsDialog) {
+    shortcutsDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeShortcutsDialog();
+    });
+
+    shortcutsDialog.addEventListener("click", (event) => {
+      if (event.target === shortcutsDialog) {
+        closeShortcutsDialog();
+      }
+    });
+
+    shortcutsDialog.addEventListener("close", () => {
+      syncDialogOpenState(Boolean(document.querySelector("dialog[open]")));
+    });
+  }
+
+  if (shortcutsSettingsButton) {
+    shortcutsSettingsButton.addEventListener("click", () => {
+      closeShortcutsDialog();
+      openConfigDialog();
+      activateConfigTab("keyboard", { focus: true });
+    });
+  }
+
   if (configSaveButton) {
     configSaveButton.addEventListener("click", async () => {
+      const nextShortcuts = readShortcutPreferencesFromDialog();
+      if (!nextShortcuts) return;
+      applyShortcutPreferences(nextShortcuts);
       try {
         await applyDialogSettings(
           currentSourceSelection(),
@@ -5914,6 +6168,231 @@
     });
   }
 
+  // ---------------------------------------------------------------------
+  // Keyboard-first navigation (issue #53). The card list uses a roving
+  // tabindex so Tab enters the list once; j/k and Home/End move the active
+  // card, and o/s act on the focused card (or the open preview). Single-key
+  // shortcuts honor the user's enable/remap preferences (WCAG 2.1.4).
+  // ---------------------------------------------------------------------
+  function visibleCards() {
+    if (!cardsGrid) return [];
+    return Array.from(
+      cardsGrid.querySelectorAll(".item-card:not([data-skeleton])"),
+    );
+  }
+
+  function focusedCardElement() {
+    const element = document.activeElement;
+    const card =
+      element instanceof Element ? element.closest(".item-card") : null;
+    return card && cardsGrid?.contains(card) ? card : null;
+  }
+
+  function previewPanelOpen() {
+    return Boolean(
+      previewPanel && !previewPanel.classList.contains("is-hidden"),
+    );
+  }
+
+  function applyCardTabStops() {
+    const cards = visibleCards();
+    if (cards.length === 0) {
+      activeCardIndex = 0;
+      return;
+    }
+    activeCardIndex = Math.max(
+      0,
+      Math.min(activeCardIndex, cards.length - 1),
+    );
+    cards.forEach((card, index) => {
+      card.tabIndex = index === activeCardIndex ? 0 : -1;
+      if (!card.hasAttribute("aria-label")) {
+        const title = (
+          card.querySelector(".item-title a")?.textContent || ""
+        ).trim();
+        if (title) card.setAttribute("aria-label", title);
+      }
+    });
+  }
+
+  function focusCardAtIndex(index, { openPreview = false } = {}) {
+    const cards = visibleCards();
+    if (cards.length === 0) return null;
+    const targetIndex = Math.max(0, Math.min(index, cards.length - 1));
+    activeCardIndex = targetIndex;
+    applyCardTabStops();
+    const card = cards[targetIndex];
+    card.focus({ preventScroll: true });
+    card.scrollIntoView({ block: "nearest" });
+    if (openPreview) {
+      const data = cardDataFromCard(card);
+      if (data && isHttpUrl(data.url)) {
+        rememberVisitedLink(data.url);
+        openArticlePreview(data, { trigger: card });
+      }
+    }
+    return card;
+  }
+
+  function stepCardFocus(direction) {
+    const cards = visibleCards();
+    if (cards.length === 0) return;
+    const focused = focusedCardElement();
+    if (!focused && !previewPanelOpen()) {
+      // The first j/k press enters the list at the roving-tab stop instead
+      // of skipping the first card.
+      focusCardAtIndex(activeCardIndex);
+      return;
+    }
+    let baseIndex = focused ? cards.indexOf(focused) : activeCardIndex;
+    if (!focused) {
+      const previewIndex = previewCardIndex();
+      if (previewIndex >= 0) baseIndex = previewIndex;
+    }
+    const nextIndex = Math.max(
+      0,
+      Math.min(cards.length - 1, baseIndex + direction),
+    );
+    if (nextIndex === baseIndex) return;
+    focusCardAtIndex(nextIndex, { openPreview: previewPanelOpen() });
+  }
+
+  function openCardFromKeyboard(card) {
+    const link = card?.querySelector(".item-title a");
+    if (!link) return;
+    rememberVisitedLink(link.href);
+    if (articlePreviewEnabled) {
+      const data = cardDataFromCard(card);
+      if (data && isHttpUrl(data.url)) {
+        openArticlePreview(data, { trigger: card });
+        return;
+      }
+    }
+    window.open(link.href, "_blank", "noopener,noreferrer");
+  }
+
+  function openShortcutTarget() {
+    const focused = focusedCardElement();
+    const previewFocused = previewPanel?.contains(document.activeElement);
+    if (
+      !focused &&
+      (previewFocused ||
+        (previewPanelOpen() && document.activeElement === document.body)) &&
+      currentPreviewItem
+    ) {
+      window.open(currentPreviewItem.url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    const card = focused || visibleCards()[activeCardIndex];
+    if (card) openCardFromKeyboard(card);
+  }
+
+  function saveShortcutTarget() {
+    const focused = focusedCardElement();
+    const previewFocused = previewPanel?.contains(document.activeElement);
+    if (
+      !focused &&
+      (previewFocused ||
+        (previewPanelOpen() && document.activeElement === document.body)) &&
+      currentPreviewItem
+    ) {
+      if (!bookmarksEnabled) {
+        showToast("Bookmarks are off — enable them in Settings", "error");
+        return;
+      }
+      toggleCurrentPreviewBookmark();
+      return;
+    }
+    const card = focused || visibleCards()[activeCardIndex];
+    if (!card) return;
+    if (!bookmarksEnabled) {
+      showToast("Bookmarks are off — enable them in Settings", "error");
+      return;
+    }
+    const index = visibleCards().indexOf(card);
+    toggleBookmarkFromCard(card);
+    if (activeFilter === "saved") {
+      focusCardAtIndex(Math.min(index, visibleCards().length - 1));
+    }
+  }
+
+  function openSearchFromKeyboard() {
+    if (!searchInput) return;
+    searchOpen = true;
+    renderSearch();
+    focusSearchInput();
+  }
+
+  cardsGrid?.addEventListener("focusin", (event) => {
+    const card =
+      event.target instanceof Element
+        ? event.target.closest(".item-card")
+        : null;
+    if (!card || card.hasAttribute("data-skeleton")) return;
+    const index = visibleCards().indexOf(card);
+    if (index < 0) return;
+    if (index !== activeCardIndex) {
+      activeCardIndex = index;
+      applyCardTabStops();
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.isContentEditable ||
+        target.closest("input, textarea, select, [contenteditable='true']"))
+    ) {
+      return;
+    }
+    if (document.querySelector("dialog[open]")) return;
+    if (!shortcutPreferences.enabled) return;
+    if (event.key === "?") {
+      event.preventDefault();
+      openShortcutsDialog();
+      return;
+    }
+    if (event.key === "/" && !event.shiftKey) {
+      event.preventDefault();
+      openSearchFromKeyboard();
+      return;
+    }
+    if (event.shiftKey) return;
+    const key = event.key.toLowerCase();
+    if (key === shortcutPreferences.keys.next.toLowerCase()) {
+      event.preventDefault();
+      stepCardFocus(1);
+      return;
+    }
+    if (key === shortcutPreferences.keys.prev.toLowerCase()) {
+      event.preventDefault();
+      stepCardFocus(-1);
+      return;
+    }
+    if (key === shortcutPreferences.keys.open.toLowerCase()) {
+      event.preventDefault();
+      openShortcutTarget();
+      return;
+    }
+    if (key === shortcutPreferences.keys.save.toLowerCase()) {
+      event.preventDefault();
+      saveShortcutTarget();
+      return;
+    }
+    if (event.key === "Home" && focusedCardElement()) {
+      event.preventDefault();
+      focusCardAtIndex(0);
+      return;
+    }
+    if (event.key === "End" && focusedCardElement()) {
+      event.preventDefault();
+      focusCardAtIndex(visibleCards().length - 1);
+    }
+  });
+
   if (viewMoreButton) {
     viewMoreButton.addEventListener("click", async () => {
       if (feedLoading) return;
@@ -5993,7 +6472,7 @@
         const data = cardDataFromCard(card);
         if (!data || !isHttpUrl(data.url)) return;
         event.preventDefault();
-        openArticlePreview(data);
+        openArticlePreview(data, { trigger: card });
         return;
       }
 
@@ -6126,6 +6605,7 @@
   syncDensityOptions();
   syncArticlePreviewOption();
   syncMermaidOption();
+  syncShortcutControls();
   applyArticlePreviewEnabledState();
   syncBookmarksOption();
   activateConfigTab("appearance");
