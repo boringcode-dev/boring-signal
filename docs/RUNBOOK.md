@@ -146,9 +146,26 @@ Interpreting `GET /api/feeds`:
   `UPDATE feeds SET enabled = 0 WHERE id = ?`.
 
 Deleting a feed (`DELETE /api/feeds/:id`) removes its `items`, `sync_state`,
-and refresh-lock rows in the same D1 batch as the feed row. A queued refresh
-message for a just-deleted feed is dead-lettered as `invalid_message` on the
-next delivery; that is expected.
+refresh-lock, and cached-icon rows in the same D1 batch as the feed row. A
+queued refresh message for a just-deleted feed is dead-lettered as
+`invalid_message` on the next delivery; that is expected.
+
+**Feed icons.** `/feed-icons/<id>` fetches the feed site's `/favicon.ico` on
+the first request, stores the raster bytes in `feed_icons`
+(`0013_feed_icons.sql`, 100 KB cap), and serves them with
+`Cache-Control: public, max-age=2592000, immutable` plus a matching edge-cache
+entry. SVG and non-image responses, oversized bodies, and upstream errors
+serve the bundled RSS glyph with a one-hour cache so the fetch is retried
+later. After an upstream favicon change, delete the stored row and purge
+`https://<deployment>/feed-icons/<id>` (dashboard → Caching → Purge by URL);
+the next cache-miss fetches the new icon. Browsers that already cached the
+old copy keep it until its 30-day `max-age` expires, so they need a hard
+refresh to see the change immediately.
+
+```bash
+npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
+  --command "DELETE FROM feed_icons WHERE feed_id = 2"
+```
 
 Common failures:
 

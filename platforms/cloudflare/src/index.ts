@@ -15,6 +15,7 @@ import {
 } from "../../../core/service.ts";
 import type { SearchMode } from "../../../core/search.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
+import { RssSource } from "../../../core/sources/rss.ts";
 import type { FeedRecord } from "../../../core/domain.ts";
 import {
   discoverFeedLinks,
@@ -146,6 +147,10 @@ import {
 } from "./refreshRunner.ts";
 import { loadSourceRegistry } from "./registry.ts";
 import { sourceIconPath } from "./sourceIcons.ts";
+import {
+  FEED_FALLBACK_ICON,
+  handleFeedIconRequest,
+} from "./feedIcons.ts";
 import {
   recordSourceHealthTransitions,
   recordUnrecordedRefreshFailures,
@@ -458,6 +463,27 @@ async function routeRequest(
       repo,
       sources: await getSources(),
       version: currentAppVersion(env),
+    });
+  }
+  const feedIconMatch = /^\/feed-icons\/(\d+)$/.exec(url.pathname);
+  if (feedIconMatch) {
+    if (request.method !== "GET") return methodNotAllowed("GET");
+    return handleFeedIconRequest(Number(feedIconMatch[1]), {
+      store: repo,
+      resolveIconUrl: async (feedId) => {
+        const feed = (await repo.listFeeds()).find((row) => row.id === feedId);
+        return feed ? (new RssSource(feed).iconUrl() ?? null) : null;
+      },
+      // Local dev pins APP_VERSION to "dev"; skipping the edge cache there
+      // keeps icon changes visible without clearing wrangler's cache.
+      cache: currentAppVersion(env) === "dev" ? null : caches.default,
+      cacheRequest: new Request(`${url.origin}${url.pathname}`, {
+        method: "GET",
+      }),
+      loadFallback: () => loadFallbackIcon(env),
+      userAgent: loadConfig(env).userAgent,
+      onEvent: (event, fields) =>
+        console.warn(JSON.stringify({ event, ...fields })),
     });
   }
   if (url.pathname === "/api/feeds") {
@@ -1909,6 +1935,29 @@ async function loadNotificationEntries(
 // ASSETS binding (the files stay the single source of truth) and reused by
 // every subsequent render.
 const inlineAssetCache = new Map<string, Promise<string>>();
+
+// The bundled RSS glyph, read once per isolate for the feed-icon route's
+// upstream-failure fallback.
+let fallbackFeedIconBytes: Promise<ArrayBuffer> | null = null;
+
+function loadFallbackIcon(env: Env): Promise<ArrayBuffer> {
+  fallbackFeedIconBytes ??= env.ASSETS.fetch(
+    `https://signal-internal.invalid${FEED_FALLBACK_ICON}`,
+  )
+    .then((response) => {
+      if (!response.ok) {
+        throw new Error(
+          `asset ${FEED_FALLBACK_ICON} returned ${response.status}`,
+        );
+      }
+      return response.arrayBuffer();
+    })
+    .catch((error) => {
+      fallbackFeedIconBytes = null;
+      throw error;
+    });
+  return fallbackFeedIconBytes;
+}
 
 function loadInlineAsset(env: Env, path: string): Promise<string> {
   let pending = inlineAssetCache.get(path);

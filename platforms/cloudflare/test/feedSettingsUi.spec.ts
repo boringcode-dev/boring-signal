@@ -285,7 +285,7 @@ describe("Settings → Sources feed management", () => {
     expect(row.textContent).toContain(HOSTILE_TITLE);
     expect(
       row.querySelector("img.source-icon-image--feed").getAttribute("src"),
-    ).toBe("https://discovered.example.com/favicon.ico");
+    ).toBe("/feed-icons/1");
     // Status is a compact inline meta, not a second line of copy.
     expect(row.querySelector(".feed-row-meta").textContent).toContain("New");
     expect(row.querySelector(".config-option-copy")).toBeNull();
@@ -368,7 +368,7 @@ describe("Settings → Sources feed management", () => {
     expect(row.textContent).toContain(HOSTILE_TITLE);
     expect(
       row.querySelector("img.source-icon-image--feed").getAttribute("src"),
-    ).toBe("https://opml.example.com/favicon.ico");
+    ).toBe("/feed-icons/1");
     // Status is a compact inline meta, not a second line of copy.
     expect(row.querySelector(".feed-row-meta").textContent).toContain("New");
     expect(row.querySelector(".config-option-copy")).toBeNull();

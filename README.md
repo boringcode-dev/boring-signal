@@ -50,7 +50,7 @@ npx lighthouse https://signal.boringcode.dev --view
   - Hacker News
   - GitHub Trending
   - Hugging Face Trending Papers
-- **Custom RSS/Atom feeds** — add up to 20 per instance in Settings → Sources by pasting a feed URL or a site URL (the feed link is discovered from `<link rel="alternate">`), or import an OPML file; each feed appears as a source filter with its site's favicon, refreshes on the hourly queue with `If-None-Match`/`If-Modified-Since` (a `304` leaves stored items untouched), and records its own `last_error` without affecting the built-ins. The same operations are available through `POST /api/feeds`, `POST /api/feeds/discover`, and `POST /api/feeds/opml`
+- **Custom RSS/Atom feeds** — add up to 20 per instance in Settings → Sources by pasting a feed URL or a site URL (the feed link is discovered from `<link rel="alternate">`), or import an OPML file; each feed appears as a source filter with its site's favicon (fetched once, stored in D1, and served at `/feed-icons/<id>` with a long browser cache), refreshes on the hourly queue with `If-None-Match`/`If-Modified-Since` (a `304` leaves stored items untouched), and records its own `last_error` without affecting the built-ins. The same operations are available through `POST /api/feeds`, `POST /api/feeds/discover`, and `POST /api/feeds/opml`
 - **Persistent edge storage** with Cloudflare D1
 - **Published feeds** in RSS 2.0 (`/feed.xml`), Atom (`/feed.atom`), and JSON Feed 1.1 (`/feed.json`), plus per-source variants under `/feed/<source>.xml|.atom|.json`; entries use stable permalink GUIDs, absolute URLs, `ETag`/`Last-Modified` seeded from the last successful refresh, edge caching, and optional WebSub hub advertisement
 - **Server-rendered item permalinks** at `/item/:source/:externalId` with canonical URLs, Open Graph tags, and schema.org JSON-LD (`Article` or `DiscussionForumPosting`)
@@ -374,7 +374,11 @@ Lists the user-managed RSS/Atom feeds: `id`, `source` (`feed:<id>`), `url`, `tit
 
 Adds a feed from `{"url": "...", "title": "..."}`. The URL must pass the same public-http(s) policy as article previews: no credentials, no non-standard ports, and no loopback/private/link-local hosts. Adding an already-configured URL returns the existing row. A newly created feed is enqueued for an immediate refresh through `REFRESH_QUEUE`; `refresh_enqueued: false` (plus a `warning`) means the send failed and the next hourly run will retry. Returns `201` when created, `200` for an existing URL, `409` when the 20-feed cap is reached, and `400` for an invalid URL. Mutations are limited to 30 per minute per IP, and a browser request from another origin is rejected with `403`, so a third-party page cannot change the instance's feeds. There is no authentication: a non-browser client that can reach the instance can manage feeds, so public deployments should add access control at the edge (see `docs/RUNBOOK.md`).
 
-`DELETE /api/feeds/:id` removes a feed together with its stored items, `sync_state` row, and refresh lock.
+`DELETE /api/feeds/:id` removes a feed together with its stored items, `sync_state` row, refresh lock, and cached icon.
+
+### `GET /feed-icons/:id`
+
+Serves a user feed's site icon. The first request per feed fetches the site's conventional `/favicon.ico` server-side (same public-http(s) policy and 5-second timeout as feed discovery), stores the bytes in D1, and serves them with `Cache-Control: public, max-age=2592000, immutable`; later requests come from the browser cache, then Cloudflare's edge cache, then D1. Raster formats only — an SVG or non-image response falls back to the bundled RSS glyph with a one-hour cache so a later upstream fix is picked up.
 
 ### `POST /api/feeds/discover`
 
