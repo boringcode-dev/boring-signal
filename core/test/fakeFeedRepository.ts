@@ -1,6 +1,8 @@
 import type {
   DigestRecord,
   FeedItem,
+  FeedSort,
+  ItemStatObservation,
   SourceErrorKind,
   SyncState,
 } from "../domain.ts";
@@ -42,6 +44,14 @@ export class FakeFeedRepository implements FeedRepository {
   readonly listEmbeddedKeysCalls: ListEmbeddedKeysCall[] = [];
   readonly listClusterPoolCalls: number[] = [];
   readonly updateClusterCalls: ClusterUpdate[][] = [];
+  readonly statHistoryCalls: Array<{
+    source: string;
+    externalIds: string[];
+    sinceIso: string;
+  }> = [];
+  /** Keyed by `"<source> <externalId>"`. */
+  readonly statHistory = new Map<string, ItemStatObservation[]>();
+  statHistoryError: Error | null = null;
   private readonly embeddedKeys: Set<string>;
   private readonly clusterEmbeddings: Map<string, number[]>;
 
@@ -95,8 +105,34 @@ export class FakeFeedRepository implements FeedRepository {
     return null;
   }
 
-  async listFeedItems(): Promise<FeedItem[]> {
+  async listFeedItems(
+    _limit?: number,
+    _offset?: number,
+    _source?: string,
+    _sources?: string[],
+    _searchQuery?: string,
+    _sort: FeedSort = "date",
+  ): Promise<FeedItem[]> {
     return [];
+  }
+
+  async listItemStatHistory(
+    source: string,
+    externalIds: string[],
+    sinceIso: string,
+  ): Promise<Map<string, ItemStatObservation[]>> {
+    this.statHistoryCalls.push({
+      source,
+      externalIds: [...externalIds],
+      sinceIso,
+    });
+    if (this.statHistoryError) throw this.statHistoryError;
+    const out = new Map<string, ItemStatObservation[]>();
+    for (const externalId of externalIds) {
+      const history = this.statHistory.get(`${source} ${externalId}`);
+      if (history) out.set(externalId, history);
+    }
+    return out;
   }
 
   async countTotalItems(): Promise<number> {

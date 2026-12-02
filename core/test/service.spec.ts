@@ -45,14 +45,13 @@ describe("buildCards", () => {
     );
   });
 
-  it("formats github stars/today/forks with thousands separators and a fallback suffix", () => {
+  it("formats github stars/forks with thousands separators and a fallback suffix", () => {
     const [card] = buildCards(
       [
         item({
           source: "github",
           metadata: {
             total_stars: 12345,
-            stars_today: 67,
             forks: 8,
             language: "Go",
           },
@@ -61,8 +60,30 @@ describe("buildCards", () => {
       0,
     );
     expect(card!.brief).toBe(
-      "12,345 stars · 67 today · 8 forks - Trending Go repository on GitHub",
+      "12,345 stars · 8 forks - Trending Go repository on GitHub",
     );
+  });
+
+  it("attaches GitHub momentum deltas to the card without putting them in the brief", () => {
+    const [card] = buildCards(
+      [
+        item({
+          source: "github",
+          metadata: { total_stars: 2000, stars_24h: 67, stars_7d: 312 },
+        }),
+      ],
+      0,
+    );
+    expect(card!.momentum).toEqual({ d24: 67, d7d: 312 });
+    expect(card!.brief).toBe("2,000 stars - Trending repository on GitHub");
+  });
+
+  it("omits the momentum field when no deltas are stored", () => {
+    const [card] = buildCards(
+      [item({ source: "github", metadata: { total_stars: 2000 } })],
+      0,
+    );
+    expect(card!.momentum).toBeUndefined();
   });
 
   it("formats huggingface upvotes and falls back to author then a generic suffix", () => {
@@ -163,11 +184,14 @@ describe("buildErrors", () => {
   });
 });
 
-function fakeSource(fetch: () => Promise<FeedItem[]>): Source {
+function fakeSource(
+  fetch: () => Promise<FeedItem[]>,
+  key = "hackernews",
+): Source {
   return {
-    key: () => "hackernews",
-    label: () => "Hacker News",
-    homepageUrl: () => "https://news.ycombinator.com",
+    key: () => key,
+    label: () => key,
+    homepageUrl: () => `https://example.com/${key}`,
     fetch,
   };
 }
@@ -259,6 +283,109 @@ describe("refreshOne with embeddings", () => {
     expect(repo.saveSnapshotCalls).toHaveLength(0);
     expect(repo.recordFailureCalls).toHaveLength(1);
     expect(repo.recordFailureCalls[0]!.errorKind).toBe("parse_error");
+  });
+});
+
+describe("refreshOne momentum", () => {
+  const HOUR_MS = 60 * 60 * 1000;
+
+  function observation(hoursAgo: number, value: number) {
+    return {
+      observedAt: new Date(Date.now() - hoursAgo * HOUR_MS).toISOString(),
+      value,
+    };
+  }
+
+  it("derives GitHub star deltas and velocity from stored observations", async () => {
+    const repoItem = item({
+      source: "github",
+      externalId: "acme/tool",
+      title: "acme/tool",
+      metadata: { total_stars: 2142 },
+      score: 2142,
+    });
+    const repo = new FakeFeedRepository();
+    repo.statHistory.set("github acme/tool", [
+      observation(26, 2000),
+      observation(24 * 7 + 2, 1500),
+    ]);
+    const embedder = new FakeEmbedder((texts) => texts.map(() => [1, 0]));
+
+    const outcome = await refreshOne(
+      fakeSource(async () => [repoItem], "github"),
+      repo,
+      embedder,
+    );
+
+    expect(outcome.ok).toBe(true);
+    const saved = repo.saveSnapshotCalls[0]!.items[0]!;
+    expect(saved.metadata.stars_24h).toBe(142);
+    expect(saved.metadata.stars_7d).toBe(642);
+    expect(saved.metadata.star_velocity).toBe(142);
+    expect(repo.statHistoryCalls).toHaveLength(1);
+    expect(repo.statHistoryCalls[0]!.source).toBe("github");
+    expect(repo.statHistoryCalls[0]!.externalIds).toEqual(["acme/tool"]);
+  });
+
+  it("applies the same snapshot deltas to Hacker News points", async () => {
+    const story = item({
+      source: "hackernews",
+      externalId: "123",
+      score: 120,
+    });
+    const repo = new FakeFeedRepository();
+    repo.statHistory.set("hackernews 123", [observation(26, 100)]);
+    const embedder = new FakeEmbedder((texts) => texts.map(() => [1, 0]));
+
+    const outcome = await refreshOne(
+      fakeSource(async () => [story]),
+      repo,
+      embedder,
+    );
+
+    expect(outcome.ok).toBe(true);
+    const saved = repo.saveSnapshotCalls[0]!.items[0]!;
+    expect(saved.metadata.points_24h).toBe(20);
+    expect(saved.metadata.points_velocity).toBe(20);
+    expect(saved.metadata.points_7d).toBeUndefined();
+  });
+
+  it("still saves the snapshot when the history read fails", async () => {
+    const repoItem = item({
+      source: "github",
+      externalId: "acme/tool",
+      title: "acme/tool",
+      metadata: { total_stars: 2142 },
+    });
+    const repo = new FakeFeedRepository();
+    repo.statHistoryError = new Error("d1 unavailable");
+    const embedder = new FakeEmbedder((texts) => texts.map(() => [1, 0]));
+
+    const outcome = await refreshOne(
+      fakeSource(async () => [repoItem], "github"),
+      repo,
+      embedder,
+    );
+
+    expect(outcome.ok).toBe(true);
+    const saved = repo.saveSnapshotCalls[0]!.items[0]!;
+    expect(saved.metadata.stars_24h).toBeUndefined();
+    expect(saved.metadata.star_velocity).toBeUndefined();
+  });
+
+  it("skips the history read for sources without a tracked value", async () => {
+    const repo = new FakeFeedRepository();
+    const embedder = new FakeEmbedder((texts) => texts.map(() => [1, 0]));
+
+    await refreshOne(
+      fakeSource(async () => [
+        item({ source: "huggingface", externalId: "2401.00001" }),
+      ]),
+      repo,
+      embedder,
+    );
+
+    expect(repo.statHistoryCalls).toHaveLength(0);
   });
 });
 

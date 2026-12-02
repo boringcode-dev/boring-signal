@@ -58,7 +58,7 @@ npx lighthouse https://signal.boringcode.dev --view
 - **Server-backed incremental loading**: first page loads 12 items, first-load bootstrap/filter/search/refresh show a toast-based loading state, and `View more` appends more items in place
 - **Source-aware card summaries**
   - Hacker News cards show **points** and **comments**
-  - GitHub cards show **stars**, **today's stars**, and **forks**
+  - GitHub cards show **stars**, a **Δ24h/Δ7d star-momentum badge** computed from stored refresh snapshots, and **forks**
   - GitHub repo titles are normalized to canonical `owner/repo` form from the repo URL path
   - Hugging Face cards show **upvotes**
   - published/fetched dates are formatted in the browser locale while preserving the stored UTC calendar date
@@ -309,6 +309,7 @@ Query params:
 - `source` — optional source filter (`hackernews`, `github`, `huggingface`)
 - `sources` — optional comma-separated aggregate source set used when the client wants the `All` view scoped to enabled sources (for example `hackernews,github`)
 - `q` — optional case-insensitive search query across title, summary, author, URL host/path, and stored metadata
+- `sort` — `date` (default) or `momentum`; momentum ranks by GitHub `star_velocity` and Hacker News `points_velocity` from stored snapshot deltas, falling back to date order for items without velocity
 - `limit` — page size
 - `offset` — pagination offset
 
@@ -380,7 +381,7 @@ Each fetch:
 - updates refresh state in `sync_state`, including the classified failure kind, consecutive failure count, and last derived health state
 - preserves older items already in the database
 
-The UI/API render items from the full stored set, ordered by article date descending.
+The UI/API render items from the full stored set, ordered by article date descending by default; `?sort=momentum` ranks by star/point velocity from stored snapshot deltas and uses the date order as its tiebreak.
 
 Presentation-layer note:
 
@@ -388,7 +389,7 @@ Presentation-layer note:
 - the card-building layer turns that metadata into user-visible summary lines
 - current rendered metrics are:
   - Hacker News: points and comments
-  - GitHub: stars, today, forks
+  - GitHub: stars, Δ24h/Δ7d momentum, forks
   - Hugging Face Papers: upvotes
 - source icons are not embedded in the brief text itself
 - the current card layout renders the real source icon inline before the host/domain line

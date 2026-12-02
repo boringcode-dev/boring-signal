@@ -7,7 +7,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FeedItem } from "../../../core/domain.ts";
+import type { FeedItem, FeedSort } from "../../../core/domain.ts";
 import { collapseClusterItems } from "../../../core/personalize/cluster.ts";
 import {
   fetchedAtForView,
@@ -67,7 +67,7 @@ const ROWS: FixtureRow[] = [
     score: 120,
     published_at: "2026-11-20T10:00:00.000Z",
     source_rank: 1,
-    metadata_json: '{"comments_count":10}',
+    metadata_json: '{"comments_count":10,"points_velocity":60}',
     first_seen_at: "2026-11-20T11:00:00.000Z",
     last_seen_at: "2026-11-20T11:00:00.000Z",
     cluster_id: "cluster:hackernews:hn-100",
@@ -80,6 +80,7 @@ const ROWS: FixtureRow[] = [
     title: "Go generics",
     published_at: "2026-11-20T10:00:00.000Z",
     source_rank: 2,
+    metadata_json: '{"points_velocity":2}',
     first_seen_at: "2026-11-21T09:00:00.000Z",
     last_seen_at: "2026-11-21T09:00:00.000Z",
   }),
@@ -108,6 +109,7 @@ const ROWS: FixtureRow[] = [
     title: "rust-lang/rust",
     url: "https://github.com/rust-lang/rust",
     source_rank: 1,
+    metadata_json: '{"star_velocity":120}',
     first_seen_at: "2026-11-10T06:00:00.000Z",
     last_seen_at: "2026-11-28T06:00:00.000Z",
   }),
@@ -117,6 +119,7 @@ const ROWS: FixtureRow[] = [
     title: "golang/go",
     url: "https://github.com/golang/go",
     source_rank: 2,
+    metadata_json: '{"star_velocity":5}',
     first_seen_at: "2026-11-25T06:00:00.000Z",
     last_seen_at: "2026-11-25T06:00:00.000Z",
   }),
@@ -137,6 +140,7 @@ const ROWS: FixtureRow[] = [
     url: "https://github.com/vercel/next.js",
     published_at: "2026-11-26T06:00:00.000Z",
     source_rank: 4,
+    metadata_json: '{"star_velocity":400}',
     first_seen_at: "2026-11-12T06:00:00.000Z",
     last_seen_at: "2026-11-26T06:00:00.000Z",
   }),
@@ -278,10 +282,12 @@ function inMemoryPage(
   searchQuery: string,
   limit: number,
   offset: number,
+  sort: FeedSort = "date",
 ): FeedItem[] {
   const items = ROWS.map((row) => toFeedItem(row, source));
   const ordered = sortFeedItems(
     filterFeedItems(items, source, sources, searchQuery),
+    sort,
   );
   // The All view collapses to one card per cluster; explicit views keep
   // every row.
@@ -296,6 +302,7 @@ interface FeedQueryCase {
   searchQuery: string;
   limit: number;
   offset: number;
+  sort?: FeedSort;
 }
 
 const CASES: FeedQueryCase[] = [
@@ -395,6 +402,42 @@ const CASES: FeedQueryCase[] = [
     limit: 10,
     offset: 0,
   },
+  {
+    name: "momentum across all sources",
+    source: "",
+    sources: [],
+    searchQuery: "",
+    limit: 5,
+    offset: 0,
+    sort: "momentum",
+  },
+  {
+    name: "momentum paginates",
+    source: "",
+    sources: [],
+    searchQuery: "",
+    limit: 3,
+    offset: 3,
+    sort: "momentum",
+  },
+  {
+    name: "momentum within the GitHub view",
+    source: "github",
+    sources: [],
+    searchQuery: "",
+    limit: 10,
+    offset: 0,
+    sort: "momentum",
+  },
+  {
+    name: "momentum honors search",
+    source: "",
+    sources: [],
+    searchQuery: "rust",
+    limit: 10,
+    offset: 0,
+    sort: "momentum",
+  },
 ];
 
 describe("D1Repository.listFeedItems", () => {
@@ -419,6 +462,7 @@ describe("D1Repository.listFeedItems", () => {
         testCase.source,
         testCase.sources,
         testCase.searchQuery,
+        testCase.sort,
       );
       expect(actual).toEqual(
         inMemoryPage(
@@ -427,6 +471,7 @@ describe("D1Repository.listFeedItems", () => {
           testCase.searchQuery,
           testCase.limit,
           testCase.offset,
+          testCase.sort,
         ),
       );
     });
@@ -439,6 +484,29 @@ describe("D1Repository.listFeedItems", () => {
       paged.push(...page.map((item) => `${item.source}:${item.externalId}`));
     }
     const whole = await repo.listFeedItems(0, 0, "", [], "");
+    expect(paged).toEqual(
+      whole.map((item) => `${item.source}:${item.externalId}`),
+    );
+  });
+
+  it("ranks momentum before unranked items and falls back to date order", async () => {
+    const page = await repo.listFeedItems(10, 0, "github", [], "", "momentum");
+    expect(page.map((item) => item.externalId)).toEqual([
+      "gh-103",
+      "gh-100",
+      "gh-101",
+      "gh-102",
+      "gh-104",
+    ]);
+  });
+
+  it("keeps momentum pagination stable across page sizes", async () => {
+    const paged: string[] = [];
+    for (let offset = 0; offset < ROWS.length; offset += 3) {
+      const page = await repo.listFeedItems(3, offset, "", [], "", "momentum");
+      paged.push(...page.map((item) => `${item.source}:${item.externalId}`));
+    }
+    const whole = await repo.listFeedItems(0, 0, "", [], "", "momentum");
     expect(paged).toEqual(
       whole.map((item) => `${item.source}:${item.externalId}`),
     );

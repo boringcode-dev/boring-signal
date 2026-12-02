@@ -20,6 +20,7 @@ function renderPage(
     currentSource: "all",
     searchQuery: "",
     searchOpen: false,
+    sort: "date",
     emptyMessage: "No items yet.",
     pageSize: 12,
     hasNext: false,
@@ -102,6 +103,7 @@ describe("renderIndexPage", () => {
       currentSource: "all",
       searchQuery: "",
       searchOpen: false,
+      sort: "date",
       emptyMessage: "No items yet.",
       pageSize: 12,
       hasNext: false,
@@ -184,6 +186,51 @@ describe("renderIndexPage", () => {
     const html = renderPage([card]);
     expect(html).not.toContain("data-duplicates-toggle");
     expect(html).not.toContain("item-duplicates");
+    expect(html).not.toContain("item-momentum");
+  });
+
+  it("renders the GitHub Δ24h/Δ7d momentum badge when deltas exist", () => {
+    const card: CardView = {
+      source: "github",
+      index: 1,
+      title: "acme/repo",
+      url: "https://github.com/acme/repo",
+      briefDateKind: "",
+      host: "github.com",
+      alsoOn: [],
+      duplicates: [],
+      momentum: { d24: 67, d7d: 312 },
+    };
+    const html = renderPage([card]);
+    expect(html).toContain('class="item-momentum"');
+    expect(html).toContain("Δ +67/24h · +312/7d");
+    expect(html).toContain("Star momentum: +67 in 24h, +312 in 7d");
+  });
+
+  it("renders the momentum sort toggle and its pressed state", () => {
+    expect(renderPage()).toContain("data-sort-toggle");
+    expect(renderPage()).toContain('data-sort="date"');
+    const momentumHtml = renderIndexPage({
+      cards: [],
+      errors: [],
+      sourceFilters: [],
+      currentSource: "all",
+      searchQuery: "",
+      searchOpen: false,
+      sort: "momentum",
+      emptyMessage: "No items yet.",
+      pageSize: 12,
+      hasNext: false,
+      currentYear: 2026,
+      canonicalUrl: "https://example.com/?sort=momentum",
+      socialImageUrl: "https://example.com/og.png",
+      appVersion: "test",
+      inlineCss: ":root{}",
+      themeInitScript: "",
+      nonce: "test-nonce",
+    });
+    expect(momentumHtml).toContain('data-sort="momentum"');
+    expect(momentumHtml).toContain('aria-pressed="true"');
   });
 
   it("uses the signal brand in browser and installed-app metadata", () => {

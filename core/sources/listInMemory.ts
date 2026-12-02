@@ -9,7 +9,8 @@
 // with sortFeedItems), while listFeedItemsForRanking and a future KV-backed
 // adapter (no SQL available) still use these helpers.
 
-import type { FeedItem } from "../domain.ts";
+import type { FeedItem, FeedSort } from "../domain.ts";
+import { momentumRankValue } from "../momentum.ts";
 
 /**
  * The explicit GitHub view exposes `last_seen_at` as the card's fetched date,
@@ -39,22 +40,38 @@ function effectiveSortTimeMs(item: FeedItem): number {
  * asc, then external id asc. Array.prototype.sort is stable since ES2019,
  * matching Go's SliceStable guarantee.
  */
-export function sortFeedItems(items: FeedItem[]): FeedItem[] {
-  return [...items].sort((a, b) => {
-    const aTime = effectiveSortTimeMs(a);
-    const bTime = effectiveSortTimeMs(b);
-    if (aTime !== bTime) return bTime - aTime;
+function compareFeedItems(a: FeedItem, b: FeedItem): number {
+  const aTime = effectiveSortTimeMs(a);
+  const bTime = effectiveSortTimeMs(b);
+  if (aTime !== bTime) return bTime - aTime;
 
-    const aFetched = a.fetchedAt ? Date.parse(a.fetchedAt) : 0;
-    const bFetched = b.fetchedAt ? Date.parse(b.fetchedAt) : 0;
-    if (aFetched !== bFetched) return bFetched - aFetched;
+  const aFetched = a.fetchedAt ? Date.parse(a.fetchedAt) : 0;
+  const bFetched = b.fetchedAt ? Date.parse(b.fetchedAt) : 0;
+  if (aFetched !== bFetched) return bFetched - aFetched;
 
-    if (a.sourceRank !== b.sourceRank) return a.sourceRank - b.sourceRank;
-    if (a.source !== b.source) return a.source < b.source ? -1 : 1;
-    if (a.externalId !== b.externalId)
-      return a.externalId < b.externalId ? -1 : 1;
-    return 0;
-  });
+  if (a.sourceRank !== b.sourceRank) return a.sourceRank - b.sourceRank;
+  if (a.source !== b.source) return a.source < b.source ? -1 : 1;
+  if (a.externalId !== b.externalId)
+    return a.externalId < b.externalId ? -1 : 1;
+  return 0;
+}
+
+/**
+ * `date` matches sqlite.go; `momentum` ranks by stored star/point velocity
+ * first and then falls back to the date comparator for equal velocities —
+ * the same expression order as the D1 adapter's momentum ORDER BY.
+ */
+export function sortFeedItems(
+  items: FeedItem[],
+  sort: FeedSort = "date",
+): FeedItem[] {
+  if (sort === "momentum") {
+    return [...items].sort((a, b) => {
+      const velocity = momentumRankValue(b) - momentumRankValue(a);
+      return velocity !== 0 ? velocity : compareFeedItems(a, b);
+    });
+  }
+  return [...items].sort(compareFeedItems);
 }
 
 export function paginate<T>(items: T[], limit: number, offset: number): T[] {

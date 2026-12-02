@@ -2880,6 +2880,19 @@ body.is-dialog-open {
   min-width: 0;
 }
 
+/* GitHub star momentum (#43): Δ24h/Δ7d deltas from stored snapshots. */
+.item-momentum {
+  flex: 0 0 auto;
+  padding: 0.08rem 0.36rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
 .item-actions {
   display: inline-flex;
   align-items: center;

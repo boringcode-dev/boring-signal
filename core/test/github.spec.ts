@@ -38,13 +38,44 @@ describe("parseGitHubTrending", () => {
     expect(item.metadata.language).toBe("Swift");
     expect(item.metadata.total_stars).toBe(2142);
     expect(item.metadata.forks).toBe(207);
-    expect(item.metadata.stars_today).toBe(756);
-    expect(item.score).toBe(756);
+    // The scraped "stars today" text is ignored; velocity comes from stored
+    // snapshots (core/momentum.ts) instead.
+    expect(item.metadata.stars_today).toBeUndefined();
+    expect(item.score).toBe(2142);
     expect(item.sourceRank).toBe(1);
+  });
+
+  it("renders items without a stargazers count and without velocity fields", () => {
+    const payload = `
+    <article class="Box-row">
+      <h2><a href="/acme/tool">acme/tool</a></h2>
+      <p>A tool</p>
+    </article>`;
+
+    const [item] = parseGitHubTrending(payload);
+    expect(item!.metadata.total_stars).toBeUndefined();
+    expect(item!.metadata.stars_24h).toBeUndefined();
+    expect(item!.score).toBeUndefined();
   });
 });
 
 describe("gitHubTrendingSource", () => {
+  it("fetches only the trending page and makes no per-repo stargazer calls", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", async () => {
+      calls += 1;
+      return new Response(
+        `<article class="Box-row"><h2><a href="/acme/tool">acme/tool</a></h2><a href="/acme/tool/stargazers">1,000</a></article>`,
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
+    });
+
+    const items = await gitHubTrendingSource.fetch();
+
+    expect(calls).toBe(1);
+    expect(items[0]!.metadata.total_stars).toBe(1000);
+  });
+
   it("reports a concise message when GitHub rate-limits the source", async () => {
     vi.useFakeTimers();
     let calls = 0;

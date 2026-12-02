@@ -32,6 +32,7 @@ Query parameters:
 - source (optional): hackernews | github | huggingface
 - sources (optional): comma-separated aggregate set, e.g. hackernews,github
 - q (optional): case-insensitive multi-term search across title, summary, author, URL, and stored metadata
+- sort (optional): date (default) | momentum (GitHub star / Hacker News point velocity from stored snapshots)
 - limit (optional): integer 1-100; default 12
 - offset (optional): integer >= 0; default 0
 
@@ -42,6 +43,7 @@ Response (item objects are shared with the MCP tools):
       "source": "all",
       "sources": [],
       "query": "",
+      "sort": "date",
       "offset": 0,
       "limit": 12,
       "has_next": false,
@@ -59,6 +61,7 @@ Response (item objects are shared with the MCP tools):
           "brief_date_kind": "published",
           "host": "example.com",
           "also_on": ["github"],
+          "momentum": null,
           "duplicates": []
         }
       ]

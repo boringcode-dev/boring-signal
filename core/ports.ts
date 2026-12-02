@@ -8,6 +8,8 @@
 import type {
   DigestRecord,
   FeedItem,
+  FeedSort,
+  ItemStatObservation,
   SourceErrorKind,
   SyncState,
 } from "./domain.ts";
@@ -53,13 +55,29 @@ export interface FeedRepository {
    * findItemByUrl it only ever answers from stored rows.
    */
   findItemByKey(source: string, externalId: string): Promise<FeedItem | null>;
+  /**
+   * `sort` defaults to the reverse-chronological order. `momentum` ranks by
+   * the velocity fields core/momentum.ts stores in item metadata and uses the
+   * date order as its tiebreak.
+   */
   listFeedItems(
     limit: number,
     offset: number,
     source: string,
     sources: string[],
     searchQuery: string,
+    sort?: FeedSort,
   ): Promise<FeedItem[]>;
+  /**
+   * Observations for `externalIds` recorded at or after `sinceIso`, ascending
+   * by time. Missing items are absent from the map, never an error — the
+   * caller treats "no history" as "no delta yet".
+   */
+  listItemStatHistory(
+    source: string,
+    externalIds: string[],
+    sinceIso: string,
+  ): Promise<Map<string, ItemStatObservation[]>>;
   countTotalItems(): Promise<number>;
   /**
    * Deletes all but the `maxPerSource` most recent items per source (same

@@ -83,6 +83,26 @@ export interface RefreshOutcome {
   error?: string;
 }
 
+/**
+ * Feed ordering. `date` is the default reverse-chronological order;
+ * `momentum` ranks by recent star/point velocity (see core/momentum.ts) and
+ * falls back to the date order for items with no velocity yet.
+ */
+export type FeedSort = "date" | "momentum";
+
+/** One stored numeric observation for an item (GitHub total stars, HN
+ * points), recorded once per successful refresh. */
+export interface ItemStatObservation {
+  observedAt: string;
+  value: number;
+}
+
+/** Recent GitHub star deltas attached to a card for the momentum badge. */
+export interface CardMomentumView {
+  d24?: number;
+  d7d?: number;
+}
+
 export interface DuplicateView {
   source: string;
   title: string;
@@ -107,6 +127,8 @@ export interface CardView {
   alsoOn: string[];
   /** Cluster members hidden by the All view's collapse. */
   duplicates: DuplicateView[];
+  /** GitHub star deltas, when enough snapshot history exists. */
+  momentum?: CardMomentumView;
 }
 
 export interface ErrorView {

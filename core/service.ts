@@ -6,10 +6,17 @@ import type {
   CardView,
   ErrorView,
   FeedItem,
+  FeedSort,
   RefreshOutcome,
   SourceSnapshot,
 } from "./domain.ts";
 import { classifySourceError } from "./health.ts";
+import {
+  applyMomentumDeltas,
+  cardMomentum,
+  MOMENTUM_HISTORY_WINDOW_MS,
+  momentumValue,
+} from "./momentum.ts";
 import type { Embedder, FeedRepository } from "./ports.ts";
 import {
   assignClusters,
@@ -78,6 +85,7 @@ export async function refreshOne(
     );
     return { source: source.key(), ok: false, itemCount: 0, error: message };
   }
+  await applySnapshotMomentum(source.key(), items, repo, attemptedAtIso);
   const embeddings = await embedNewItems(source.key(), items, repo, embedder);
   const pendingClusterUpdates = await assignSnapshotClusters(
     items,
@@ -107,6 +115,36 @@ export async function refreshOne(
     }
   }
   return { source: source.key(), ok: true, itemCount: items.length };
+}
+
+/**
+ * Turns the stored observation history for this snapshot into 24h/7d deltas
+ * before it is saved. Best effort: any read failure leaves the metadata
+ * untouched, so the refresh still saves and cards keep rendering without the
+ * new fields.
+ */
+async function applySnapshotMomentum(
+  sourceKey: string,
+  items: FeedItem[],
+  repo: FeedRepository,
+  nowIso: string,
+): Promise<void> {
+  const tracked = items.filter((item) => momentumValue(item) !== undefined);
+  if (tracked.length === 0) return;
+  try {
+    const now = Date.parse(nowIso);
+    const sinceIso = new Date(now - MOMENTUM_HISTORY_WINDOW_MS).toISOString();
+    const history = await repo.listItemStatHistory(
+      sourceKey,
+      tracked.map((item) => item.externalId),
+      sinceIso,
+    );
+    for (const item of tracked) {
+      applyMomentumDeltas(item, history.get(item.externalId) ?? [], nowIso);
+    }
+  } catch {
+    // History is an enhancement; never fail an otherwise-successful refresh.
+  }
 }
 
 /**
@@ -276,6 +314,7 @@ export async function feedItems(
   source: string,
   sources: string[],
   searchQuery: string,
+  sort: FeedSort = "date",
 ): Promise<{ items: FeedItem[]; hasNext: boolean }> {
   const fetchLimit = limit > 0 ? limit + 1 : limit;
   let items = await repo.listFeedItems(
@@ -284,6 +323,7 @@ export async function feedItems(
     source,
     sources,
     searchQuery,
+    sort,
   );
   let hasNext = false;
   if (limit > 0 && items.length > limit) {
@@ -330,6 +370,12 @@ export function cardsToJson(cards: CardView[]) {
     brief_date_kind: card.briefDateKind,
     host: card.host,
     also_on: card.alsoOn,
+    momentum: card.momentum
+      ? {
+          d24: card.momentum.d24 ?? null,
+          d7d: card.momentum.d7d ?? null,
+        }
+      : null,
     duplicates: card.duplicates.map((duplicate) => ({
       source: duplicate.source,
       title: duplicate.title,
@@ -345,6 +391,7 @@ export function buildCards(items: FeedItem[], offset: number): CardView[] {
     const briefPrefix = cardBriefPrefix(item);
     const briefSuffix = cardBriefSuffix(item);
     const [briefDateIso, briefDateKind] = cardDateParts(item);
+    const momentum = cardMomentum(item);
     const duplicates = (item.duplicates ?? []).map((duplicate) => ({
       source: duplicate.source,
       title: duplicate.title,
@@ -377,6 +424,7 @@ export function buildCards(items: FeedItem[], offset: number): CardView[] {
         ),
       ],
       duplicates,
+      ...(momentum ? { momentum } : {}),
     };
   });
 }
@@ -435,8 +483,6 @@ function cardStatFragments(item: FeedItem): string[] {
     case "github": {
       const stars = metadataInt(item.metadata, "total_stars");
       if (stars != null) fragments.push(`${formatCount(stars)} stars`);
-      const today = metadataInt(item.metadata, "stars_today");
-      if (today != null) fragments.push(`${formatCount(today)} today`);
       const forks = metadataInt(item.metadata, "forks");
       if (forks != null) fragments.push(`${formatCount(forks)} forks`);
       break;
