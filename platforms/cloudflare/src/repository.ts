@@ -508,7 +508,7 @@ export class D1Repository implements FeedRepository {
       .prepare(
         `
       SELECT ${ITEM_COLUMNS} FROM (
-        SELECT ${ITEM_COLUMNS},
+        SELECT ${ITEM_COLUMNS}${sort === "momentum" ? ", velocity" : ""},
           ROW_NUMBER() OVER (
             PARTITION BY coalesce(cluster_id, 'item:' || source || ':' || external_id)
             ORDER BY ${orderBy}
@@ -1558,12 +1558,9 @@ export function feedOrderBySql(
       : "coalesce(published_at, first_seen_at) DESC, first_seen_at DESC, source_rank ASC, source ASC, external_id ASC";
   if (sort !== "momentum") return dateOrder;
   // Must stay in sync with momentumRankValue() in core/momentum.ts: velocity
-  // desc, then the same date tiebreak. The JSON1 expression is evaluated per
-  // row, so the momentum view intentionally gives up an index-only scan.
-  return `coalesce(CASE
-      WHEN source = 'github' THEN json_extract(metadata_json, '$.star_velocity')
-      WHEN source = 'hackernews' THEN json_extract(metadata_json, '$.points_velocity')
-    END, 0) DESC, ${dateOrder}`;
+  // desc, then the same date tiebreak. velocity is generated from the same
+  // metadata fields, so explicit source views can use its index.
+  return `velocity DESC, ${dateOrder}`;
 }
 
 /** Oldest observation kept after each save. The extra day past the 7-day
