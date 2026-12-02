@@ -1658,36 +1658,6 @@
     syncShortcutControls();
   }
 
-  function readShortcutPreferencesFromDialog() {
-    const enabled = shortcutsToggle
-      ? shortcutsToggle.checked
-      : shortcutPreferences.enabled;
-    const keys = {};
-    const seen = new Set();
-    for (const action of shortcutActions) {
-      const input = shortcutInputs.find(
-        (element) => element.dataset.shortcutInput === action,
-      );
-      const value = (input?.value || "").trim();
-      if (!isValidShortcutKey(value)) {
-        showToast(
-          `Use a single character for the ${shortcutActionLabels[action]} shortcut`,
-          "error",
-        );
-        input?.focus();
-        return null;
-      }
-      if (seen.has(value.toLowerCase())) {
-        showToast("Each shortcut needs a different key", "error");
-        input?.focus();
-        return null;
-      }
-      seen.add(value.toLowerCase());
-      keys[action] = value;
-    }
-    return { enabled, keys };
-  }
-
   function loadInstallPromptHidden() {
     try {
       return localStorage.getItem(installPromptHiddenStorageKey) === "true";
@@ -4248,8 +4218,15 @@
       wasOpen &&
       (previewPanel.contains(document.activeElement) ||
         document.activeElement === document.body);
+    const cards = visibleCards();
+    const fallbackCard =
+      cards.length > 0
+        ? cards[Math.min(activeCardIndex, cards.length - 1)]
+        : null;
     const restoreTarget = focusIsInPreview
-      ? previewReturnFocus || visibleCards()[activeCardIndex] || null
+      ? previewReturnFocus?.isConnected
+        ? previewReturnFocus
+        : fallbackCard
       : null;
     previewRequestSequence += 1;
     previewAbortController?.abort();
@@ -4973,6 +4950,7 @@
     { collapseWhenEmpty = false, loadingMessage } = {},
   ) => {
     cancelPendingSearch();
+    activeCardIndex = 0;
     activeQuery = nextQuery;
     searchOpen = Boolean(nextQuery) || (searchOpen && !collapseWhenEmpty);
     renderSearch();
@@ -5822,6 +5800,7 @@
       const nextFilter = button.dataset.filter || "all";
       if (nextFilter === activeFilter) return;
       cancelPendingSearch();
+      activeCardIndex = 0;
       activeFilter = nextFilter;
       activeQuery = currentSearchInputValue();
       searchOpen = searchOpen || Boolean(activeQuery);
@@ -5903,11 +5882,48 @@
     });
   }
 
+  // Keyboard preferences apply immediately, independent of the Settings Save
+  // button, so an invalid key can never block saving the other settings.
+  shortcutsToggle?.addEventListener("change", () => {
+    applyShortcutPreferences({
+      enabled: shortcutsToggle.checked,
+      keys: { ...shortcutPreferences.keys },
+    });
+  });
+
+  shortcutInputs.forEach((input) => {
+    input.addEventListener("change", () => {
+      const action = input.dataset.shortcutInput;
+      if (!action) return;
+      const value = (input.value || "").trim();
+      if (!isValidShortcutKey(value)) {
+        showToast(
+          `Use a single character for the ${shortcutActionLabels[action]} shortcut`,
+          "error",
+        );
+        input.value = shortcutPreferences.keys[action] || "";
+        return;
+      }
+      const duplicate = shortcutActions.find(
+        (other) =>
+          other !== action &&
+          shortcutPreferences.keys[other].toLowerCase() ===
+            value.toLowerCase(),
+      );
+      if (duplicate) {
+        showToast("Each shortcut needs a different key", "error");
+        input.value = shortcutPreferences.keys[action] || "";
+        return;
+      }
+      applyShortcutPreferences({
+        enabled: shortcutPreferences.enabled,
+        keys: { ...shortcutPreferences.keys, [action]: value },
+      });
+    });
+  });
+
   if (configSaveButton) {
     configSaveButton.addEventListener("click", async () => {
-      const nextShortcuts = readShortcutPreferencesFromDialog();
-      if (!nextShortcuts) return;
-      applyShortcutPreferences(nextShortcuts);
       try {
         await applyDialogSettings(
           currentSourceSelection(),
@@ -6222,8 +6238,13 @@
     activeCardIndex = targetIndex;
     applyCardTabStops();
     const card = cards[targetIndex];
-    card.focus({ preventScroll: true });
-    card.scrollIntoView({ block: "nearest" });
+    // The fullscreen mobile preview marks the feed inert; moving the roving
+    // stop is fine, but focusing the inert card would silently no-op and
+    // leave focus in the preview while the active index moved.
+    if (!card.closest("[inert]")) {
+      card.focus({ preventScroll: true });
+      card.scrollIntoView({ block: "nearest" });
+    }
     if (openPreview) {
       const data = cardDataFromCard(card);
       if (data && isHttpUrl(data.url)) {

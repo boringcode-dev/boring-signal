@@ -684,7 +684,7 @@ export function renderIndexPage(data: PageData): string {
         <section class="config-section" aria-labelledby="config-keymap-title">
           <div class="config-section-header">
             <h3 id="config-keymap-title" class="config-section-title">Shortcut keys</h3>
-            <p class="config-section-copy">Use one character per action. Slash and question mark stay fixed.</p>
+            <p class="config-section-copy">Use one character per action. Changes apply immediately; slash and question mark stay fixed.</p>
           </div>
           <div class="shortcut-remap-grid">
             ${shortcutChoices.map(renderShortcutRemap).join("\n            ")}
