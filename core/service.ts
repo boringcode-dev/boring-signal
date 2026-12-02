@@ -14,7 +14,7 @@ import { classifySourceError } from "./health.ts";
 import {
   applyMomentumDeltas,
   cardMomentum,
-  MOMENTUM_HISTORY_WINDOW_MS,
+  momentumBaselineWindows,
   momentumValue,
 } from "./momentum.ts";
 import type { Embedder, FeedRepository } from "./ports.ts";
@@ -162,12 +162,10 @@ async function applySnapshotMomentum(
   const tracked = items.filter((item) => momentumValue(item) !== undefined);
   if (tracked.length === 0) return;
   try {
-    const now = Date.parse(nowIso);
-    const sinceIso = new Date(now - MOMENTUM_HISTORY_WINDOW_MS).toISOString();
     const history = await repo.listItemStatHistory(
       sourceKey,
       tracked.map((item) => item.externalId),
-      sinceIso,
+      momentumBaselineWindows(nowIso),
     );
     for (const item of tracked) {
       applyMomentumDeltas(item, history.get(item.externalId) ?? [], nowIso);

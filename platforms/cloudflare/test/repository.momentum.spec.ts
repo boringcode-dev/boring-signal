@@ -7,6 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FeedItem } from "../../../core/domain.ts";
+import { momentumBaselineWindows } from "../../../core/momentum.ts";
 import { D1Repository } from "../src/repository.ts";
 
 function openMigratedDb(): DatabaseSync {
@@ -55,7 +56,8 @@ function item(overrides: Partial<FeedItem>): FeedItem {
 }
 
 const T0 = "2026-12-01T12:00:00.000Z";
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 describe("D1Repository momentum stats", () => {
   let db: DatabaseSync;
@@ -125,26 +127,27 @@ describe("D1Repository momentum stats", () => {
     expect(rows).toEqual([{ external_id: "123", value: 120 }]);
   });
 
-  it("returns only requested ids within the since window, oldest first", async () => {
+  it("returns only requested ids inside the baseline windows", async () => {
     const insert = db.prepare(
       `INSERT INTO item_stats (source, external_id, observed_at, value) VALUES (?, ?, ?, ?)`,
     );
-    const at = (daysAgo: number) =>
-      new Date(Date.parse(T0) - daysAgo * DAY_MS).toISOString();
-    insert.run("github", "acme/tool", at(5), 1000);
-    insert.run("github", "acme/tool", at(1), 1100);
-    insert.run("github", "other/repo", at(1), 50);
-    insert.run("github", "acme/tool", at(9), 500);
+    const at = (hoursAgo: number) =>
+      new Date(Date.parse(T0) - hoursAgo * HOUR_MS).toISOString();
+    insert.run("github", "acme/tool", at(26), 1100); // 24h baseline
+    insert.run("github", "acme/tool", at(30), 1000); // between windows
+    insert.run("github", "acme/tool", at(24 * 7 + 2), 800); // 7d baseline
+    insert.run("github", "acme/tool", at(24 * 7 + 5), 700); // too old
+    insert.run("github", "other/repo", at(26), 50);
 
     const history = await repo.listItemStatHistory(
       "github",
       ["acme/tool"],
-      at(8),
+      momentumBaselineWindows(T0),
     );
 
     expect(history.get("acme/tool")).toEqual([
-      { observedAt: at(5), value: 1000 },
-      { observedAt: at(1), value: 1100 },
+      { observedAt: at(24 * 7 + 2), value: 800 },
+      { observedAt: at(26), value: 1100 },
     ]);
     expect(history.has("other/repo")).toBe(false);
   });

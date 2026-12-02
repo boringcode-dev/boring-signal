@@ -238,6 +238,23 @@ function seed(db: DatabaseSync): void {
       row.cluster_size,
     );
   }
+  // Raw fixture inserts bypass saveSnapshot; apply the same survivor
+  // election production's write paths run.
+  db.exec(`
+    UPDATE items SET is_primary = 0 WHERE cluster_id IS NOT NULL;
+    UPDATE items SET is_primary = 1 WHERE id IN (
+      SELECT id FROM (
+        SELECT id, ROW_NUMBER() OVER (
+          PARTITION BY cluster_id
+          ORDER BY feed_sort_at DESC, first_seen_at DESC,
+            source_rank ASC, source ASC, external_id ASC
+        ) AS rn
+        FROM items
+        WHERE cluster_id IS NOT NULL
+      )
+      WHERE rn = 1
+    );
+  `);
 }
 
 // D1Repository only needs prepare(...).bind(...).all(...) for these tests.

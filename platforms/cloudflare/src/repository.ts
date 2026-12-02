@@ -26,6 +26,7 @@ import {
 import {
   MOMENTUM_HISTORY_WINDOW_MS,
   momentumValue,
+  type MomentumBaselineWindow,
 } from "../../../core/momentum.ts";
 import {
   parseStoredSavedPayload,
@@ -34,11 +35,7 @@ import {
   type SavedArticleSummary,
 } from "../../../core/saved.ts";
 import { itemKey } from "../../../core/personalize/rank.ts";
-import {
-  fetchedAtForView,
-  paginate,
-  sortFeedItems,
-} from "../../../core/sources/listInMemory.ts";
+import { fetchedAtForView } from "../../../core/sources/listInMemory.ts";
 import { MODEL_ID as EMBEDDING_MODEL_ID } from "./embedder.ts";
 import type { StoredFeedIcon } from "./feedIcons.ts";
 
@@ -270,7 +267,12 @@ export class D1Repository implements FeedRepository {
     await this.db.batch([
       ...statements,
       upsertSyncState,
-      ...(clusterIds.length > 0 ? [this.clusterSizeStatement(clusterIds)] : []),
+      ...(clusterIds.length > 0
+        ? [
+            this.clusterSizeStatement(clusterIds),
+            ...this.clusterPrimaryStatements(clusterIds),
+          ]
+        : []),
       ...statStatements,
       pruneStats,
     ]);
@@ -469,17 +471,44 @@ export class D1Repository implements FeedRepository {
       return results.map((row) => rowToFeedItem(row, source));
     }
 
-    // The All view shows one card per cluster. Rank members within a cluster
-    // (unclustered rows partition alone), then page the rank-1 survivors —
-    // the same order as collapsing the full sorted list in memory, without
-    // reading every matching row into the Worker. The rank requires a scan
-    // of the filtered set, so this view intentionally gives up the
-    // index-only page read that explicit source views keep.
+    // The All view shows one card per cluster. On an unfiltered date read
+    // the materialized is_primary flag yields the same survivors with an
+    // index-backed page read. Filtered views below keep the window query so
+    // the survivor is the top matching member, and momentum ranks them by
+    // velocity.
+    if (conditions.length === 0 && sort !== "momentum") {
+      const { results } = await this.db
+        .prepare(
+          `
+      SELECT ${ITEM_COLUMNS} FROM items
+      WHERE is_primary = 1
+      ORDER BY feed_sort_at DESC, first_seen_at DESC,
+        source_rank ASC, source ASC, external_id ASC
+      LIMIT ? OFFSET ?
+    `,
+        )
+        .bind(...pageArgs)
+        .all<ItemRow>();
+      const survivors = results.map((row) => rowToFeedItem(row, source));
+      return this.attachClusterDuplicates(
+        survivors,
+        conditions,
+        args,
+        source,
+        sort,
+      );
+    }
+
+    // Filtered/momentum fallback: rank members within a cluster (unclustered
+    // rows partition alone), then page the rank-1 survivors — the same order
+    // as collapsing the full sorted list in memory. The rank scans the
+    // filtered set, so only these less-common views give up the index-only
+    // page read that explicit source views keep.
     const { results } = await this.db
       .prepare(
         `
       SELECT ${ITEM_COLUMNS} FROM (
-        SELECT ${ITEM_COLUMNS},
+        SELECT ${ITEM_COLUMNS}${sort === "momentum" ? ", velocity" : ""},
           ROW_NUMBER() OVER (
             PARTITION BY coalesce(cluster_id, 'item:' || source || ':' || external_id)
             ORDER BY ${orderBy}
@@ -587,10 +616,22 @@ export class D1Repository implements FeedRepository {
   }
 
   async countTotalItems(): Promise<number> {
+    // Maintained by the items triggers in migration 0014; a single-row read
+    // instead of a full-table COUNT(*) scan.
     const row = await this.db
-      .prepare(`SELECT COUNT(*) as count FROM items`)
-      .first<{ count: number }>();
-    return row?.count ?? 0;
+      .prepare(`SELECT value FROM item_counters WHERE name = 'items_total'`)
+      .first<{ value: number }>();
+    return row?.value ?? 0;
+  }
+
+  /** Monotonic stamp bumped by every items INSERT/UPDATE/DELETE (migration
+   * 0018). Cache keys include it so item mutations that do not touch
+   * sync_state — prune, feed removal, embedding backfill — still invalidate. */
+  async itemsVersion(): Promise<number> {
+    const row = await this.db
+      .prepare(`SELECT value FROM item_counters WHERE name = 'items_version'`)
+      .first<{ value: number }>();
+    return row?.value ?? 0;
   }
 
   async pruneOldItems(maxPerSource: number): Promise<number> {
@@ -634,6 +675,32 @@ export class D1Repository implements FeedRepository {
         SELECT COUNT(*) FROM items AS member WHERE member.cluster_id = items.cluster_id
       )
       WHERE cluster_id IS NOT NULL
+    `,
+      )
+      .run();
+    // Deleting rows can remove a cluster's elected survivor, so re-elect
+    // every clustered primary (and reset any unclustered rows).
+    await this.db
+      .prepare(
+        `UPDATE items SET is_primary = CASE WHEN cluster_id IS NULL THEN 1 ELSE 0 END`,
+      )
+      .run();
+    await this.db
+      .prepare(
+        `
+      UPDATE items SET is_primary = 1
+      WHERE id IN (
+        SELECT id FROM (
+          SELECT id, ROW_NUMBER() OVER (
+            PARTITION BY cluster_id
+            ORDER BY feed_sort_at DESC, first_seen_at DESC,
+              source_rank ASC, source ASC, external_id ASC
+          ) AS rn
+          FROM items
+          WHERE cluster_id IS NOT NULL
+        )
+        WHERE rn = 1
+      )
     `,
       )
       .run();
@@ -958,9 +1025,15 @@ export class D1Repository implements FeedRepository {
       query += ` WHERE ${conditions.join(" AND ")}`;
     }
 
+    // The cap belongs in SQL: rows read are metered, and embedding_json is
+    // multi-KB per row. The generic date order matches sortFeedItems here
+    // because rowToFeedItem uses first_seen_at rather than the GitHub
+    // last_seen view for this method.
+    query += ` ORDER BY ${feedOrderBySql("", "date")} LIMIT ?`;
+
     const { results } = await this.db
       .prepare(query)
-      .bind(...args)
+      .bind(...args, limit > 0 ? limit : -1)
       .all<RankingItemRow>();
 
     const embeddings = new Map<string, number[]>();
@@ -976,7 +1049,7 @@ export class D1Repository implements FeedRepository {
         }
       }
     }
-    return { items: paginate(sortFeedItems(items), limit, 0), embeddings };
+    return { items, embeddings };
   }
 
   async listClusterPool(limit: number): Promise<FeedItem[]> {
@@ -1088,34 +1161,40 @@ export class D1Repository implements FeedRepository {
   async listItemStatHistory(
     source: string,
     externalIds: string[],
-    sinceIso: string,
+    windows: ReadonlyArray<MomentumBaselineWindow>,
   ): Promise<Map<string, ItemStatObservation[]>> {
     const out = new Map<string, ItemStatObservation[]>();
-    if (externalIds.length === 0) return out;
+    if (externalIds.length === 0 || windows.length === 0) return out;
     // D1 caps bound parameters per query; chunk the requested keys.
     const chunkSize = 40;
-    for (let offset = 0; offset < externalIds.length; offset += chunkSize) {
-      const chunk = externalIds.slice(offset, offset + chunkSize);
-      const { results } = await this.db
-        .prepare(
-          `
+    for (const window of windows) {
+      for (let offset = 0; offset < externalIds.length; offset += chunkSize) {
+        const chunk = externalIds.slice(offset, offset + chunkSize);
+        const { results } = await this.db
+          .prepare(
+            `
         SELECT external_id, observed_at, value FROM item_stats
-        WHERE source = ? AND observed_at >= ?
+        WHERE source = ? AND observed_at >= ? AND observed_at <= ?
           AND external_id IN (${chunk.map(() => "?").join(",")})
         ORDER BY observed_at ASC
       `,
-        )
-        .bind(source, sinceIso, ...chunk)
-        .all<{ external_id: string; observed_at: string; value: number }>();
-      for (const row of results) {
-        const history = out.get(row.external_id);
-        const observation = { observedAt: row.observed_at, value: row.value };
-        if (history) {
-          history.push(observation);
-        } else {
-          out.set(row.external_id, [observation]);
+          )
+          .bind(source, window.startIso, window.endIso, ...chunk)
+          .all<{ external_id: string; observed_at: string; value: number }>();
+        for (const row of results) {
+          const history = out.get(row.external_id);
+          const observation = { observedAt: row.observed_at, value: row.value };
+          if (history) {
+            history.push(observation);
+          } else {
+            out.set(row.external_id, [observation]);
+          }
         }
       }
+    }
+    // Windows do not overlap, but keep the ascending-time contract.
+    for (const history of out.values()) {
+      history.sort((a, b) => (a.observedAt < b.observedAt ? -1 : 1));
     }
     return out;
   }
@@ -1146,6 +1225,7 @@ export class D1Repository implements FeedRepository {
       );
       const clusterIds = [...new Set(chunk.map((entry) => entry.clusterId))];
       statements.push(this.clusterSizeStatement(clusterIds));
+      statements.push(...this.clusterPrimaryStatements(clusterIds));
       await this.db.batch(statements);
     }
   }
@@ -1163,6 +1243,42 @@ export class D1Repository implements FeedRepository {
     `,
       )
       .bind(...clusterIds);
+  }
+
+  /** Re-elects the All-view survivor for the given clusters after their
+   * membership or ordering changed: clear the flags, then mark the rank-1
+   * member using the same order as the All-view page query. */
+  private clusterPrimaryStatements(
+    clusterIds: string[],
+  ): D1PreparedStatement[] {
+    if (clusterIds.length === 0) return [];
+    const placeholders = clusterIds.map(() => "?").join(",");
+    return [
+      this.db
+        .prepare(
+          `UPDATE items SET is_primary = 0 WHERE cluster_id IN (${placeholders})`,
+        )
+        .bind(...clusterIds),
+      this.db
+        .prepare(
+          `
+      UPDATE items SET is_primary = 1
+      WHERE id IN (
+        SELECT id FROM (
+          SELECT id, ROW_NUMBER() OVER (
+            PARTITION BY cluster_id
+            ORDER BY feed_sort_at DESC, first_seen_at DESC,
+              source_rank ASC, source ASC, external_id ASC
+          ) AS rn
+          FROM items
+          WHERE cluster_id IN (${placeholders})
+        )
+        WHERE rn = 1
+      )
+    `,
+        )
+        .bind(...clusterIds),
+    ];
   }
 
   async saveDigest(digest: DigestRecord): Promise<void> {
@@ -1221,11 +1337,11 @@ export class D1Repository implements FeedRepository {
     return out;
   }
 
-  async countDigests(): Promise<number> {
+  async latestDigestId(): Promise<number> {
     const row = await this.db
-      .prepare(`SELECT COUNT(*) as count FROM digests`)
-      .first<{ count: number }>();
-    return row?.count ?? 0;
+      .prepare(`SELECT MAX(id) AS id FROM digests`)
+      .first<{ id: number | null }>();
+    return row?.id ?? 0;
   }
 
   async findItemsByKeys(keys: string[]): Promise<FeedItem[]> {
@@ -1452,12 +1568,9 @@ export function feedOrderBySql(
       : "coalesce(published_at, first_seen_at) DESC, first_seen_at DESC, source_rank ASC, source ASC, external_id ASC";
   if (sort !== "momentum") return dateOrder;
   // Must stay in sync with momentumRankValue() in core/momentum.ts: velocity
-  // desc, then the same date tiebreak. The JSON1 expression is evaluated per
-  // row, so the momentum view intentionally gives up an index-only scan.
-  return `coalesce(CASE
-      WHEN source = 'github' THEN json_extract(metadata_json, '$.star_velocity')
-      WHEN source = 'hackernews' THEN json_extract(metadata_json, '$.points_velocity')
-    END, 0) DESC, ${dateOrder}`;
+  // desc, then the same date tiebreak. velocity is generated from the same
+  // metadata fields, so explicit source views can use its index.
+  return `velocity DESC, ${dateOrder}`;
 }
 
 /** Oldest observation kept after each save. The extra day past the 7-day

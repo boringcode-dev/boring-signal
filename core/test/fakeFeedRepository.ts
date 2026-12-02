@@ -8,6 +8,7 @@ import type {
   SourceErrorKind,
   SyncState,
 } from "../domain.ts";
+import type { MomentumBaselineWindow } from "../momentum.ts";
 import { itemKey } from "../personalize/rank.ts";
 import type { FeedRepository } from "../ports.ts";
 
@@ -72,7 +73,7 @@ export class FakeFeedRepository implements FeedRepository {
   readonly statHistoryCalls: Array<{
     source: string;
     externalIds: string[];
-    sinceIso: string;
+    windows: MomentumBaselineWindow[];
   }> = [];
   /** Keyed by `"<source> <externalId>"`. */
   readonly statHistory = new Map<string, ItemStatObservation[]>();
@@ -196,18 +197,26 @@ export class FakeFeedRepository implements FeedRepository {
   async listItemStatHistory(
     source: string,
     externalIds: string[],
-    sinceIso: string,
+    windows: ReadonlyArray<MomentumBaselineWindow>,
   ): Promise<Map<string, ItemStatObservation[]>> {
     this.statHistoryCalls.push({
       source,
       externalIds: [...externalIds],
-      sinceIso,
+      windows: windows.map((window) => ({ ...window })),
     });
     if (this.statHistoryError) throw this.statHistoryError;
     const out = new Map<string, ItemStatObservation[]>();
     for (const externalId of externalIds) {
       const history = this.statHistory.get(`${source} ${externalId}`);
-      if (history) out.set(externalId, history);
+      if (!history) continue;
+      const filtered = history.filter((observation) =>
+        windows.some(
+          (window) =>
+            observation.observedAt >= window.startIso &&
+            observation.observedAt <= window.endIso,
+        ),
+      );
+      if (filtered.length > 0) out.set(externalId, filtered);
     }
     return out;
   }
@@ -286,7 +295,7 @@ export class FakeFeedRepository implements FeedRepository {
     return [];
   }
 
-  async countDigests(): Promise<number> {
+  async latestDigestId(): Promise<number> {
     return 0;
   }
 

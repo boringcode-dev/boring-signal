@@ -20,6 +20,35 @@ const WEEK_MS = 7 * DAY_MS;
  * run without relabeling an arbitrarily old observation as a 24h/7d delta. */
 const BASELINE_TOLERANCE_MS = 3 * 60 * 60 * 1000;
 
+/** The only observations computeMomentumDeltas can use: at or before each
+ * cutoff, within the tolerance window. */
+export interface MomentumBaselineWindow {
+  startIso: string;
+  endIso: string;
+}
+
+/**
+ * The 24h and 7d baseline ranges, so the repository can read just those
+ * slices instead of the whole 8-day observation window.
+ */
+export function momentumBaselineWindows(
+  nowIso: string,
+): MomentumBaselineWindow[] {
+  const now = Date.parse(nowIso);
+  if (Number.isNaN(now)) return [];
+  const iso = (ms: number): string => new Date(ms).toISOString();
+  return [
+    {
+      startIso: iso(now - DAY_MS - BASELINE_TOLERANCE_MS),
+      endIso: iso(now - DAY_MS),
+    },
+    {
+      startIso: iso(now - WEEK_MS - BASELINE_TOLERANCE_MS),
+      endIso: iso(now - WEEK_MS),
+    },
+  ];
+}
+
 /** Observations older than this are pruned; the 7d window needs the extra
  * day so an hourly refresh never loses its 7-day baseline. */
 export const MOMENTUM_HISTORY_WINDOW_MS = 8 * DAY_MS;

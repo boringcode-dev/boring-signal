@@ -1707,8 +1707,8 @@ async function handleNotificationsApi(
 
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
-  const total = await repo.countDigests();
-  const cacheRequest = notificationsApiCacheRequest(limit, total, appVersion);
+  const stamp = await repo.latestDigestId();
+  const cacheRequest = notificationsApiCacheRequest(limit, stamp, appVersion);
   if (cacheEnabled) {
     const cached = await readEdgeCache(cacheRequest);
     if (cached) return clientCacheResponse(cached);
@@ -1748,10 +1748,10 @@ async function handleNotificationsApi(
 /** Synthetic GET request used purely as a Cache API key — never fetched. */
 function notificationsApiCacheRequest(
   limit: number,
-  total: number,
+  stamp: number,
   appVersion: string,
 ): Request {
-  const raw = `notifications:v1:${limit}|${total}|${appVersion}`;
+  const raw = `notifications:v2:${limit}|${stamp}|${appVersion}`;
   const url = `https://signal-internal.invalid/notifications-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
@@ -1773,11 +1773,11 @@ async function handleNotifications(
   const offset = parseNonNegativeInt(url.searchParams.get("offset"), 0);
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
-  const total = await repo.countDigests();
+  const stamp = await repo.latestDigestId();
   const cacheRequest = notificationsCacheRequest(
     typeFilter,
     offset,
-    total,
+    stamp,
     appVersion,
   );
   if (cacheEnabled) {
@@ -1785,7 +1785,7 @@ async function handleNotifications(
     if (cached) return clientCacheResponse(cached);
   }
 
-  const entries = await loadNotificationEntries(repo, offset);
+  const { entries, hasOlder } = await loadNotificationEntries(repo, offset);
   const [inlineCss, themeInitScript] = await Promise.all([
     loadInlineAsset(env, "/static/style.css"),
     loadInlineAsset(env, "/static/theme-init.js"),
@@ -1795,7 +1795,7 @@ async function handleNotifications(
     entries,
     offset,
     pageSize: NOTIFICATIONS_PAGE_SIZE,
-    hasOlder: offset + entries.length < total,
+    hasOlder,
     typeFilter,
     currentYear: new Date().getUTCFullYear(),
     canonicalUrl: `${url.origin}${url.pathname}${url.search}`,
@@ -1827,10 +1827,10 @@ async function handleNotifications(
 function notificationsCacheRequest(
   typeFilter: string,
   offset: number,
-  total: number,
+  stamp: number,
   appVersion: string,
 ): Request {
-  const raw = `notifications:v1:${typeFilter}|${offset}|${total}|${appVersion}`;
+  const raw = `notifications:v2:${typeFilter}|${offset}|${stamp}|${appVersion}`;
   const url = `https://signal-internal.invalid/notifications-page-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
@@ -1852,11 +1852,11 @@ async function handleNotificationsList(
   const offset = parseNonNegativeInt(url.searchParams.get("offset"), 0);
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
-  const total = await repo.countDigests();
+  const stamp = await repo.latestDigestId();
   const cacheRequest = notificationsListCacheRequest(
     typeFilter,
     offset,
-    total,
+    stamp,
     appVersion,
   );
   if (cacheEnabled) {
@@ -1864,11 +1864,11 @@ async function handleNotificationsList(
     if (cached) return clientCacheResponse(cached);
   }
 
-  const entries = await loadNotificationEntries(repo, offset);
+  const { entries, hasOlder } = await loadNotificationEntries(repo, offset);
   const body = JSON.stringify({
     html: renderNotificationEntries(entries),
     count: entries.length,
-    hasOlder: offset + entries.length < total,
+    hasOlder,
   });
   const clientHeaders = {
     "Content-Type": "application/json",
@@ -1893,10 +1893,10 @@ async function handleNotificationsList(
 function notificationsListCacheRequest(
   typeFilter: string,
   offset: number,
-  total: number,
+  stamp: number,
   appVersion: string,
 ): Request {
-  const raw = `notifications-list:v1:${typeFilter}|${offset}|${total}|${appVersion}`;
+  const raw = `notifications-list:v2:${typeFilter}|${offset}|${stamp}|${appVersion}`;
   const url = `https://signal-internal.invalid/notifications-list-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
@@ -1911,23 +1911,28 @@ function normalizeNotificationType(raw: string | null): string {
 }
 
 /** Loads one page of briefing entries and resolves their citations in one
- * batched lookup; shared by the page and the View more fragment. */
+ * batched lookup; shared by the page and the View more fragment. Fetches one
+ * extra row to derive hasOlder without a COUNT(*) over the digests table. */
 async function loadNotificationEntries(
   repo: D1Repository,
   offset: number,
-): Promise<BriefingEntryData[]> {
-  const records = await repo.listDigests(NOTIFICATIONS_PAGE_SIZE, offset);
+): Promise<{ entries: BriefingEntryData[]; hasOlder: boolean }> {
+  const records = await repo.listDigests(NOTIFICATIONS_PAGE_SIZE + 1, offset);
+  const pageRecords = records.slice(0, NOTIFICATIONS_PAGE_SIZE);
   const items = await repo.findItemsByKeys(
-    records.flatMap((record) =>
+    pageRecords.flatMap((record) =>
       record.body.bullets.flatMap((bullet) => bullet.itemKeys),
     ),
   );
-  return records.map((record, index) => ({
-    id: record.id ?? offset + index,
-    createdAt: record.createdAt,
-    headline: record.body.headline,
-    bullets: resolveDigestHistory(record.body, items),
-  }));
+  return {
+    entries: pageRecords.map((record, index) => ({
+      id: record.id ?? offset + index,
+      createdAt: record.createdAt,
+      headline: record.body.headline,
+      bullets: resolveDigestHistory(record.body, items),
+    })),
+    hasOlder: records.length > NOTIFICATIONS_PAGE_SIZE,
+  };
 }
 
 // The home page inlines style.css and theme-init.js so first paint doesn't
@@ -2084,6 +2089,24 @@ async function handlePersonalize(
     return Response.json({ error: "interests is required" }, { status: 400 });
   }
 
+  const states = await repo.listSourceStates();
+  const freshness = latestSuccessAt(states, source, sources);
+  const itemsVersion = await repo.itemsVersion();
+  const interestsHash = await hashInterests(interests);
+  const responseCacheRequest = personalizeResponseCacheRequest(
+    interestsHash,
+    source,
+    sources,
+    limit,
+    offset,
+    freshness,
+    itemsVersion,
+  );
+  const cachedResponse = await readPersonalizeResponseCache(
+    responseCacheRequest,
+  );
+  if (cachedResponse) return cachedResponse;
+
   const { items: fullPool, embeddings } = await repo.listFeedItemsForRanking(
     PERSONALIZE_FULL_POOL_LIMIT,
     source,
@@ -2098,13 +2121,12 @@ async function handlePersonalize(
     });
   }
 
-  const states = await repo.listSourceStates();
-  const freshness = latestSuccessAt(states, source, sources);
   const cacheRequest = personalizeCacheRequest(
-    interests,
+    interestsHash,
     source,
     sources,
     freshness,
+    itemsVersion,
   );
 
   const cached = await readRankedKeysCache(cacheRequest);
@@ -2200,12 +2222,21 @@ async function handlePersonalize(
   const hasNext = offset + page.length < collapsed.length;
   const cards = buildCards(page, offset);
 
-  return Response.json({
+  const payload = {
     generated_at: new Date().toISOString(),
     personalization,
     has_next: hasNext,
     items: cardsToJson(cards),
-  });
+  };
+  // "none" is a failed personalization, not a result: leave it uncached so
+  // the next request retries instead of pinning chronological order.
+  if (personalization !== "none") {
+    await writePersonalizeResponseCache(
+      responseCacheRequest,
+      JSON.stringify(payload),
+    );
+  }
+  return Response.json(payload);
 }
 
 function parsePersonalizeBody(body: unknown): {
@@ -2247,17 +2278,47 @@ function normalizeInterests(raw: unknown): string {
   return raw.trim().slice(0, MAX_INTERESTS_LENGTH);
 }
 
+/** Hashes free-text interests so raw user input never becomes a cache key. */
+async function hashInterests(interests: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(interests),
+  );
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 /** Synthetic GET request used purely as a Cache API key — never fetched.
  * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
  * use, so it's guaranteed not to collide with a real host. */
 function personalizeCacheRequest(
-  interests: string,
+  interestsHash: string,
   source: string,
   sources: string[],
   freshness: string,
+  itemsVersion: number,
 ): Request {
-  const raw = `rank:v1:${interests} ${source} ${sources.join(",")} ${freshness}`;
+  const raw = `rank:v3:${interestsHash} ${source} ${sources.join(",")} ${freshness} ${itemsVersion}`;
   const url = `https://signal-internal.invalid/personalize-rank?k=${encodeURIComponent(raw)}`;
+  return new Request(url, { method: "GET" });
+}
+
+/** Synthetic Cache API key for a finished personalized page. Unlike the
+ * ranking cache, this includes paging; both include the item version so
+ * prune, feed removal, and embedding backfills invalidate rather than
+ * serving stale item content. */
+function personalizeResponseCacheRequest(
+  interestsHash: string,
+  source: string,
+  sources: string[],
+  limit: number,
+  offset: number,
+  freshness: string,
+  itemsVersion: number,
+): Request {
+  const raw = `rank-response:v2:${interestsHash} ${source} ${sources.join(",")} ${limit} ${offset} ${freshness} ${itemsVersion}`;
+  const url = `https://signal-internal.invalid/personalize-response?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
 
@@ -2313,6 +2374,43 @@ async function writeRankedKeysCache(
     );
   } catch {
     // Same as above — a failed write just means the next request re-ranks.
+  }
+}
+
+async function readPersonalizeResponseCache(
+  cacheRequest: Request,
+): Promise<Response | null> {
+  try {
+    const hit = await defaultPersonalizeCache().match(cacheRequest);
+    if (!hit) return null;
+    return new Response(hit.body, {
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": PRIVATE_NO_STORE,
+      },
+    });
+  } catch {
+    // Best-effort, same as the ranking cache.
+    return null;
+  }
+}
+
+async function writePersonalizeResponseCache(
+  cacheRequest: Request,
+  body: string,
+): Promise<void> {
+  try {
+    await defaultPersonalizeCache().put(
+      cacheRequest,
+      new Response(body, {
+        headers: {
+          "content-type": "application/json",
+          "cache-control": `max-age=${PERSONALIZE_CACHE_TTL_SECONDS}`,
+        },
+      }),
+    );
+  } catch {
+    // A failed write just means the next request recomputes the page.
   }
 }
 
