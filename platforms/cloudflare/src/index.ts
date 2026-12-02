@@ -145,6 +145,7 @@ import {
   refreshSourceGuarded,
 } from "./refreshRunner.ts";
 import { loadSourceRegistry } from "./registry.ts";
+import { sourceIconPath } from "./sourceIcons.ts";
 import {
   recordSourceHealthTransitions,
   recordUnrecordedRefreshFailures,
@@ -423,16 +424,16 @@ async function routeRequest(
       308,
     );
   }
-  // Operational health stays scoped to the built-in sources: user feeds are
-  // per-instance configuration, and their fetch status is exposed only
-  // through GET /api/feeds.
+  // The /status dashboard covers every source (built-ins and user feeds);
+  // the /healthz JSON stays scoped to the built-ins so its operational shape
+  // is stable. Per-feed JSON status is also available from GET /api/feeds.
   if (url.pathname === "/healthz") return handleHealthz(build(), repo);
   if (url.pathname === "/status") {
     return handleStatusPage({
       url,
       env,
       repo,
-      sources: build(),
+      sources: await getSources(),
       loadAsset: (path) => loadInlineAsset(env, path),
     });
   }
@@ -2803,7 +2804,7 @@ function buildSourceFilters(
     ...sources.map((source) => ({
       key: source.key(),
       label: source.label(),
-      iconPath: sourceIconPath(source.key()),
+      iconPath: sourceIconPath(source),
     })),
   ];
   return defs.map((item) => ({
@@ -2813,22 +2814,6 @@ function buildSourceFilters(
   }));
 }
 
-/** Filter-bar icon per source; user feeds share a generic feed glyph. */
-function sourceIconPath(key: string): string | undefined {
-  switch (key) {
-    case "hackernews":
-      return "/static/source-icons/hackernews.svg";
-    case "github":
-      return "/static/source-icons/github.svg";
-    case "huggingface":
-      return "/static/source-icons/huggingface.svg";
-    default:
-      return key.startsWith("feed:")
-        ? "/static/source-icons/rss.svg"
-        : undefined;
-  }
-}
-
 /** The registry handed to the client so it can rebuild the filter bar and
  * Settings source toggles without a second request (app.js reads it from
  * body[data-source-registry]). */
@@ -2836,7 +2821,7 @@ function sourceRegistry(sources: Source[]) {
   return sources.map((source) => ({
     key: source.key(),
     label: source.label(),
-    iconPath: sourceIconPath(source.key()),
+    iconPath: sourceIconPath(source),
   }));
 }
 

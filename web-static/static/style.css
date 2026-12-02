@@ -695,6 +695,9 @@ button {
   height: 1.1rem;
   object-fit: contain;
   vertical-align: middle;
+  /* Rounded corners match the bundled HN glyph (5px); transparent-cornered
+   * icons are unaffected. */
+  border-radius: 5px;
 }
 
 .source-icon-image--filter {
@@ -713,9 +716,7 @@ button {
   align-self: center;
 }
 
-.source-icon-image--hackernews {
-  border-radius: 5px;
-}
+
 
 .sr-only {
   position: absolute;
@@ -1011,6 +1012,38 @@ button {
 .feed-row-option {
   flex: 1 1 auto;
   min-width: 0;
+  align-items: center;
+}
+
+.feed-row-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.feed-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Compact inline status, right-aligned in the one-line row. */
+.feed-row-meta {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.24rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+  white-space: nowrap;
+}
+
+.feed-row-meta-icon {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+
+.feed-row-meta.is-error {
+  color: var(--danger);
 }
 
 .feed-row-remove {
@@ -1018,16 +1051,9 @@ button {
   align-self: center;
 }
 
-.feed-row-status {
-  overflow-wrap: anywhere;
-}
-
-.feed-row-status.is-error {
-  color: var(--danger);
-}
-
-.config-feed-status {
-  min-height: 1.2em;
+/* Only takes space while it has something to say. */
+.config-feed-status:empty {
+  display: none;
 }
 
 .config-feed-status.is-error {

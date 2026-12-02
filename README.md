@@ -50,7 +50,7 @@ npx lighthouse https://signal.boringcode.dev --view
   - Hacker News
   - GitHub Trending
   - Hugging Face Trending Papers
-- **Custom RSS/Atom feeds** — add up to 20 per instance in Settings → Sources by pasting a feed URL or a site URL (the feed link is discovered from `<link rel="alternate">`), or import an OPML file; each feed appears as a source filter, refreshes on the hourly queue with `If-None-Match`/`If-Modified-Since` (a `304` leaves stored items untouched), and records its own `last_error` without affecting the built-ins. The same operations are available through `POST /api/feeds`, `POST /api/feeds/discover`, and `POST /api/feeds/opml`
+- **Custom RSS/Atom feeds** — add up to 20 per instance in Settings → Sources by pasting a feed URL or a site URL (the feed link is discovered from `<link rel="alternate">`), or import an OPML file; each feed appears as a source filter with its site's favicon, refreshes on the hourly queue with `If-None-Match`/`If-Modified-Since` (a `304` leaves stored items untouched), and records its own `last_error` without affecting the built-ins. The same operations are available through `POST /api/feeds`, `POST /api/feeds/discover`, and `POST /api/feeds/opml`
 - **Persistent edge storage** with Cloudflare D1
 - **Published feeds** in RSS 2.0 (`/feed.xml`), Atom (`/feed.atom`), and JSON Feed 1.1 (`/feed.json`), plus per-source variants under `/feed/<source>.xml|.atom|.json`; entries use stable permalink GUIDs, absolute URLs, `ETag`/`Last-Modified` seeded from the last successful refresh, edge caching, and optional WebSub hub advertisement
 - **Server-rendered item permalinks** at `/item/:source/:externalId` with canonical URLs, Open Graph tags, and schema.org JSON-LD (`Article` or `DiscussionForumPosting`)
@@ -301,11 +301,11 @@ On-demand refresh is available through:
 
 ### `GET /healthz`
 
-Returns service health and per-source refresh status for the built-in sources. User feeds are excluded from `/healthz` and `/status` so operational health keeps its fixed shape; their per-feed status is available from `GET /api/feeds`. MCP `list_sources` (below) still lists every configured source, `feed:<id>` included, with item counts and last success.
+Returns service health and per-source refresh status for the built-in sources. The `/healthz` JSON keeps that fixed built-in shape; user feeds appear on the `/status` dashboard and in `GET /api/feeds`, and MCP `list_sources` (below) lists every configured source, `feed:<id>` included, with item counts and last success.
 
 ### `GET /status`
 
-Server-rendered source health dashboard, linked from the feed footer. For each source it shows the derived state (`ok`/`degraded`/`stalled`), last successful refresh, freshness SLO and how far past it the source is, last attempt, consecutive failed refreshes, and the classified last error (`rate_limited`, `http_error`, `parse_error`, `unreachable`). Hacker News and GitHub have a 2-hour freshness SLO; Hugging Face daily papers have 26 hours. A source that is quiet but fresh stays `ok`; a failed or zero-item refresh is never shown as healthy. The feed's source-filter buttons also show a stale badge for sources past their SLO. `/healthz` keeps its JSON shape.
+Server-rendered source health dashboard, linked from the feed footer. It covers the built-in sources and every enabled user feed (labeled with the feed's title and site favicon; feeds use the default 2-hour SLO). For each source it shows the derived state (`ok`/`degraded`/`stalled`), last successful refresh, freshness SLO and how far past it the source is, last attempt, consecutive failed refreshes, and the classified last error (`rate_limited`, `http_error`, `parse_error`, `unreachable`). Hacker News and GitHub have a 2-hour freshness SLO; Hugging Face daily papers have 26 hours. A source that is quiet but fresh stays `ok`; a failed or zero-item refresh is never shown as healthy. The feed's source-filter buttons also show a stale badge for sources past their SLO. `/healthz` keeps its JSON shape.
 
 ### `GET /api/items`
 
@@ -486,7 +486,7 @@ Presentation-layer note:
   - `Appearance` — Theme and UI density
   - `Reading` — Article preview (including Mermaid diagrams), feed sorting (momentum), bookmarks, and AI personalization
   - `Sources` — visible built-in and custom sources, plus custom feed management
-- `Sources` also manages custom feeds: paste a feed or site URL and **Add feed** (a site URL is scanned for its RSS/Atom link first), **Import OPML** to add every `xmlUrl` outline in a file, and the × button removes a feed with its stored articles after a confirmation. Each row shows its last fetch time or latest refresh error; newly added feeds are selected automatically and their first refresh runs in the background. The 20-feed limit and the import counts (added, already present, skipped) are reported inline.
+- `Sources` also manages custom feeds: paste a feed or site URL and **Add feed** (a site URL is scanned for its RSS/Atom link first), **Import OPML** to add every `xmlUrl` outline in a file, and the × button removes a feed with its stored articles after a confirmation. Each one-line row shows the site's favicon and a compact last-fetch or error status (details in the tooltip); newly added feeds — including ones added on another device — are selected automatically and the view refreshes once the first fetch settles. The 20-feed limit and the import counts (added, already present, skipped) are reported inline.
 - tabs support click, arrow keys, Home, and End; validation jumps to `Sources` or `Reading` when that tab needs attention
 - themes are shown as a 2-column swatch grid; density options sit below in a 2-column row
 - the selected theme is applied when the dialog is saved, and the settings form scrolls internally on short screens

@@ -14,6 +14,7 @@ declare module "jsdom" {
     eval(code: string): void;
     setTimeout(handler: () => void, timeout?: number): number;
     clearTimeout(handle: number): void;
+    close(): void;
     [key: string]: any;
   }
 

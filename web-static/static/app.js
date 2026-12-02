@@ -298,6 +298,7 @@
   const STORAGE_PREFIX = "signal.";
 
   const sourceConfigStorageKey = `${STORAGE_PREFIX}sources`;
+  const knownSourcesStorageKey = `${STORAGE_PREFIX}knownSources`;
   const densityConfigStorageKey = `${STORAGE_PREFIX}uiDensity`;
   const visitedLinksStorageKey = `${STORAGE_PREFIX}visited`;
   const visitedLinksLimit = 500;
@@ -362,6 +363,7 @@
   let momentumSortEnabled = loadMomentumSortEnabled();
   let activeSort = momentumSortEnabled ? "momentum" : "date";
   let selectedSources = loadSelectedSources();
+  rememberAvailableSources();
   let uiDensity = loadUIDensity();
   let themePreference = loadThemePreference();
   let visitedLinks = loadVisitedLinks();
@@ -1482,9 +1484,80 @@
         localStorage.getItem(sourceConfigStorageKey) || "null",
       );
       const normalized = normalizeSelectedSources(parsed);
-      return normalized.length > 0 ? normalized : [...availableSourceKeys()];
+      const base =
+        normalized.length > 0 ? normalized : [...availableSourceKeys()];
+      // Custom feeds that appeared after this browser last saw the registry
+      // (added on another device, through OPML, or before feed management
+      // existed) join the selection once, so For You and the combined view
+      // include them without a Settings visit. Built-ins are not auto-added:
+      // a deliberately hidden built-in stays hidden.
+      const added = newlyAvailableFeedKeys().filter(
+        (key) => !base.includes(key),
+      );
+      if (added.length === 0) return base;
+      const merged = [...base, ...added];
+      try {
+        localStorage.setItem(
+          sourceConfigStorageKey,
+          JSON.stringify(merged),
+        );
+      } catch {
+        // Storage unavailable: the selection still applies this session.
+      }
+      return merged;
     } catch {
       return [...availableSourceKeys()];
+    }
+  }
+
+  function loadKnownSourceKeys() {
+    try {
+      const parsed = JSON.parse(
+        localStorage.getItem(knownSourcesStorageKey) || "null",
+      );
+      return Array.isArray(parsed)
+        ? parsed.filter((value) => typeof value === "string")
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function rememberAvailableSources() {
+    try {
+      localStorage.setItem(
+        knownSourcesStorageKey,
+        JSON.stringify(availableSourceKeys()),
+      );
+    } catch {
+      // Storage unavailable; nothing to remember between sessions.
+    }
+  }
+
+  /** Feed keys this browser has not seen in the registry yet. On the first
+   * run after this version (no known-sources record) every configured feed
+   * counts as new, which repairs selections saved before feed management
+   * existed. */
+  function newlyAvailableFeedKeys() {
+    const known = loadKnownSourceKeys();
+    return availableSourceKeys().filter(
+      (key) =>
+        key.startsWith("feed:") &&
+        (known === null || !known.includes(key)),
+    );
+  }
+
+  /** The feed site's conventional favicon, mirroring RssSource.iconUrl on
+   * the server. Always https so an http feed cannot produce a mixed-content
+   * icon; a missing /favicon.ico falls back to the bundled RSS glyph. */
+  function feedIconUrl(feed) {
+    const base = String(feed.site_url || feed.url || "");
+    try {
+      const hostname = new URL(base).hostname;
+      if (hostname === "") return "/static/source-icons/rss.svg";
+      return `https://${hostname}/favicon.ico`;
+    } catch {
+      return "/static/source-icons/rss.svg";
     }
   }
 
@@ -2084,17 +2157,48 @@
     return `${Math.floor(hours / 24)}d ago`;
   }
 
-  function feedStatusLine(feed) {
-    if (feed.enabled === false) return "Disabled";
+  const feedClockIcon =
+    '<svg class="feed-row-meta-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>';
+  const feedAlertIcon =
+    '<svg class="feed-row-meta-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5 21 19.5H3Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.7"/><path d="M12 9.5v4.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/><circle cx="12" cy="16.6" r="1" fill="currentColor"/></svg>';
+
+  function compactRelativeTime(iso) {
+    const ms = Date.now() - Date.parse(typeof iso === "string" ? iso : "");
+    if (!Number.isFinite(ms) || ms < 0) return "";
+    const minutes = Math.floor(ms / 60000);
+    if (minutes < 1) return "now";
+    if (minutes < 60) return `${minutes}m`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h`;
+    return `${Math.floor(hours / 24)}d`;
+  }
+
+  /** Compact right-aligned row status: icon + short text, with the full
+   * message in the title attribute. */
+  function feedRowMeta(feed) {
+    if (feed.enabled === false) {
+      return { text: "Off", title: "Disabled in the database", className: "", icon: "" };
+    }
     if (feed.last_error) {
       const error = String(feed.last_error).replace(/\s+/g, " ").trim();
-      return `Last refresh failed: ${error.length > 160 ? `${error.slice(0, 157)}…` : error}`;
+      return {
+        text: "Failed",
+        title: error.length > 300 ? `${error.slice(0, 297)}…` : error,
+        className: " is-error",
+        icon: feedAlertIcon,
+      };
     }
     if (feed.last_fetched_at) {
+      const short = compactRelativeTime(feed.last_fetched_at);
       const relative = formatRelativeTime(feed.last_fetched_at);
-      return relative ? `Updated ${relative}` : "Updated";
+      return {
+        text: short,
+        title: relative ? `Updated ${relative}` : "Updated",
+        className: "",
+        icon: feedClockIcon,
+      };
     }
-    return "Not fetched yet";
+    return { text: "New", title: "Not fetched yet", className: "", icon: "" };
   }
 
   function renderFeedList() {
@@ -2116,18 +2220,18 @@
         const key = `feed:${feed.id}`;
         const label = String(feed.title || hostLabel(feed.url || ""));
         const enabled = feed.enabled !== false;
-        const statusClass = feed.last_error ? " is-error" : "";
+        const meta = feedRowMeta(feed);
         const checkbox = enabled
           ? `<input type="checkbox" value="${escapeAttr(key)}" data-source-option${selectedSources.includes(key) ? " checked" : ""} />`
           : "";
         return `<div class="feed-row" data-feed-row="${escapeAttr(String(feed.id))}">
               <label class="config-option feed-row-option">
                 ${checkbox}
-                <img class="source-icon-image source-icon-image--dialog" src="/static/source-icons/rss.svg" alt="" aria-hidden="true" />
-                <span class="config-option-body">
-                  <span class="config-option-title">${escapeHtml(label)}</span>
-                  <span class="config-option-copy feed-row-status${statusClass}">${escapeHtml(feedStatusLine(feed))}</span>
+                <img class="source-icon-image source-icon-image--dialog source-icon-image--feed" src="${escapeAttr(feedIconUrl(feed))}" alt="" aria-hidden="true" />
+                <span class="config-option-body feed-row-body">
+                  <span class="config-option-title feed-row-title">${escapeHtml(label)}</span>
                 </span>
+                <span class="feed-row-meta${meta.className}" title="${escapeAttr(meta.title)}">${meta.icon}<span>${escapeHtml(meta.text)}</span></span>
               </label>
               <button class="icon-button feed-row-remove" type="button" data-feed-remove="${escapeAttr(String(feed.id))}" aria-label="Remove ${escapeAttr(label)}" title="Remove ${escapeAttr(label)}">
                 <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -2157,9 +2261,17 @@
           .map((feed) => ({
             key: `feed:${feed.id}`,
             label: String(feed.title || hostLabel(feed.url || "")),
-            iconPath: "/static/source-icons/rss.svg",
+            iconPath: feedIconUrl(feed),
           })),
       );
+      const addedFeeds = newlyAvailableFeedKeys().filter(
+        (key) => !selectedSources.includes(key),
+      );
+      if (addedFeeds.length > 0) {
+        selectedSources = [...selectedSources, ...addedFeeds];
+        persistSelectedSources();
+        renderFilters();
+      }
       const available = new Set(availableSourceKeys());
       const pruned = selectedSources.filter((key) => available.has(key));
       if (pruned.length !== selectedSources.length) {
@@ -2170,6 +2282,7 @@
         updateURL();
         renderFilters();
       }
+      rememberAvailableSources();
       if (!quiet) setFeedStatus("");
     } catch {
       feedsLoaded = true;
@@ -2177,6 +2290,32 @@
     }
     renderFeedList();
     syncConfigOptions();
+  }
+
+  /** Waits (bounded) for the one-off refreshes enqueued when feeds are
+   * added to settle, then reloads the current view so their articles appear
+   * in For You / All without a manual reload. */
+  async function refetchAfterFeedsSettle(keys) {
+    const pending = keys.filter((key) => typeof key === "string");
+    if (pending.length === 0) return;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1500));
+      if (document.visibilityState === "hidden") break;
+      await loadFeeds({ quiet: true });
+      const settled = pending.every((key) => {
+        const feed = feedRecords.find((entry) => `feed:${entry.id}` === key);
+        return !feed || feed.last_fetched_at || feed.last_error;
+      });
+      if (settled) break;
+    }
+    if (
+      (activeFilter === "all" || pending.includes(activeFilter)) &&
+      document.visibilityState !== "hidden"
+    ) {
+      await refetchCurrentView({ loadingMessage: "Loading feed…" }).catch(
+        () => {},
+      );
+    }
   }
 
   async function addFeedFromInput() {
@@ -2257,6 +2396,9 @@
             : `Added ${label}. It will refresh on the next hourly run.`,
       );
       showToast(existed ? "Feed already added" : "Feed added");
+      if (!existed && refreshQueued) {
+        void refetchAfterFeedsSettle([key]);
+      }
     } catch (error) {
       setFeedStatus(
         `Couldn't add feed: ${error instanceof Error ? error.message : String(error)}`,
@@ -2291,10 +2433,14 @@
       }
       await loadFeeds({ quiet: true });
       let selectedCount = 0;
+      const createdKeys = [];
       for (const entry of customSourceEntries) {
-        if (!knownKeys.has(entry.key) && !selectedSources.includes(entry.key)) {
-          selectedSources.push(entry.key);
-          selectedCount += 1;
+        if (!knownKeys.has(entry.key)) {
+          createdKeys.push(entry.key);
+          if (!selectedSources.includes(entry.key)) {
+            selectedSources.push(entry.key);
+            selectedCount += 1;
+          }
         }
       }
       if (selectedCount > 0) persistSelectedSources();
@@ -2318,6 +2464,9 @@
       }
       setFeedStatus(`${parts.join(" · ")}.`);
       showToast(added > 0 ? "OPML imported" : "Nothing new to import");
+      if (createdKeys.length > 0 && queued >= added) {
+        void refetchAfterFeedsSettle(createdKeys);
+      }
     } catch (error) {
       setFeedStatus(
         `Import failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -5976,6 +6125,41 @@
     const feedId = button.getAttribute("data-feed-remove") || "";
     if (feedId) void removeFeed(feedId);
   });
+
+  // A feed site may not serve /favicon.ico; try the other conventional
+  // favicon paths, then the bundled RSS glyph. Error events do not bubble, so
+  // capture them.
+  const FEED_FAVICON_PATHS = ["/favicon.ico", "/favicon.png", "/favicon.svg"];
+
+  function nextFeedFavicon(src) {
+    try {
+      const url = new URL(src);
+      if (url.origin === window.location.origin) return null;
+      const index = FEED_FAVICON_PATHS.indexOf(url.pathname);
+      const next = index >= 0 ? FEED_FAVICON_PATHS[index + 1] : undefined;
+      return next ? `${url.origin}${next}` : null;
+    } catch {
+      return null;
+    }
+  }
+
+  document.addEventListener(
+    "error",
+    (event) => {
+      const image = event.target;
+      if (!(image instanceof HTMLImageElement)) return;
+      if (!image.classList.contains("source-icon-image")) return;
+      const next = nextFeedFavicon(image.src);
+      if (next) {
+        image.src = next;
+        return;
+      }
+      if (image.dataset.iconFallback === "true") return;
+      image.dataset.iconFallback = "true";
+      image.src = "/static/source-icons/rss.svg";
+    },
+    true,
+  );
 
   if (syncGenerateKeyButton) {
     syncGenerateKeyButton.addEventListener("click", () => {

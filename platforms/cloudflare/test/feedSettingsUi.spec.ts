@@ -13,6 +13,10 @@ const APP_JS = readFileSync(
   new URL("../../../web-static/static/app.js", import.meta.url),
   "utf8",
 );
+const STATUS_JS = readFileSync(
+  new URL("../../../web-static/static/status.js", import.meta.url),
+  "utf8",
+);
 
 const HOSTILE_TITLE = '<img src=x onerror="window.__feedXss = true">';
 
@@ -133,6 +137,7 @@ interface Harness {
 function makeHarness(
   api: FakeApi,
   sourceRegistry: SourceRegistryEntry[] = [],
+  storedSources?: string[],
   storage: Record<string, string> = {},
 ): Harness {
   const html = renderIndexPage({
@@ -160,6 +165,9 @@ function makeHarness(
     pretendToBeVisual: true,
   });
   const { window } = dom;
+  if (storedSources) {
+    window.localStorage.setItem("signal.sources", JSON.stringify(storedSources));
+  }
   window.fetch = api.fetch;
   window.confirm = () => true;
   window.matchMedia = () => ({
@@ -269,6 +277,12 @@ describe("Settings → Sources feed management", () => {
 
     const row = harness.document.querySelector("[data-feed-row]");
     expect(row.textContent).toContain(HOSTILE_TITLE);
+    expect(
+      row.querySelector("img.source-icon-image--feed").getAttribute("src"),
+    ).toBe("https://discovered.example.com/favicon.ico");
+    // Status is a compact inline meta, not a second line of copy.
+    expect(row.querySelector(".feed-row-meta").textContent).toContain("New");
+    expect(row.querySelector(".config-option-copy")).toBeNull();
     assertNoInjectedImage(row);
     expect(harness.window.__feedXss).toBeUndefined();
 
@@ -346,6 +360,12 @@ describe("Settings → Sources feed management", () => {
 
     const row = harness.document.querySelector("[data-feed-row]");
     expect(row.textContent).toContain(HOSTILE_TITLE);
+    expect(
+      row.querySelector("img.source-icon-image--feed").getAttribute("src"),
+    ).toBe("https://opml.example.com/favicon.ico");
+    // Status is a compact inline meta, not a second line of copy.
+    expect(row.querySelector(".feed-row-meta").textContent).toContain("New");
+    expect(row.querySelector(".config-option-copy")).toBeNull();
     assertNoInjectedImage(row);
     expect(harness.window.__feedXss).toBeUndefined();
   });
@@ -397,6 +417,77 @@ describe("Settings → Sources feed management", () => {
       () => harness.document.querySelector('[data-filter="feed:5"]') === null,
       "the removed feed's filter",
     );
+  });
+
+  it("auto-selects feeds that appeared before this browser knew them", () => {
+    const api = new FakeApi();
+    const harness = makeHarness(
+      api,
+      [
+        {
+          key: "feed:3",
+          label: "Pre-existing Feed",
+          iconPath: "https://feed.example.com/favicon.ico",
+        },
+      ],
+      ["hackernews", "github"],
+    );
+    activeWindow = harness.window;
+
+    // The stored selection predates the feed; the filter bar and the stored
+    // selection both gain it once.
+    expect(
+      harness.document.querySelector('[data-filter="feed:3"]'),
+    ).not.toBeNull();
+    expect(
+      JSON.parse(harness.window.localStorage.getItem("signal.sources")),
+    ).toContain("feed:3");
+    // Built-ins the user hid stay hidden.
+    expect(
+      JSON.parse(harness.window.localStorage.getItem("signal.sources")),
+    ).not.toContain("huggingface");
+  });
+
+  it("falls back through conventional favicon paths before the RSS glyph", () => {
+    const api = new FakeApi();
+    const harness = makeHarness(api);
+    activeWindow = harness.window;
+    const image = harness.document.createElement("img");
+    image.className = "source-icon-image";
+    image.src = "https://feed.example.com/favicon.ico";
+    harness.document.body.appendChild(image);
+
+    image.dispatchEvent(new harness.window.Event("error"));
+    expect(image.getAttribute("src")).toBe(
+      "https://feed.example.com/favicon.png",
+    );
+    image.dispatchEvent(new harness.window.Event("error"));
+    expect(image.getAttribute("src")).toBe(
+      "https://feed.example.com/favicon.svg",
+    );
+    image.dispatchEvent(new harness.window.Event("error"));
+    expect(image.getAttribute("src")).toBe("/static/source-icons/rss.svg");
+    // A further error must not loop.
+    image.dispatchEvent(new harness.window.Event("error"));
+    expect(image.getAttribute("src")).toBe("/static/source-icons/rss.svg");
+  });
+
+  it("applies the same favicon fallback on the server-rendered status page", () => {
+    const dom = new JSDOM(
+      '<!doctype html><html><body><a class="status-back" href="/">Back</a><img class="source-icon-image" src="https://feed.example.com/favicon.ico"></body></html>',
+      { url: "https://signal.test/status", runScripts: "outside-only" },
+    );
+    const { window } = dom;
+    activeWindow = window;
+    window.eval(STATUS_JS);
+    const image = window.document.querySelector("img.source-icon-image");
+    image.dispatchEvent(new window.Event("error"));
+    expect(image.getAttribute("src")).toBe(
+      "https://feed.example.com/favicon.png",
+    );
+    image.dispatchEvent(new window.Event("error"));
+    image.dispatchEvent(new window.Event("error"));
+    expect(image.getAttribute("src")).toBe("/static/source-icons/rss.svg");
   });
 
   it("escapes a hostile title embedded in the server source registry", async () => {
@@ -479,7 +570,7 @@ describe("Settings → Reading momentum option", () => {
 
   it("returns to date order after disabling the Settings option", async () => {
     const api = new FakeApi();
-    const harness = makeHarness(api, [], {
+    const harness = makeHarness(api, [], undefined, {
       "signal.momentumSortEnabled": "true",
     });
     activeWindow = harness.window;
