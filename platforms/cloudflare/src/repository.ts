@@ -266,7 +266,12 @@ export class D1Repository implements FeedRepository {
     await this.db.batch([
       ...statements,
       upsertSyncState,
-      ...(clusterIds.length > 0 ? [this.clusterSizeStatement(clusterIds)] : []),
+      ...(clusterIds.length > 0
+        ? [
+            this.clusterSizeStatement(clusterIds),
+            ...this.clusterPrimaryStatements(clusterIds),
+          ]
+        : []),
       ...statStatements,
       pruneStats,
     ]);
@@ -465,12 +470,39 @@ export class D1Repository implements FeedRepository {
       return results.map((row) => rowToFeedItem(row, source));
     }
 
-    // The All view shows one card per cluster. Rank members within a cluster
-    // (unclustered rows partition alone), then page the rank-1 survivors —
-    // the same order as collapsing the full sorted list in memory, without
-    // reading every matching row into the Worker. The rank requires a scan
-    // of the filtered set, so this view intentionally gives up the
-    // index-only page read that explicit source views keep.
+    // The All view shows one card per cluster. On an unfiltered date read
+    // the materialized is_primary flag yields the same survivors with an
+    // index-backed page read. Filtered views below keep the window query so
+    // the survivor is the top matching member, and momentum ranks them by
+    // velocity.
+    if (conditions.length === 0 && sort !== "momentum") {
+      const { results } = await this.db
+        .prepare(
+          `
+      SELECT ${ITEM_COLUMNS} FROM items
+      WHERE is_primary = 1
+      ORDER BY feed_sort_at DESC, first_seen_at DESC,
+        source_rank ASC, source ASC, external_id ASC
+      LIMIT ? OFFSET ?
+    `,
+        )
+        .bind(...pageArgs)
+        .all<ItemRow>();
+      const survivors = results.map((row) => rowToFeedItem(row, source));
+      return this.attachClusterDuplicates(
+        survivors,
+        conditions,
+        args,
+        source,
+        sort,
+      );
+    }
+
+    // Filtered/momentum fallback: rank members within a cluster (unclustered
+    // rows partition alone), then page the rank-1 survivors — the same order
+    // as collapsing the full sorted list in memory. The rank scans the
+    // filtered set, so only these less-common views give up the index-only
+    // page read that explicit source views keep.
     const { results } = await this.db
       .prepare(
         `
@@ -632,6 +664,32 @@ export class D1Repository implements FeedRepository {
         SELECT COUNT(*) FROM items AS member WHERE member.cluster_id = items.cluster_id
       )
       WHERE cluster_id IS NOT NULL
+    `,
+      )
+      .run();
+    // Deleting rows can remove a cluster's elected survivor, so re-elect
+    // every clustered primary (and reset any unclustered rows).
+    await this.db
+      .prepare(
+        `UPDATE items SET is_primary = CASE WHEN cluster_id IS NULL THEN 1 ELSE 0 END`,
+      )
+      .run();
+    await this.db
+      .prepare(
+        `
+      UPDATE items SET is_primary = 1
+      WHERE id IN (
+        SELECT id FROM (
+          SELECT id, ROW_NUMBER() OVER (
+            PARTITION BY cluster_id
+            ORDER BY feed_sort_at DESC, first_seen_at DESC,
+              source_rank ASC, source ASC, external_id ASC
+          ) AS rn
+          FROM items
+          WHERE cluster_id IS NOT NULL
+        )
+        WHERE rn = 1
+      )
     `,
       )
       .run();
@@ -1150,6 +1208,7 @@ export class D1Repository implements FeedRepository {
       );
       const clusterIds = [...new Set(chunk.map((entry) => entry.clusterId))];
       statements.push(this.clusterSizeStatement(clusterIds));
+      statements.push(...this.clusterPrimaryStatements(clusterIds));
       await this.db.batch(statements);
     }
   }
@@ -1167,6 +1226,42 @@ export class D1Repository implements FeedRepository {
     `,
       )
       .bind(...clusterIds);
+  }
+
+  /** Re-elects the All-view survivor for the given clusters after their
+   * membership or ordering changed: clear the flags, then mark the rank-1
+   * member using the same order as the All-view page query. */
+  private clusterPrimaryStatements(
+    clusterIds: string[],
+  ): D1PreparedStatement[] {
+    if (clusterIds.length === 0) return [];
+    const placeholders = clusterIds.map(() => "?").join(",");
+    return [
+      this.db
+        .prepare(
+          `UPDATE items SET is_primary = 0 WHERE cluster_id IN (${placeholders})`,
+        )
+        .bind(...clusterIds),
+      this.db
+        .prepare(
+          `
+      UPDATE items SET is_primary = 1
+      WHERE id IN (
+        SELECT id FROM (
+          SELECT id, ROW_NUMBER() OVER (
+            PARTITION BY cluster_id
+            ORDER BY feed_sort_at DESC, first_seen_at DESC,
+              source_rank ASC, source ASC, external_id ASC
+          ) AS rn
+          FROM items
+          WHERE cluster_id IN (${placeholders})
+        )
+        WHERE rn = 1
+      )
+    `,
+        )
+        .bind(...clusterIds),
+    ];
   }
 
   async saveDigest(digest: DigestRecord): Promise<void> {
