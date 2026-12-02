@@ -98,7 +98,10 @@ New migrations go in `platforms/cloudflare/migrations/` as `NNNN_description.sql
 User feeds are rows in `feeds` (migration `0011_issue39_feeds.sql`). Each
 enabled row is a `feed:<id>` source in the registry; built-in health surfaces
 (`/healthz`, `/status`) deliberately exclude them, so a broken user feed never
-shows up as a built-in incident. The cap is 20 feeds per instance.
+shows up as a built-in incident. The cap is 20 feeds per instance. The
+Settings → Sources panel drives the same API used below (add with
+autodiscovery, OPML import, remove, per-feed status), so the curl commands are
+for headless or debugging use.
 
 **Security posture:** feed management is deliberately unauthenticated, like
 `POST /api/refresh`. The same-origin check only stops a third-party web page
@@ -469,6 +472,7 @@ Before considering any `core/render.ts` change done:
    - header actions render correctly
    - source filters and search controls render correctly
    - the settings dialog opens and closes, its Appearance/Reading/Sources tabs switch via click and arrow keys, and Cancel/Save show their icons
+   - Settings → Sources: add a feed by site URL (discovery picks its RSS/Atom link) and a direct feed URL, import a small OPML file, confirm each new feed appears as a source filter and in the feed list, then remove one and confirm its filter and stored items are gone
    - empty-state and error-banner markup still look sane
    - `View more` has its icon and its visibility matches whether another page exists
    - enabling article preview, clicking a card, and confirming the panel renders rich text links, images/captions (without contributor avatars), tables, reading metadata, and (for Hacker News) a Comments action in the `…` dialog; `Open source` points at the article; the active card is highlighted and previous/next move through the visible list, with Next loading the next page when the last rendered card is previewed and more pages exist

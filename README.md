@@ -50,7 +50,7 @@ npx lighthouse https://signal.boringcode.dev --view
   - Hacker News
   - GitHub Trending
   - Hugging Face Trending Papers
-- **Custom RSS/Atom feeds** — add up to 20 per instance through `POST /api/feeds` (with OPML import at `POST /api/feeds/opml` and site autodiscovery at `POST /api/feeds/discover`); each feed appears as a source filter, refreshes on the hourly queue with `If-None-Match`/`If-Modified-Since` (a `304` leaves stored items untouched), and records its own `last_error` without affecting the built-ins
+- **Custom RSS/Atom feeds** — add up to 20 per instance in Settings → Sources by pasting a feed URL or a site URL (the feed link is discovered from `<link rel="alternate">`), or import an OPML file; each feed appears as a source filter, refreshes on the hourly queue with `If-None-Match`/`If-Modified-Since` (a `304` leaves stored items untouched), and records its own `last_error` without affecting the built-ins. The same operations are available through `POST /api/feeds`, `POST /api/feeds/discover`, and `POST /api/feeds/opml`
 - **Persistent edge storage** with Cloudflare D1
 - **Published feeds** in RSS 2.0 (`/feed.xml`), Atom (`/feed.atom`), and JSON Feed 1.1 (`/feed.json`), plus per-source variants under `/feed/<source>.xml|.atom|.json`; entries use stable permalink GUIDs, absolute URLs, `ETag`/`Last-Modified` seeded from the last successful refresh, edge caching, and optional WebSub hub advertisement
 - **Server-rendered item permalinks** at `/item/:source/:externalId` with canonical URLs, Open Graph tags, and schema.org JSON-LD (`Article` or `DiscussionForumPosting`)
@@ -467,7 +467,8 @@ Presentation-layer note:
 - settings are grouped into tabs:
   - `Appearance` — Theme and UI density
   - `Reading` — Article preview (including Mermaid diagrams), bookmarks, and AI personalization
-  - `Sources` — visible sources
+  - `Sources` — visible built-in and custom sources, plus custom feed management
+- `Sources` also manages custom feeds: paste a feed or site URL and **Add feed** (a site URL is scanned for its RSS/Atom link first), **Import OPML** to add every `xmlUrl` outline in a file, and the × button removes a feed with its stored articles after a confirmation. Each row shows its last fetch time or latest refresh error; newly added feeds are selected automatically and their first refresh runs in the background. The 20-feed limit and the import counts (added, already present, skipped) are reported inline.
 - tabs support click, arrow keys, Home, and End; validation jumps to `Sources` or `Reading` when that tab needs attention
 - themes are shown as a 2-column swatch grid; density options sit below in a 2-column row
 - the selected theme is applied when the dialog is saved, and the settings form scrolls internally on short screens

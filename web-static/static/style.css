@@ -991,6 +991,49 @@ button {
   line-height: 1.4;
 }
 
+/* Custom feed management (Settings → Sources). */
+.feed-add-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.config-options--feeds {
+  gap: 0.5rem;
+}
+
+.feed-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0.4rem;
+}
+
+.feed-row-option {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.feed-row-remove {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.feed-row-status {
+  overflow-wrap: anywhere;
+}
+
+.feed-row-status.is-error {
+  color: var(--danger);
+}
+
+.config-feed-status {
+  min-height: 1.2em;
+}
+
+.config-feed-status.is-error {
+  color: var(--danger);
+}
+
 .config-options--two-column .config-option {
   align-items: flex-start;
 }
