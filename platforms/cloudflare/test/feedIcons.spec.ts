@@ -111,6 +111,27 @@ describe("fetchFeedIcon", () => {
     expect(new Uint8Array(icon!.data)).toEqual(pngBytes());
   });
 
+  it("falls back to /favicon.png when /favicon.ico is missing", async () => {
+    const requests: string[] = [];
+    const icon = await fetchFeedIcon(ICON_URL, {
+      fetchImpl: async (input) => {
+        const url = String(input);
+        requests.push(url);
+        if (url.endsWith("/favicon.ico")) {
+          return new Response("missing", { status: 404 });
+        }
+        return new Response(pngBytes(), {
+          headers: { "content-type": "image/png" },
+        });
+      },
+    });
+    expect(icon?.contentType).toBe("image/png");
+    expect(requests).toEqual([
+      "https://blog.example.com/favicon.ico",
+      "https://blog.example.com/favicon.png",
+    ]);
+  });
+
   it("rejects HTML and SVG payloads even when declared as images", async () => {
     const html = await fetchFeedIcon(ICON_URL, {
       fetchImpl: async () =>
