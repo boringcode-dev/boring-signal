@@ -188,13 +188,40 @@ describe("D1Repository feeds", () => {
     db.prepare(
       `INSERT INTO refresh_locks (source, locked_until) VALUES ('feed:1', '2999-01-01T00:00:00.000Z')`,
     ).run();
+    db.prepare(
+      `INSERT INTO feed_icons (feed_id, content_type, data, fetched_at)
+       VALUES (1, 'image/png', ?, 'x')`,
+    ).run(new Uint8Array([1, 2, 3]));
 
     await expect(repo.removeFeed(1)).resolves.toBe(true);
     expect(count(db, "feeds")).toBe(0);
     expect(count(db, "items")).toBe(0);
     expect(count(db, "sync_state")).toBe(0);
     expect(count(db, "refresh_locks")).toBe(0);
+    expect(count(db, "feed_icons")).toBe(0);
 
     await expect(repo.removeFeed(1)).resolves.toBe(false);
+  });
+
+  it("stores, replaces, and reads back a feed icon", async () => {
+    insertFeed("https://blog.example.com/rss", "Blog");
+    await expect(repo.getFeedIcon(1)).resolves.toBeNull();
+
+    await repo.saveFeedIcon(1, {
+      contentType: "image/png",
+      data: new Uint8Array([1, 2, 3]).buffer,
+    });
+    let icon = await repo.getFeedIcon(1);
+    expect(icon?.contentType).toBe("image/png");
+    expect(new Uint8Array(icon!.data)).toEqual(new Uint8Array([1, 2, 3]));
+
+    await repo.saveFeedIcon(1, {
+      contentType: "image/x-icon",
+      data: new Uint8Array([9, 8]).buffer,
+    });
+    icon = await repo.getFeedIcon(1);
+    expect(icon?.contentType).toBe("image/x-icon");
+    expect(new Uint8Array(icon!.data)).toEqual(new Uint8Array([9, 8]));
+    expect(count(db, "feed_icons")).toBe(1);
   });
 });

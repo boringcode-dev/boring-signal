@@ -1547,18 +1547,13 @@
     );
   }
 
-  /** The feed site's conventional favicon, mirroring RssSource.iconUrl on
-   * the server. Always https so an http feed cannot produce a mixed-content
-   * icon; a missing /favicon.ico falls back to the bundled RSS glyph. */
+  /** The Worker's cached feed icon (/feed-icons/<id>): the server fetches
+   * the site's favicon once, stores it in D1, and serves it with a long
+   * browser cache, so the browser never waits on the upstream site again. */
   function feedIconUrl(feed) {
-    const base = String(feed.site_url || feed.url || "");
-    try {
-      const hostname = new URL(base).hostname;
-      if (hostname === "") return "/static/source-icons/rss.svg";
-      return `https://${hostname}/favicon.ico`;
-    } catch {
-      return "/static/source-icons/rss.svg";
-    }
+    const id = Number(feed && feed.id);
+    if (Number.isInteger(id) && id > 0) return `/feed-icons/${id}`;
+    return "/static/source-icons/rss.svg";
   }
 
   function loadUIDensity() {

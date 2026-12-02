@@ -40,6 +40,7 @@ import {
   sortFeedItems,
 } from "../../../core/sources/listInMemory.ts";
 import { MODEL_ID as EMBEDDING_MODEL_ID } from "./embedder.ts";
+import type { StoredFeedIcon } from "./feedIcons.ts";
 
 interface ItemRow {
   source: string;
@@ -105,6 +106,11 @@ interface FeedRow {
 
 const FEED_COLUMNS =
   "id, url, title, site_url, etag, last_modified, enabled, last_fetched_at, last_error";
+
+interface FeedIconRow {
+  content_type: string;
+  data: ArrayBuffer | Uint8Array | number[];
+}
 
 export interface ClientStateRecord {
   keyHash: string;
@@ -1261,6 +1267,33 @@ export class D1Repository implements FeedRepository {
     return results.map(rowToFeedRecord);
   }
 
+  async getFeedIcon(feedId: number): Promise<StoredFeedIcon | null> {
+    const row = await this.db
+      .prepare(`SELECT content_type, data FROM feed_icons WHERE feed_id = ?`)
+      .bind(feedId)
+      .first<FeedIconRow>();
+    if (!row) return null;
+    return {
+      data: blobToArrayBuffer(row.data),
+      contentType: row.content_type,
+    };
+  }
+
+  async saveFeedIcon(feedId: number, icon: StoredFeedIcon): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT OR REPLACE INTO feed_icons (feed_id, content_type, data, fetched_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .bind(
+        feedId,
+        icon.contentType,
+        new Uint8Array(icon.data),
+        new Date().toISOString(),
+      )
+      .run();
+  }
+
   async addFeeds(
     feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
     cap: number,
@@ -1305,6 +1338,7 @@ export class D1Repository implements FeedRepository {
       this.db.prepare(`DELETE FROM sync_state WHERE source = ?`).bind(source),
       this.db.prepare(`DELETE FROM refresh_locks WHERE source = ?`).bind(source),
       this.db.prepare(`DELETE FROM feeds WHERE id = ?`).bind(id),
+      this.db.prepare(`DELETE FROM feed_icons WHERE feed_id = ?`).bind(id),
     ]);
     // meta.changes of the feeds delete: 0 when the id never existed.
     return ((results[3]?.meta.changes as number | undefined) ?? 0) > 0;
@@ -1346,6 +1380,22 @@ export class D1Repository implements FeedRepository {
       )
       .run();
   }
+}
+
+/** D1 returns BLOB columns as ArrayBuffers; Node's test SQLite returns
+ * Uint8Arrays. Normalize both (and the number[] fallback older runtimes can
+ * produce) to the ArrayBuffer the icon response serves. */
+function blobToArrayBuffer(
+  value: ArrayBuffer | Uint8Array | number[],
+): ArrayBuffer {
+  if (value instanceof ArrayBuffer) return value;
+  if (ArrayBuffer.isView(value)) {
+    return value.buffer.slice(
+      value.byteOffset,
+      value.byteOffset + value.byteLength,
+    ) as ArrayBuffer;
+  }
+  return new Uint8Array(value).buffer;
 }
 
 function rowToFeedRecord(row: FeedRow): FeedRecord {
