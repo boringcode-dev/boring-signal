@@ -49,15 +49,44 @@ import { CloudflareLlmRanker } from "./llmRanker.ts";
 import { CloudflareEmbedder } from "./embedder.ts";
 import { createPreviewFallback } from "./previewFallbackChain.ts";
 import {
-  PERSONALIZE_RATE_LIMIT_PER_MINUTE,
-  PREVIEW_RATE_LIMIT_PER_MINUTE,
   SYNC_READ_RATE_LIMIT_PER_MINUTE,
   SYNC_WRITE_RATE_LIMIT_PER_MINUTE,
   requestClientIp,
   takeRateLimit,
 } from "./rateLimit.ts";
+import {
+  rateLimitKey,
+  takeBindingRateLimit,
+} from "./rateLimitBinding.ts";
+import {
+  applyCspHeaders,
+  booleanFlag,
+  buildContentSecurityPolicy,
+  generateCspNonce,
+  sha256Base64,
+  withBaseSecurityHeaders,
+} from "./securityHeaders.ts";
 import { previewCacheTtlSeconds } from "./previewCachePolicy.ts";
 import { buildLlmsTxt } from "../../../core/llms.ts";
+import {
+  feedContentType,
+  feedEtag,
+  feedLinkHeader,
+  feedUrl,
+  isFeedNotModified,
+  itemPermalink,
+  renderFeed,
+  stableHash,
+  toHttpDate,
+} from "../../../core/feed.ts";
+import { renderItemPage } from "../../../core/itemPage.ts";
+import {
+  parseFeedPath,
+  parseItemPath,
+  type FeedRoute,
+  type ItemRoute,
+} from "../../../core/feedRoutes.ts";
+import { buildSourceHealthReport } from "../../../core/health.ts";
 import { digestEnabled, loadConfig } from "./config.ts";
 import { KNOWN_SOURCES, latestSuccessAt } from "./freshness.ts";
 import { handleMcpRequest } from "./mcp.ts";
@@ -68,11 +97,24 @@ import {
   type RefreshQueueMessage,
 } from "./refreshQueue.ts";
 import { refreshSourceGuarded } from "./refreshRunner.ts";
+import {
+  recordSourceHealthTransitions,
+  recordUnrecordedRefreshFailures,
+} from "./healthTransitions.ts";
+import { scheduleWebSubPing, webSubHubUrl } from "./webSub.ts";
+import { handleStatusPage } from "./statusPage.ts";
 import type { Env } from "./env.d.ts";
 
 export { MaintenanceWorkflow } from "./maintenanceWorkflow.ts";
 
 const PAGE_SIZE = 12;
+
+// Published feeds: the newest `FEED_ITEM_LIMIT` stored rows for the scope.
+// The edge copy is keyed on sync_state.last_success_at, so a refresh
+// invalidates it immediately; the TTL is only a backstop.
+const FEED_ITEM_LIMIT = 50;
+const FEED_CACHE_TTL_SECONDS = 300;
+const FEED_CACHE_CONTROL = `public, max-age=${FEED_CACHE_TTL_SECONDS}`;
 
 // A second [triggers] cron entry for the weekly prune was tried and reverted:
 // Cloudflare's schedules API rejected the multi-cron deploy ("Some triggers
@@ -137,70 +179,13 @@ const HOME_EDGE_CACHE_CONTROL = `public, max-age=${HOME_CACHE_TTL_SECONDS}`;
 // in previewCachePolicy.ts.
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-    const repo = new D1Repository(env.DB);
-    const sources = build();
-
-    if (url.pathname === "/") return handleHome(url, env, repo, sources);
-    if (url.pathname === "/notifications") {
-      return handleNotifications(url, env, repo);
-    }
-    if (url.pathname === "/notifications/list") {
-      return handleNotificationsList(url, env, repo);
-    }
-    if (url.pathname === "/briefings") {
-      return Response.redirect(
-        `${url.origin}/notifications${url.search}`,
-        308,
-      );
-    }
-    if (url.pathname === "/briefings/list") {
-      return Response.redirect(
-        `${url.origin}/notifications/list${url.search}`,
-        308,
-      );
-    }
-    if (url.pathname === "/healthz") return handleHealthz(sources, repo);
-    if (url.pathname === "/api/items") return handleItemsApi(url, repo);
-    if (url.pathname === "/api/notifications") {
-      return handleNotificationsApi(url, env, repo);
-    }
-    if (url.pathname === "/api/state") return handleState(request, repo);
-    if (url.pathname === "/api/preview") {
-      return handlePreview(url, env, repo, request);
-    }
-    if (url.pathname === "/api/version") return handleVersion(env);
-    if (url.pathname === "/llms.txt") return handleLlmsTxt(url, env);
-    if (url.pathname === "/mcp") {
-      return handleMcpRequest(request, {
-        repo,
-        sources,
-        version: currentAppVersion(env),
-      });
-    }
-    if (url.pathname === "/api/personalize") {
-      if (request.method !== "POST") {
-        return new Response("method not allowed", {
-          status: 405,
-          headers: { Allow: "POST" },
-        });
-      }
-      return handlePersonalize(request, env, repo);
-    }
-    if (url.pathname === "/api/refresh") {
-      if (request.method !== "POST") {
-        return new Response("method not allowed", {
-          status: 405,
-          headers: { Allow: "POST" },
-        });
-      }
-      return handleRefresh(env, sources);
-    }
-    if (url.pathname.startsWith("/internal/refresh/")) {
-      return handleInternalRefresh(request, env, repo, sources, url);
-    }
-    return new Response("not found", { status: 404 });
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<Response> {
+    const response = await routeRequest(request, env, ctx);
+    return withBaseSecurityHeaders(response);
   },
 
   /**
@@ -211,15 +196,9 @@ export default {
    * fetch+parse runs inline in this invocation.
    */
   async scheduled(event: ScheduledController, env: Env): Promise<void> {
-    const weekly = isWeeklyPruneWindow(event.scheduledTime);
-    await enqueueRefresh(env, build(), event.scheduledTime, weekly);
+    await handleScheduled(event, env);
   },
 
-  /**
-   * Queue consumer for the cron fan-out. `max_batch_size = 1` in
-   * wrangler.toml gives each source its own invocation and CPU budget, so
-   * per-source fault isolation matches the old SELF fan-out.
-   */
   async queue(
     batch: MessageBatch<unknown>,
     env: Env,
@@ -234,6 +213,18 @@ export default {
         tokenOverlapThreshold: config.clusterTokenOverlap,
       },
     };
+    // Evaluate health transitions only for this delivery's source (one
+    // message per invocation): read the before-snapshot first so a changed
+    // derived state is logged once and persisted once.
+    const batchSourceKeys = new Set(
+      batch.messages
+        .map((message) => (message.body as { source?: unknown } | null)?.source)
+        .filter((key): key is string => typeof key === "string"),
+    );
+    const batchSources = sources.filter((source) =>
+      batchSourceKeys.has(source.key()),
+    );
+    const beforeStates = await repo.listSourceStates();
 
     await processRefreshBatch(batch, {
       sources,
@@ -255,6 +246,17 @@ export default {
           sources.map((source) => source.key()),
         ),
     });
+
+    if (batchSources.length > 0) {
+      await recordSourceHealthTransitions({
+        sources: batchSources,
+        beforeStates,
+        afterStates: await repo.listSourceStates(),
+        config,
+        nowMs: Date.now(),
+        repo,
+      });
+    }
   },
 };
 
@@ -308,6 +310,94 @@ async function maybeStartMaintenanceWorkflow(
   }
 }
 
+async function routeRequest(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const repo = new D1Repository(env.DB);
+  const sources = build();
+
+  if (url.pathname === "/") return handleHome(url, env, repo, sources);
+  const feedRoute = parseFeedPath(url.pathname);
+  if (feedRoute) return handleFeed(request, env, repo, sources, feedRoute);
+  const itemRoute = parseItemPath(url.pathname);
+  if (itemRoute) return handleItemPage(url, env, repo, sources, itemRoute);
+  if (url.pathname === "/notifications") {
+    return handleNotifications(url, env, repo);
+  }
+  if (url.pathname === "/notifications/list") {
+    return handleNotificationsList(url, env, repo);
+  }
+  if (url.pathname === "/briefings") {
+    return Response.redirect(`${url.origin}/notifications${url.search}`, 308);
+  }
+  if (url.pathname === "/briefings/list") {
+    return Response.redirect(
+      `${url.origin}/notifications/list${url.search}`,
+      308,
+    );
+  }
+  if (url.pathname === "/healthz") return handleHealthz(sources, repo);
+  if (url.pathname === "/status") {
+    return handleStatusPage({
+      url,
+      env,
+      repo,
+      sources,
+      loadAsset: (path) => loadInlineAsset(env, path),
+    });
+  }
+  if (url.pathname === "/api/items") return handleItemsApi(url, repo);
+  if (url.pathname === "/api/notifications") {
+    return handleNotificationsApi(url, env, repo);
+  }
+  if (url.pathname === "/api/state") return handleState(request, repo);
+  if (url.pathname === "/api/preview") {
+    return handlePreview(url, env, repo, request);
+  }
+  if (url.pathname === "/api/version") return handleVersion(env);
+  if (url.pathname === "/llms.txt") return handleLlmsTxt(url, env);
+  if (url.pathname === "/mcp") {
+    return handleMcpRequest(request, {
+      repo,
+      sources,
+      version: currentAppVersion(env),
+    });
+  }
+  if (url.pathname === "/api/personalize") {
+    if (request.method !== "POST") {
+      return new Response("method not allowed", {
+        status: 405,
+        headers: { Allow: "POST" },
+      });
+    }
+    return handlePersonalize(request, env, repo);
+  }
+  if (url.pathname === "/api/refresh") {
+    if (request.method !== "POST") {
+      return new Response("method not allowed", {
+        status: 405,
+        headers: { Allow: "POST" },
+      });
+    }
+    return handleRefresh(env, repo, sources);
+  }
+  if (url.pathname.startsWith("/internal/refresh/")) {
+    return handleInternalRefresh(request, env, repo, sources, url, ctx);
+  }
+  return new Response("not found", { status: 404 });
+}
+
+async function handleScheduled(
+  event: ScheduledController,
+  env: Env,
+): Promise<void> {
+  const weekly = isWeeklyPruneWindow(event.scheduledTime);
+  await enqueueRefresh(env, build(), event.scheduledTime, weekly);
+}
+
 async function handleHome(
   url: URL,
   env: Env,
@@ -350,11 +440,23 @@ async function handleHome(
       lastError: states[item.key()]?.lastError ?? "",
     })),
   );
+  // Same pure derivation as /status; the home page only needs the boolean.
+  const staleSources = new Set(
+    buildSourceHealthReport(
+      sources.map((item) => ({ key: item.key(), label: item.label() })),
+      states,
+      Date.now(),
+      { maxStalenessMs: loadConfig(env).sourceMaxStalenessMs },
+    )
+      .filter((health) => health.stale)
+      .map((health) => health.source),
+  );
 
+  const { nonce, cspHeaders } = await htmlSecurityHeaders(env, themeInitScript);
   const html = renderIndexPage({
     cards: buildCards(items, 0),
     errors,
-    sourceFilters: buildSourceFilters(source),
+    sourceFilters: buildSourceFilters(source, staleSources),
     currentSource: source,
     searchQuery,
     searchOpen: searchQuery !== "",
@@ -367,23 +469,67 @@ async function handleHome(
     appVersion,
     inlineCss,
     themeInitScript,
+    nonce,
     notificationsHref: digestEnabled(env) ? "/notifications" : undefined,
   });
-  const clientHeaders = {
+  const clientHeaders = withHeaders(cspHeaders, {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": PRIVATE_NO_STORE,
-  };
+  });
   if (!homeCacheEnabled) {
     return new Response(html, { headers: clientHeaders });
   }
   const cacheResponse = new Response(html, {
-    headers: {
+    headers: withHeaders(cspHeaders, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": HOME_EDGE_CACHE_CONTROL,
-    },
+    }),
   });
   await writeEdgeCache(cacheRequest, cacheResponse, HOME_CACHE_TTL_SECONDS);
   return new Response(html, { headers: clientHeaders });
+}
+
+/** CSP headers for one SSR HTML render. The nonce is embedded in the HTML,
+ * so the same Headers (including the report-only/enforce header names) must
+ * back both the edge-cache copy and the client copy. */
+async function htmlSecurityHeaders(
+  env: Env,
+  themeInitScript: string,
+): Promise<{ nonce: string; cspHeaders: Headers }> {
+  const nonce = generateCspNonce();
+  const cspHeaders = new Headers();
+  applyCspHeaders(
+    cspHeaders,
+    buildContentSecurityPolicy({
+      nonce,
+      scriptHashes: [await themeInitScriptHash(themeInitScript)],
+    }),
+    {
+      reportOnly: booleanFlag(env.SIGNAL_CSP_REPORT_ONLY, true),
+      trustedTypesReportOnly: booleanFlag(
+        env.SIGNAL_TRUSTED_TYPES_REPORT_ONLY,
+        true,
+      ),
+    },
+  );
+  return { nonce, cspHeaders };
+}
+
+/** One hash per isolate: loadInlineAsset already caches the exact text, and
+ * APP_VERSION-keys invalidate the edge cache on every deploy. */
+let themeInitHashPromise: Promise<string> | null = null;
+
+function themeInitScriptHash(script: string): Promise<string> {
+  themeInitHashPromise ??= sha256Base64(script);
+  return themeInitHashPromise;
+}
+
+function withHeaders(base: Headers, entries: Record<string, string>): Headers {
+  const headers = new Headers(base);
+  for (const [name, value] of Object.entries(entries)) {
+    headers.set(name, value);
+  }
+  return headers;
 }
 
 /** Rewrites a cached edge copy into the browser-facing copy. The Cache API
@@ -395,6 +541,189 @@ function clientCacheResponse(cached: Response): Response {
     status: cached.status,
     statusText: cached.statusText,
     headers,
+  });
+}
+
+/**
+ * Serves the published feeds. ETag and Last-Modified are seeded from
+ * sync_state.last_success_at for the scope, so a successful refresh
+ * invalidates both conditional requests and the Cache API copy (the key
+ * includes the same stamp). Items come from the same listFeedItems path as
+ * the home page, so the combined feed collapses story clusters exactly like
+ * the All view.
+ */
+async function handleFeed(
+  request: Request,
+  env: Env,
+  repo: D1Repository,
+  sources: Source[],
+  route: FeedRoute,
+): Promise<Response> {
+  let sourceLabel: string | undefined;
+  if (route.source !== "") {
+    const source = sources.find(
+      (candidate) => candidate.key() === route.source,
+    );
+    if (!source) return new Response("not found", { status: 404 });
+    sourceLabel = source.label();
+  }
+
+  const origin = new URL(request.url).origin;
+  const states = await repo.listSourceStates();
+  const lastSuccessAt =
+    route.source !== ""
+      ? (states[route.source]?.lastSuccessAt ?? "")
+      : latestSuccessAt(states, "", []);
+  const appVersion = currentAppVersion(env);
+  const hubUrl = webSubHubUrl(env);
+  const etag = feedEtag({
+    format: route.format,
+    source: route.source,
+    lastSuccessAt,
+    appVersion,
+    hubUrl,
+  });
+  const lastModified = toHttpDate(lastSuccessAt);
+
+  if (isFeedNotModified(request.headers, etag, lastSuccessAt)) {
+    return new Response(null, {
+      status: 304,
+      headers: feedHeaders(
+        route,
+        origin,
+        etag,
+        lastModified,
+        hubUrl,
+        false,
+      ),
+    });
+  }
+
+  const cacheEnabled = appVersion !== "dev";
+  const cacheRequest = feedCacheRequest(
+    route,
+    origin,
+    lastSuccessAt,
+    appVersion,
+    hubUrl,
+  );
+  if (cacheEnabled) {
+    const cached = await readEdgeCache(cacheRequest);
+    if (cached) {
+      return new Response(cached.body, {
+        status: 200,
+        headers: feedHeaders(route, origin, etag, lastModified, hubUrl, true),
+      });
+    }
+  }
+
+  const { items } = await feedItems(
+    repo,
+    FEED_ITEM_LIMIT,
+    0,
+    route.source,
+    [],
+    "",
+  );
+  const body = renderFeed(
+    route.format,
+    {
+      origin,
+      source: route.source || undefined,
+      sourceLabel,
+      updatedAt: lastSuccessAt || undefined,
+      hubUrl,
+      generator: `signal. ${appVersion}`,
+      sourceLabels: Object.fromEntries(
+        sources.map((source) => [source.key(), source.label()]),
+      ),
+    },
+    items,
+  );
+  const headers = feedHeaders(route, origin, etag, lastModified, hubUrl, true);
+  if (cacheEnabled) {
+    await writeEdgeCache(
+      cacheRequest,
+      new Response(body, { headers }),
+      FEED_CACHE_TTL_SECONDS,
+    );
+  }
+  return new Response(body, { headers });
+}
+
+function feedHeaders(
+  route: FeedRoute,
+  origin: string,
+  etag: string,
+  lastModified: string | undefined,
+  hubUrl: string | undefined,
+  withContentType: boolean,
+): Headers {
+  const headers = new Headers({
+    "Cache-Control": FEED_CACHE_CONTROL,
+    ETag: etag,
+    Link: feedLinkHeader(
+      feedUrl(origin, route.format, route.source || undefined),
+      hubUrl,
+    ),
+  });
+  if (withContentType) {
+    headers.set("Content-Type", feedContentType(route.format));
+  }
+  if (lastModified) headers.set("Last-Modified", lastModified);
+  return headers;
+}
+
+/** Synthetic GET request used purely as a Cache API key — never fetched.
+ * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
+ * use. The origin is part of the key so preview/workers.dev hostnames never
+ * share a copy whose absolute links point elsewhere. */
+function feedCacheRequest(
+  route: FeedRoute,
+  origin: string,
+  lastSuccessAt: string,
+  appVersion: string,
+  hubUrl: string | undefined,
+): Request {
+  const hub = hubUrl ? stableHash(hubUrl) : "nohub";
+  const raw = `feed:v1:${origin}:${route.format}:${route.source || "all"}:${lastSuccessAt || "never"}:${appVersion}:${hub}`;
+  const cacheUrl = `https://signal-internal.invalid/feed-cache?k=${encodeURIComponent(raw)}`;
+  return new Request(cacheUrl, { method: "GET" });
+}
+
+/** Server-rendered permalink for one stored item. Only rows present in D1
+ * are renderable — the route never fetches the external URL. */
+async function handleItemPage(
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+  sources: Source[],
+  route: ItemRoute,
+): Promise<Response> {
+  const source = sources.find((candidate) => candidate.key() === route.source);
+  if (!source) return new Response("not found", { status: 404 });
+  const item = await repo.findItemByKey(route.source, route.externalId);
+  if (!item) return new Response("not found", { status: 404 });
+
+  const [inlineCss, themeInitScript] = await Promise.all([
+    loadInlineAsset(env, "/static/style.css"),
+    loadInlineAsset(env, "/static/theme-init.js"),
+  ]);
+  const html = renderItemPage({
+    item,
+    canonicalUrl: itemPermalink(url.origin, item.source, item.externalId),
+    siteUrl: url.origin,
+    socialImageUrl: `${url.origin}/og-image.png?v=3`,
+    appVersion: currentAppVersion(env),
+    inlineCss,
+    themeInitScript,
+    currentYear: new Date().getUTCFullYear(),
+  });
+  return new Response(html, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": FEED_CACHE_CONTROL,
+    },
   });
 }
 
@@ -620,12 +949,14 @@ async function handlePreview(
   if (cached) return clientCacheResponse(cached);
 
   // Only cache misses can hit the upstream/AI/Browser Run path; cached
-  // previews stay unrestricted. The limiter is best-effort and per-colo.
+  // previews stay unrestricted. The Cloudflare Rate Limiting binding is
+  // configured in wrangler.toml (20 requests per 60s per key) and its
+  // counters are managed per location; see docs/RUNBOOK.md.
   if (
-    !(await takeRateLimit(caches.default, requestClientIp(request), {
-      namespace: "preview",
-      limit: PREVIEW_RATE_LIMIT_PER_MINUTE,
-    }))
+    !(await takeBindingRateLimit(
+      env.PREVIEW_RATE_LIMITER,
+      rateLimitKey("preview", requestClientIp(request)),
+    ))
   ) {
     console.warn(
       JSON.stringify({
@@ -929,6 +1260,7 @@ async function handleNotifications(
     loadInlineAsset(env, "/static/style.css"),
     loadInlineAsset(env, "/static/theme-init.js"),
   ]);
+  const { nonce, cspHeaders } = await htmlSecurityHeaders(env, themeInitScript);
   const html = renderNotificationsPage({
     entries,
     offset,
@@ -940,17 +1272,18 @@ async function handleNotifications(
     appVersion,
     inlineCss,
     themeInitScript,
+    nonce,
   });
-  const clientHeaders = {
+  const clientHeaders = withHeaders(cspHeaders, {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": PRIVATE_NO_STORE,
-  };
+  });
   if (!cacheEnabled) return new Response(html, { headers: clientHeaders });
   const cacheResponse = new Response(html, {
-    headers: {
+    headers: withHeaders(cspHeaders, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": `public, max-age=${NOTIFICATIONS_CACHE_TTL_SECONDS}`,
-    },
+    }),
   });
   await writeEdgeCache(
     cacheRequest,
@@ -1246,12 +1579,14 @@ async function handlePersonalize(
     rankedKeys = cached.rankedKeys;
     personalization = cached.personalization;
   } else {
-    // Cache hits skip the AI work, so only misses consume this bucket.
+    // Cache hits skip the AI work, so only misses consume this bucket. The
+    // Cloudflare Rate Limiting binding is configured in wrangler.toml
+    // (10 requests per 60s per key); see docs/RUNBOOK.md.
     if (
-      !(await takeRateLimit(caches.default, requestClientIp(request), {
-        namespace: "personalize",
-        limit: PERSONALIZE_RATE_LIMIT_PER_MINUTE,
-      }))
+      !(await takeBindingRateLimit(
+        env.PERSONALIZE_RATE_LIMITER,
+        rateLimitKey("personalize", requestClientIp(request)),
+      ))
     ) {
       console.warn(JSON.stringify({ event: "personalize_rate_limited" }));
       return Response.json(
@@ -1446,8 +1781,21 @@ async function writeRankedKeysCache(
   }
 }
 
-async function handleRefresh(env: Env, sources: Source[]): Promise<Response> {
+async function handleRefresh(
+  env: Env,
+  repo: D1Repository,
+  sources: Source[],
+): Promise<Response> {
+  const attemptedAtIso = new Date().toISOString();
   const outcomes = await fanOutRefresh(env, sources);
+  // Keep /status honest for failures that never reached an internal
+  // invocation (see recordUnrecordedRefreshFailures).
+  await recordUnrecordedRefreshFailures({
+    outcomes,
+    afterStates: await repo.listSourceStates(),
+    attemptedAtIso,
+    repo,
+  });
   const allOk = outcomes.every((outcome) => outcome.ok);
   return Response.json({ ok: allOk, outcomes }, { status: allOk ? 200 : 502 });
 }
@@ -1458,6 +1806,7 @@ async function handleInternalRefresh(
   repo: D1Repository,
   sources: Source[],
   url: URL,
+  ctx: ExecutionContext,
 ): Promise<Response> {
   if (request.headers.get("X-Refresh-Secret") !== env.REFRESH_SECRET) {
     return new Response("forbidden", { status: 403 });
@@ -1487,6 +1836,11 @@ async function handleInternalRefresh(
       itemCount: 0,
       error: "refresh already in progress",
     });
+  }
+  if (result.outcome.ok) {
+    // Queued through waitUntil and never awaited: a slow or unreachable hub
+    // cannot block or fail the refresh.
+    scheduleWebSubPing(env, ctx, source.key());
   }
   return Response.json(result.outcome);
 }
@@ -1596,7 +1950,10 @@ function normalizeProtocolAction(raw: string | null): {
   return { source: "", query: "" };
 }
 
-function buildSourceFilters(current: string) {
+function buildSourceFilters(
+  current: string,
+  staleSources: ReadonlySet<string> = new Set(),
+) {
   const defs = [
     {
       key: "all",
@@ -1619,7 +1976,11 @@ function buildSourceFilters(current: string) {
       iconPath: "/static/source-icons/huggingface.svg",
     },
   ];
-  return defs.map((item) => ({ ...item, active: item.key === current }));
+  return defs.map((item) => ({
+    ...item,
+    active: item.key === current,
+    stale: item.key !== "all" && staleSources.has(item.key),
+  }));
 }
 
 function buildEmptyMessage(source: string, searchQuery: string): string {

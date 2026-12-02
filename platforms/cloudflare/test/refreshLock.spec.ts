@@ -25,7 +25,7 @@ function asD1(db: DatabaseSync): D1Database {
 function migratedDb(): DatabaseSync {
   const db = new DatabaseSync(":memory:");
   const migration = readFileSync(
-    new URL("../migrations/0007_refresh_locks.sql", import.meta.url),
+    new URL("../migrations/0008_refresh_locks.sql", import.meta.url),
     "utf8",
   );
   db.exec(migration);

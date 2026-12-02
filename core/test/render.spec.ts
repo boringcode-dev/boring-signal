@@ -5,13 +5,18 @@ import {
   renderNotificationsPage,
   type BriefingEntryData,
   type NotificationsPageData,
+  type SourceFilterView,
 } from "../render.ts";
 
-function renderPage(cards: CardView[] = [], notificationsHref?: string): string {
+function renderPage(
+  cards: CardView[] = [],
+  notificationsHref?: string,
+  sourceFilters: SourceFilterView[] = [],
+): string {
   return renderIndexPage({
     cards,
     errors: [],
-    sourceFilters: [],
+    sourceFilters,
     currentSource: "all",
     searchQuery: "",
     searchOpen: false,
@@ -24,6 +29,7 @@ function renderPage(cards: CardView[] = [], notificationsHref?: string): string 
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
+    nonce: "test-nonce",
     ...(notificationsHref ? { notificationsHref } : {}),
   });
 }
@@ -54,15 +60,78 @@ describe("renderIndexPage", () => {
     expect(html).not.toContain("Show the daily briefing");
   });
 
+  it("advertises the published feeds as alternate links", () => {
+    const html = renderPage();
+    expect(html).toContain(
+      '<link rel="alternate" type="application/rss+xml" title="signal. — RSS" href="https://example.com/feed.xml" />',
+    );
+    expect(html).toContain(
+      '<link rel="alternate" type="application/atom+xml" title="signal. — Atom" href="https://example.com/feed.atom" />',
+    );
+    expect(html).toContain(
+      '<link rel="alternate" type="application/feed+json" title="signal. — JSON Feed" href="https://example.com/feed.json" />',
+    );
+  });
+
   it("inlines the theme/bootstrap assets and versions app.js", () => {
     const html = renderPage();
-    expect(html).toContain("<style>:root{--bg:#000}</style>");
+    expect(html).toContain('<style nonce="test-nonce">:root{--bg:#000}</style>');
     expect(html).toContain(
-      "<script>document.documentElement.dataset.theme='dark';</script>",
+      '<script nonce="test-nonce">document.documentElement.dataset.theme=\'dark\';</script>',
     );
-    expect(html).toContain('/static/app.js?v=129');
+    expect(html).toContain('/static/app.js?v=131');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
+  });
+
+  it("exposes the CSP nonce to the inline assets and the client", () => {
+    const html = renderPage();
+    expect(html).toContain('data-csp-nonce="test-nonce"');
+    // The nonce attribute is escaped like every other interpolated value.
+    const escaped = renderIndexPage({
+      cards: [],
+      errors: [],
+      sourceFilters: [],
+      currentSource: "all",
+      searchQuery: "",
+      searchOpen: false,
+      emptyMessage: "No items yet.",
+      pageSize: 12,
+      hasNext: false,
+      currentYear: 2026,
+      canonicalUrl: "https://example.com/",
+      socialImageUrl: "https://example.com/og.png",
+      appVersion: "test",
+      inlineCss: ":root{}",
+      themeInitScript: "",
+      nonce: 'abc"def',
+    });
+    expect(escaped).toContain('data-csp-nonce="abc&quot;def"');
+    expect(escaped).toContain('<style nonce="abc&quot;def">:root{}</style>');
+  });
+
+  it("renders a stale badge on a source filter past its freshness SLO", () => {
+    const html = renderPage([], undefined, [
+      { key: "all", label: "For You", active: true },
+      {
+        key: "hackernews",
+        label: "Hacker News",
+        iconPath: "/static/source-icons/hackernews.svg",
+        active: false,
+        stale: true,
+      },
+      {
+        key: "github",
+        label: "GitHub Trending",
+        iconPath: "/static/source-icons/github.svg",
+        active: false,
+      },
+    ]);
+    expect(html).toContain("filter-button is-stale");
+    expect(html).toContain("filter-stale-dot");
+    expect(html).toContain("Hacker News — update overdue");
+    expect(html).not.toContain("GitHub Trending — update overdue");
+    expect(html).toContain('class="footer-link" href="/status"');
   });
 
   it("renders cross-source chips and a collapsible duplicate list", () => {
@@ -181,6 +250,7 @@ function renderNotifications(
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
+    nonce: "test-nonce",
     ...overrides,
   });
 }
@@ -239,7 +309,7 @@ describe("renderNotificationsPage", () => {
     expect(withMore).toContain('data-type="briefing"');
     expect(withMore).toContain("View more");
     expect(withMore).toContain("notifications-body has-more");
-    expect(withMore).toContain("notifications.js?v=1");
+    expect(withMore).toContain("notifications.js?v=2");
     expect(withMore).not.toContain('href="/notifications?offset=');
 
     const noMore = renderNotifications([briefingEntry()]);

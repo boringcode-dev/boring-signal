@@ -37,11 +37,31 @@ export interface FeedItem {
   duplicates?: FeedItem[];
 }
 
+/** Classification of a stored refresh failure (see core/health.ts). */
+export type SourceErrorKind =
+  | "rate_limited"
+  | "http_error"
+  | "parse_error"
+  | "unreachable";
+
+/** Derived per-source health. "quiet but healthy" is `ok`: item churn is not
+ * a signal, only freshness and the latest attempt's outcome are. */
+export type SourceHealthState = "ok" | "degraded" | "stalled";
+
 export interface SyncState {
   source: string;
   lastAttemptAt?: string;
   lastSuccessAt?: string;
   lastError?: string;
+  /** Classification captured from the raw error before the stored message is
+   * truncated; absent on rows written before migration 0007. */
+  lastErrorKind?: SourceErrorKind;
+  /** Failed attempts since the last successful refresh. */
+  consecutiveFailures?: number;
+  /** Last derived health state, persisted by the scheduler only so health
+   * transitions are logged once instead of on every cron tick. Never used as
+   * the source of truth for /status, which re-derives state from timestamps. */
+  healthState?: SourceHealthState;
   itemCount: number;
 }
 

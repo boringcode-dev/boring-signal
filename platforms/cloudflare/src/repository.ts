@@ -9,10 +9,16 @@
 import type {
   DigestRecord,
   FeedItem,
+  SourceErrorKind,
+  SourceHealthState,
   SyncState,
 } from "../../../core/domain.ts";
 import type { FeedRepository } from "../../../core/ports.ts";
 import { isDigestBody } from "../../../core/digest.ts";
+import {
+  isSourceErrorKind,
+  isSourceHealthState,
+} from "../../../core/health.ts";
 import { itemKey } from "../../../core/personalize/rank.ts";
 import {
   fetchedAtForView,
@@ -48,6 +54,9 @@ interface SyncStateRow {
   last_attempt_at: string | null;
   last_success_at: string | null;
   last_error: string | null;
+  last_error_kind: string | null;
+  consecutive_failures: number;
+  health_state: string | null;
   item_count: number;
 }
 
@@ -140,12 +149,14 @@ export class D1Repository implements FeedRepository {
     const upsertSyncState = this.db
       .prepare(
         `
-      INSERT INTO sync_state (source, last_attempt_at, last_success_at, last_error, item_count)
-      VALUES (?, ?, ?, NULL, ?)
+      INSERT INTO sync_state (source, last_attempt_at, last_success_at, last_error, last_error_kind, consecutive_failures, item_count)
+      VALUES (?, ?, ?, NULL, NULL, 0, ?)
       ON CONFLICT(source) DO UPDATE SET
         last_attempt_at = excluded.last_attempt_at,
         last_success_at = excluded.last_success_at,
         last_error = NULL,
+        last_error_kind = NULL,
+        consecutive_failures = 0,
         item_count = excluded.item_count
     `,
       )
@@ -162,25 +173,28 @@ export class D1Repository implements FeedRepository {
     source: string,
     attemptedAtIso: string,
     message: string,
+    errorKind?: SourceErrorKind,
   ): Promise<void> {
     await this.db
       .prepare(
         `
-      INSERT INTO sync_state (source, last_attempt_at, last_success_at, last_error, item_count)
-      VALUES (?, ?, NULL, ?, 0)
+      INSERT INTO sync_state (source, last_attempt_at, last_success_at, last_error, last_error_kind, consecutive_failures, item_count)
+      VALUES (?, ?, NULL, ?, ?, 1, 0)
       ON CONFLICT(source) DO UPDATE SET
         last_attempt_at = excluded.last_attempt_at,
-        last_error = excluded.last_error
+        last_error = excluded.last_error,
+        last_error_kind = excluded.last_error_kind,
+        consecutive_failures = sync_state.consecutive_failures + 1
     `,
       )
-      .bind(source, attemptedAtIso, message.slice(0, 500))
+      .bind(source, attemptedAtIso, message.slice(0, 500), errorKind ?? null)
       .run();
   }
 
   async listSourceStates(): Promise<Record<string, SyncState>> {
     const { results } = await this.db
       .prepare(
-        `SELECT source, last_attempt_at, last_success_at, last_error, item_count FROM sync_state`,
+        `SELECT source, last_attempt_at, last_success_at, last_error, last_error_kind, consecutive_failures, health_state, item_count FROM sync_state`,
       )
       .all<SyncStateRow>();
     const out: Record<string, SyncState> = {};
@@ -190,10 +204,36 @@ export class D1Repository implements FeedRepository {
         lastAttemptAt: row.last_attempt_at ?? undefined,
         lastSuccessAt: row.last_success_at ?? undefined,
         lastError: row.last_error ?? undefined,
+        lastErrorKind: isSourceErrorKind(row.last_error_kind)
+          ? row.last_error_kind
+          : undefined,
+        consecutiveFailures: row.consecutive_failures,
+        healthState: isSourceHealthState(row.health_state)
+          ? row.health_state
+          : undefined,
         itemCount: row.item_count,
       };
     }
     return out;
+  }
+
+  /**
+   * Persists the derived health state for the sources whose state changed.
+   * The scheduler calls this only with transitions, so a stable source adds
+   * no D1 write on an hourly cron tick; `health_state` exists solely so the
+   * next tick can tell whether it already logged this state.
+   */
+  async saveSourceHealthStates(
+    states: ReadonlyArray<{ source: string; healthState: SourceHealthState }>,
+  ): Promise<void> {
+    if (states.length === 0) return;
+    await this.db.batch(
+      states.map((state) =>
+        this.db
+          .prepare(`UPDATE sync_state SET health_state = ? WHERE source = ?`)
+          .bind(state.healthState, state.source),
+      ),
+    );
   }
 
   async getCurrentItems(source: string, limit: number): Promise<FeedItem[]> {

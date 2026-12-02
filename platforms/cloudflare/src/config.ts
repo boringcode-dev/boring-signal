@@ -3,6 +3,11 @@
 // replace the interval, and Workers has no host/port/dbpath concept.
 
 import {
+  DEFAULT_ALERT_FAILURE_THRESHOLD,
+  DEFAULT_MAX_STALENESS_MS,
+  parseMaxStalenessOverrides,
+} from "../../../core/health.ts";
+import {
   DEFAULT_CLUSTER_OPTIONS,
   DEFAULT_CLUSTER_POOL_SIZE,
 } from "../../../core/personalize/cluster.ts";
@@ -15,6 +20,12 @@ export interface Config {
   clusterPoolSize: number;
   clusterCosineThreshold: number;
   clusterTokenOverlap: number;
+  /** Freshness SLO per source: core/health.ts defaults with any
+   * SIGNAL_MAX_STALENESS_HOURS overrides applied. */
+  sourceMaxStalenessMs: Record<string, number>;
+  /** Consecutive failed refreshes after which a health transition also logs
+   * an alert-level event (see docs/RUNBOOK.md). */
+  healthFailureAlertThreshold: number;
 }
 
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -45,6 +56,14 @@ export function loadConfig(env: Env): Config {
     clusterTokenOverlap: similarityRatio(
       env.SIGNAL_CLUSTER_TOKEN_OVERLAP,
       DEFAULT_CLUSTER_OPTIONS.tokenOverlapThreshold,
+    ),
+    sourceMaxStalenessMs: {
+      ...DEFAULT_MAX_STALENESS_MS,
+      ...parseMaxStalenessOverrides(env.SIGNAL_MAX_STALENESS_HOURS),
+    },
+    healthFailureAlertThreshold: positiveInt(
+      env.SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD,
+      DEFAULT_ALERT_FAILURE_THRESHOLD,
     ),
   };
 }

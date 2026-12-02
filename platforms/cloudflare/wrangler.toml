@@ -96,6 +96,28 @@ binding = "AI"
 [browser]
 binding = "BROWSER"
 
+# Cloudflare Rate Limiting bindings for the expensive cache-miss routes
+# (platforms/cloudflare/src/rateLimitBinding.ts). Replaces the per-colo Cache
+# API limiter on /api/preview and /api/personalize; sync and MCP keep the
+# Cache API limiter because they only touch D1. Counters are maintained by
+# Cloudflare per location and are eventually consistent, so these are abuse
+# speed bumps, not a strict global quota — add a zone-level WAF rate limiting
+# rule for a hard limit (docs/RUNBOOK.md). `period` only accepts 10 or 60;
+# `namespace_id` values must stay unique per account.
+[[ratelimits]]
+name = "PREVIEW_RATE_LIMITER"
+namespace_id = "1001"
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
+[[ratelimits]]
+name = "PERSONALIZE_RATE_LIMITER"
+namespace_id = "1002"
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
 [vars]
 APP_VERSION = "dev"
 SIGNAL_ITEMS_PER_SOURCE = "20"
@@ -133,6 +155,29 @@ SIGNAL_BROWSER_PREVIEW_FALLBACK = "true"
 # dropdown and the /notifications page. Set to "false" to disable generation
 # and hide the header bell. See src/digestGenerator.ts.
 SIGNAL_AI_DIGEST = "true"
+# Content Security Policy rollout. "true" (default) sends the policy as
+# Content-Security-Policy-Report-Only so violations appear in the console
+# without blocking; flip to "false" to enforce it. See docs/RUNBOOK.md.
+SIGNAL_CSP_REPORT_ONLY = "true"
+# Trusted Types is report-only until the vendored Mermaid/DOMPurify DOM code
+# is migrated; first-party DOM sinks already use the "signal" policy. Set to
+# "false" to stop emitting the Trusted Types report-only policy.
+SIGNAL_TRUSTED_TYPES_REPORT_ONLY = "true"
+# WebSub: set both to advertise the hub in every published feed and ping it
+# best-effort after each successful refresh. SIGNAL_WEBSUB_HUB must be https.
+# SIGNAL_PUBLIC_URL supplies the absolute topic URLs for the ping (the cron
+# path has no request origin). Either one unset disables advertising and
+# pings. See src/webSub.ts and docs/RUNBOOK.md.
+# SIGNAL_WEBSUB_HUB = "https://hub.example/"
+# SIGNAL_PUBLIC_URL = "https://signal.boringcode.dev"
+# Source health (#55): freshness SLO per source in hours, as source=hours
+# pairs. The defaults in core/health.ts are 2h for Hacker News and GitHub
+# (hourly feeds) and 26h for Hugging Face daily papers (one-hour grace over
+# the daily window). Drives /status and the feed's stale filter badges.
+SIGNAL_MAX_STALENESS_HOURS = "hackernews=2,github=2,huggingface=26"
+# Consecutive failed refreshes before a health transition also logs an
+# alert-level `source_health_alert` event. See docs/RUNBOOK.md.
+SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD = "3"
 
 # REFRESH_SECRET is a secret, not a var — set it with:
 #   wrangler secret put REFRESH_SECRET --config platforms/cloudflare/wrangler.toml

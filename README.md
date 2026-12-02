@@ -30,7 +30,7 @@
 
 `signal.` is server-rendered HTML with vanilla JS/CSS — no framework runtime, no client hydration, no bundler payload. That keeps it genuinely tiny and fast, not just "fast for a SPA."
 
-The home page has no render-blocking asset requests: the stylesheet and pre-paint theme bootstrap are inlined into the HTML, and the response is edge-cached per URL for five minutes. The browser-facing copy is `private, no-store`; the five-minute cache lives in the Worker Cache API. Versioned static assets are served with immutable browser caching; see [`web-static/_headers`](web-static/_headers).
+The home page has no render-blocking asset requests: the stylesheet and pre-paint theme bootstrap are inlined into the HTML, and the response is edge-cached per URL for five minutes. The browser-facing copy is `private, no-store`; the five-minute cache lives in the Worker Cache API. Versioned static assets are served with immutable browser caching; see [`web-static/_headers`](web-static/_headers). SSR responses also carry a Content Security Policy (hash-locked inline script, nonce-based inline styles) plus `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and `Cross-Origin-Opener-Policy`; static assets carry the same baseline headers. The CSP ships report-only by default and enforces when `SIGNAL_CSP_REPORT_ONLY=false` — see [`docs/RUNBOOK.md`](docs/RUNBOOK.md#security-headers-content-security-policy-and-trusted-types).
 
 Lighthouse against the production deployment (mobile, simulated throttling):
 
@@ -51,6 +51,8 @@ npx lighthouse https://signal.boringcode.dev --view
   - GitHub Trending
   - Hugging Face Trending Papers
 - **Persistent edge storage** with Cloudflare D1
+- **Published feeds** in RSS 2.0 (`/feed.xml`), Atom (`/feed.atom`), and JSON Feed 1.1 (`/feed.json`), plus per-source variants under `/feed/<source>.xml|.atom|.json`; entries use stable permalink GUIDs, absolute URLs, `ETag`/`Last-Modified` seeded from the last successful refresh, edge caching, and optional WebSub hub advertisement
+- **Server-rendered item permalinks** at `/item/:source/:externalId` with canonical URLs, Open Graph tags, and schema.org JSON-LD (`Article` or `DiscussionForumPosting`)
 - **Incremental fetch model** that keeps older items in the database
 - **Cross-source story clustering** groups the same story across Hacker News, GitHub, and Hugging Face: the `All` view shows one card with `Also on` source chips and a duplicate toggle, while explicit source views keep every item
 - **Server-backed incremental loading**: first page loads 12 items, first-load bootstrap/filter/search/refresh show a toast-based loading state, and `View more` appends more items in place
@@ -247,6 +249,8 @@ Bindings configured in `platforms/cloudflare/wrangler.toml`:
 - `MAINTENANCE_WORKFLOW` — Workflow binding for the weekly prune, embedding backfill, and digest
 - `AI` — Workers AI binding for personalization, the daily digest, the embedding backfill, and the Markdown preview fallback
 - `BROWSER` — Browser Run binding for the JavaScript-rendered preview fallback
+- `PREVIEW_RATE_LIMITER` — Cloudflare Rate Limiting binding for preview cache misses (20 per 60s per IP)
+- `PERSONALIZE_RATE_LIMITER` — Cloudflare Rate Limiting binding for personalization cache misses (10 per 60s per IP)
 
 Runtime configuration:
 
@@ -257,6 +261,12 @@ Runtime configuration:
 | `SIGNAL_AI_PREVIEW_FALLBACK` |           `true` | Workers AI Markdown fallback for PDFs/Office documents and empty previews; `false` disables it |
 | `SIGNAL_BROWSER_PREVIEW_FALLBACK` |      `true` | Browser Run fallback for JavaScript-rendered HTML previews; `false` disables it |
 | `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per refresh window, surfaced by the header notifications dropdown, `GET /api/notifications`, and the `/notifications` page; `false` disables generation and those surfaces |
+| `SIGNAL_CSP_REPORT_ONLY`      |           `true` | Serves the Content Security Policy report-only; `false` enforces it (see `docs/RUNBOOK.md`) |
+| `SIGNAL_TRUSTED_TYPES_REPORT_ONLY` |      `true` | Adds the Trusted Types report-only policy while vendored Mermaid still uses string `innerHTML` |
+| `SIGNAL_WEBSUB_HUB`           |          _unset_ | https WebSub hub advertised in every published feed and pinged best-effort after a successful refresh; unset disables advertising and pings |
+| `SIGNAL_PUBLIC_URL`           |          _unset_ | Public origin used to build WebSub ping topic URLs (e.g. `https://signal.boringcode.dev`); required when `SIGNAL_WEBSUB_HUB` is set |
+| `SIGNAL_MAX_STALENESS_HOURS`  | `hackernews=2,github=2,huggingface=26` | Freshness SLO per source (hours) used by `/status` and the feed's stale filter badges; comma-separated `source=hours` overrides |
+| `SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD` | `3` | Consecutive failed refreshes after which a health transition also logs a `source_health_alert` event |
 | `REFRESH_SECRET`              | _required secret_ | Shared secret for internal per-source refresh fan-out routes   |
 
 ---
@@ -286,6 +296,10 @@ On-demand refresh is available through:
 
 Returns service health and per-source refresh status.
 
+### `GET /status`
+
+Server-rendered source health dashboard, linked from the feed footer. For each source it shows the derived state (`ok`/`degraded`/`stalled`), last successful refresh, freshness SLO and how far past it the source is, last attempt, consecutive failed refreshes, and the classified last error (`rate_limited`, `http_error`, `parse_error`, `unreachable`). Hacker News and GitHub have a 2-hour freshness SLO; Hugging Face daily papers have 26 hours. A source that is quiet but fresh stays `ok`; a failed or zero-item refresh is never shown as healthy. The feed's source-filter buttons also show a stale badge for sources past their SLO. `/healthz` keeps its JSON shape.
+
 ### `GET /api/items`
 
 Returns feed items for incremental loading.
@@ -297,6 +311,16 @@ Query params:
 - `q` — optional case-insensitive search query across title, summary, author, URL host/path, and stored metadata
 - `limit` — page size
 - `offset` — pagination offset
+
+### `GET /feed.xml`, `GET /feed.atom`, `GET /feed.json`
+
+The stored feed published as RSS 2.0, Atom (RFC 4287), and JSON Feed 1.1. Per-source variants are `/feed/hackernews.xml`, `/feed/github.json`, and the `.atom` equivalents (source keys: `hackernews`, `github`, `huggingface`). Every entry's GUID is its stable permalink at `/item/<source>/<external_id>`, and item links point at the original absolute URL.
+
+Responses carry `ETag`/`Last-Modified` seeded from the scope's `sync_state.last_success_at` and answer `If-None-Match`/`If-Modified-Since` with `304`. The Cache API copy is keyed on the same refresh stamp, so a successful refresh invalidates it without a manual purge. Set `SIGNAL_WEBSUB_HUB` and `SIGNAL_PUBLIC_URL` to advertise a WebSub hub in the feeds and ping it after successful refreshes; when unset, nothing is advertised or pinged.
+
+### `GET /item/:source/:externalId`
+
+Server-rendered permalink for one stored item: canonical URL, Open Graph tags, and schema.org JSON-LD (`DiscussionForumPosting` for Hacker News, `Article` for GitHub and Hugging Face). Unknown or pruned items return `404`; the route never fetches the external URL.
 
 ### `GET /api/preview`
 
@@ -345,7 +369,7 @@ The service stores a cumulative feed history.
 Each fetch:
 
 - upserts items by `(source, external_id)`
-- updates refresh state in `sync_state`
+- updates refresh state in `sync_state`, including the classified failure kind, consecutive failure count, and last derived health state
 - preserves older items already in the database
 
 The UI/API render items from the full stored set, ordered by article date descending.
@@ -446,7 +470,7 @@ Presentation-layer note:
 - the article currently being previewed is highlighted in the feed; the preview header shows the card’s stats/date metadata without repeating the title
 - previous/next buttons at the bottom of the panel move through the currently rendered feed or Saved list; when the last rendered card is previewed, Next stays enabled if more pages exist and loads the next page before advancing
 - previews are fetched by the Worker via `GET /api/preview?url=…`; only URLs already stored as feed items are accepted, and upstream HTML is never injected into the page
-- successful previews are edge-cached for 30 minutes via the Cache API and browser-facing responses are `private, no-store`
+- successful previews are edge-cached for 30 minutes via the Cache API and browser-facing responses are `private, no-store`; cache-miss previews pass the Cloudflare Rate Limiting binding (20 per minute per IP)
 - on screens wider than 900px the preview panel is an aside fixed on the right at about 65% of the width and 0.8rem top/bottom insets, with the bookmark, `…`, and Close controls in its header; the page keeps its normal scroll behavior
 - at 900px or narrower the borderless panel covers the full viewport and the footer places the bookmark, `…`, and Close after Previous/Next (in both portrait and landscape). Above 900px the aside header holds the bookmark, `…`, and Close. The `…` button opens a settings-style dialog headed by the article title with its source icon/host and a close button, with the actions stacked as full-width rows over the standard backdrop (dismiss with the close button, backdrop, Escape, or by choosing an action). Content respects left/right safe-area insets in iPhone landscape; while the panel covers the viewport the `theme-color` tint matches the panel surface so the status-bar strip blends with it
 - on phones, the glass preview header and footer slide away while scrolling down and return when scrolling up; the desktop aside keeps its chrome visible

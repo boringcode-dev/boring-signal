@@ -1,5 +1,30 @@
 (() => {
   const root = document.documentElement;
+  // Trusted Types: one policy for every HTML string this file sends to a DOM
+  // injection sink. Each such string is assembled from escaped fields (see the
+  // comments at the call sites); routing them through a policy keeps the
+  // reader compatible with require-trusted-types-for 'script', which is
+  // report-only today (docs/RUNBOOK.md). The "signal" policy name is
+  // allowlisted by the CSP.
+  const trustedTypesPolicy = (() => {
+    try {
+      if (typeof window.trustedTypes?.createPolicy !== "function") return null;
+      return window.trustedTypes.createPolicy("signal", {
+        createHTML: (html) => html,
+        createScriptURL: (url) => url,
+      });
+    } catch {
+      return null;
+    }
+  })();
+  const trustedHtml = (html) =>
+    trustedTypesPolicy ? trustedTypesPolicy.createHTML(html) : html;
+  const trustedScriptUrl = (url) =>
+    trustedTypesPolicy ? trustedTypesPolicy.createScriptURL(url) : url;
+  // Server-provided nonce for the style elements Mermaid injects at runtime.
+  // An older cached shell without the attribute simply renders without a
+  // nonce (the CSP allows it while report-only).
+  const cspNonce = root.dataset.cspNonce || "";
   const availableSources = ["hackernews", "github", "huggingface"];
   const sourceLabels = {
     hackernews: "Hacker News",
@@ -1067,7 +1092,7 @@
   function renderFilters() {
     if (!filterNav) return;
     const keys = visibleFilterKeys();
-    filterNav.innerHTML = keys
+    filterNav.innerHTML = trustedHtml(keys
       .map((key) => {
         const isActive = key === activeFilter;
         if (key === "all") {
@@ -1081,7 +1106,7 @@
         }
         return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></button>`;
       })
-      .join(""); // Fixed local source definitions only; all interpolated values are escaped above.
+      .join("")); // Fixed local source definitions only; all interpolated values are escaped above.
   }
 
   function renderPersonalizedIndicator() {
@@ -1140,11 +1165,11 @@
   function renderNotificationsMenu() {
     if (!notificationsList) return;
     if (!notificationsLoaded) {
-      notificationsList.innerHTML = "";
+      notificationsList.innerHTML = trustedHtml("");
       return;
     }
     if (notificationsItems.length === 0) {
-      notificationsList.innerHTML = "";
+      notificationsList.innerHTML = trustedHtml("");
       if (notificationsStatus) {
         notificationsStatus.textContent = "No notifications yet.";
         notificationsStatus.classList.remove("is-hidden");
@@ -1154,7 +1179,7 @@
     }
     notificationsStatus?.classList.add("is-hidden");
     notificationsMore?.classList.remove("is-hidden");
-    notificationsList.innerHTML = notificationsItems
+    notificationsList.innerHTML = trustedHtml(notificationsItems
       .map((notification) => {
         const typeLabel =
           notification.type === "briefing" ? "Daily briefing" : "Notification";
@@ -1166,7 +1191,7 @@
             : "Untitled briefing";
         return `<li class="notification-item"><a class="notification-link" href="${escapeAttr(notificationHref(notification))}"><span class="notification-item-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect x="4.5" y="5" width="15" height="14" rx="1.6"/><path d="M8 8.8h8v3H8z" stroke-width="1.5"/><path d="M8 14.8h8M8 17.2h5" stroke-width="1.5"/></svg></span><span class="notification-item-body"><span class="notification-item-title">${escapeHtml(title)}</span><span class="notification-item-meta">${escapeHtml(meta)}</span></span></a></li>`;
       })
-      .join(""); // Stored titles are escaped; the href is built from the numeric id.
+      .join("")); // Stored titles are escaped; the href is built from the numeric id.
     renderNotificationDot();
   }
 
@@ -1440,7 +1465,7 @@
     if (!skeletonActive) return;
     if (restore) {
       if (skeletonMode === "replace" && cardsGrid) {
-        cardsGrid.innerHTML = previousGridHtml;
+        cardsGrid.innerHTML = trustedHtml(previousGridHtml);
         localizeBriefDates(cardsGrid);
         applyVisitedLinkState();
         applyBookmarkState();
@@ -1462,13 +1487,13 @@
     if (mode === "replace") {
       previousGridHtml = cardsGrid.innerHTML;
       skeletonMode = "replace";
-      cardsGrid.innerHTML = skeletonMarkup(pageSize);
+      cardsGrid.innerHTML = trustedHtml(skeletonMarkup(pageSize));
       cardsGrid.classList.remove("is-hidden");
     } else {
       skeletonMode = "append";
       cardsGrid.insertAdjacentHTML(
         "beforeend",
-        skeletonMarkup(Math.min(3, pageSize)),
+        trustedHtml(skeletonMarkup(Math.min(3, pageSize))),
       );
     }
     skeletonActive = true;
@@ -1832,7 +1857,7 @@
   const showPreviewSkeleton = (requestId) => {
     if (requestId !== previewRequestSequence || !previewContent) return;
     setPreviewTitleLoading(true);
-    previewContent.innerHTML = previewSkeletonMarkup;
+    previewContent.innerHTML = trustedHtml(previewSkeletonMarkup);
   };
 
   const setSourceIcon = (image, source) => {
@@ -2106,7 +2131,7 @@
     if (mermaidLoadPromise) return mermaidLoadPromise;
     mermaidLoadPromise = new Promise((resolve, reject) => {
       const script = document.createElement("script");
-      script.src = mermaidAssetUrl;
+      script.src = trustedScriptUrl(mermaidAssetUrl);
       script.async = true;
       script.addEventListener(
         "load",
@@ -2134,7 +2159,7 @@
     if (purifyLoadPromise) return purifyLoadPromise;
     purifyLoadPromise = new Promise((resolve, reject) => {
       const script = document.createElement("script");
-      script.src = purifyAssetUrl;
+      script.src = trustedScriptUrl(purifyAssetUrl);
       script.async = true;
       script.addEventListener(
         "load",
@@ -2161,6 +2186,29 @@
     const next = mermaidRenderQueue.then(() => task());
     mermaidRenderQueue = next.catch(() => {});
     return next;
+  }
+
+  // Mermaid creates a temporary <style> element per diagram and assigns its
+  // CSS via innerHTML. A nonce cannot be added through Mermaid's public
+  // config, so tag style elements created during the render with the page's
+  // CSP nonce; without this the enforced CSP blocks the diagram's theme CSS
+  // (and reports a violation while the policy is report-only). Renders are
+  // serialized by queueMermaidRender, so only one patch is active at a time.
+  async function withCspNonceStyleElements(task) {
+    if (!cspNonce) return task();
+    const originalCreateElement = document.createElement;
+    document.createElement = function (tagName, options) {
+      const element = originalCreateElement.call(this, tagName, options);
+      if (String(tagName).toLowerCase() === "style") {
+        element.setAttribute("nonce", cspNonce);
+      }
+      return element;
+    };
+    try {
+      return await task();
+    } finally {
+      document.createElement = originalCreateElement;
+    }
   }
 
   function mermaidThemeConfig() {
@@ -2282,6 +2330,10 @@
         /url\s*\(\s*['"]?(?:https?:|\/\/|data:text\/html)/i.test(css)
       ) {
         styleNode.remove();
+      } else if (cspNonce) {
+        // The sanitized SVG is inserted as DOM nodes (not via innerHTML), so
+        // the nonce travels with it and satisfies the CSP's style-src-elem.
+        styleNode.setAttribute("nonce", cspNonce);
       }
     });
     return cleanedSvg;
@@ -2307,19 +2359,21 @@
         loadMermaid(),
         loadPurify(),
       ]);
-      await queueMermaidRender(async () => {
-        if (mermaidRenderTokens.get(container) !== token) return;
-        mermaid.initialize(mermaidThemeConfig());
-        renderId = `preview-mermaid-${++mermaidRenderCount}`;
-        const { svg } = await mermaid.render(
-          renderId,
-          sanitizeMermaidSource(source),
-        );
-        if (mermaidRenderTokens.get(container) !== token) return;
-        const svgElement = sanitizeMermaidSvg(svg, purify);
-        container.replaceChildren(document.importNode(svgElement, true));
-        container.dataset.mermaidState = "ready";
-      });
+      await queueMermaidRender(() =>
+        withCspNonceStyleElements(async () => {
+          if (mermaidRenderTokens.get(container) !== token) return;
+          mermaid.initialize(mermaidThemeConfig());
+          renderId = `preview-mermaid-${++mermaidRenderCount}`;
+          const { svg } = await mermaid.render(
+            renderId,
+            sanitizeMermaidSource(source),
+          );
+          if (mermaidRenderTokens.get(container) !== token) return;
+          const svgElement = sanitizeMermaidSvg(svg, purify);
+          container.replaceChildren(document.importNode(svgElement, true));
+          container.dataset.mermaidState = "ready";
+        }),
+      );
     } catch {
       if (mermaidRenderTokens.get(container) !== token) return;
       if (renderId) document.getElementById(renderId)?.remove();
@@ -3526,7 +3580,7 @@
         )
         .join("");
       runGridUpdate(() => {
-        cardsGrid.innerHTML = html; // HTML is built from escaped stored fields.
+        cardsGrid.innerHTML = trustedHtml(html); // HTML is built from escaped stored fields.
         localizeBriefDates(cardsGrid);
         applyVisitedLinkState();
         applyBookmarkState();
@@ -3630,7 +3684,7 @@
       if (cardsGrid) {
         if (append) {
           if (html) {
-            cardsGrid.insertAdjacentHTML("beforeend", html); // HTML is built from escaped API fields plus fixed local icon paths.
+            cardsGrid.insertAdjacentHTML("beforeend", trustedHtml(html)); // HTML is built from escaped API fields plus fixed local icon paths.
             localizeBriefDates(cardsGrid);
             animateAppendedCards(items.length);
           }
@@ -3641,7 +3695,7 @@
         } else {
           runGridUpdate(() => {
             if (requestId !== requestSequence) return;
-            cardsGrid.innerHTML = html; // HTML is built from escaped API fields plus fixed local icon paths.
+            cardsGrid.innerHTML = trustedHtml(html); // HTML is built from escaped API fields plus fixed local icon paths.
             localizeBriefDates(cardsGrid);
             applyVisitedLinkState();
             applyBookmarkState();
@@ -4944,7 +4998,7 @@
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker
-        .register("/service-worker.js")
+        .register(trustedScriptUrl("/service-worker.js"))
         .then((registration) => registration.update().catch(() => {}))
         .catch(() => {});
     });

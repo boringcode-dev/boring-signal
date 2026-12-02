@@ -9,6 +9,7 @@ import type {
   RefreshOutcome,
   SourceSnapshot,
 } from "./domain.ts";
+import { classifySourceError } from "./health.ts";
 import type { Embedder, FeedRepository } from "./ports.ts";
 import {
   assignClusters,
@@ -57,12 +58,24 @@ export async function refreshOne(
     items = await source.fetch();
   } catch (error) {
     const message = errorMessage(error);
-    await repo.recordFailure(source.key(), attemptedAtIso, message);
+    // Classify the raw message here: recordFailure caps it at 500 characters,
+    // and /status must keep the failure category (issue #55).
+    await repo.recordFailure(
+      source.key(),
+      attemptedAtIso,
+      message,
+      classifySourceError(message),
+    );
     return { source: source.key(), ok: false, itemCount: 0, error: message };
   }
   if (items.length === 0) {
     const message = "source returned zero items";
-    await repo.recordFailure(source.key(), attemptedAtIso, message);
+    await repo.recordFailure(
+      source.key(),
+      attemptedAtIso,
+      message,
+      classifySourceError(message),
+    );
     return { source: source.key(), ok: false, itemCount: 0, error: message };
   }
   const embeddings = await embedNewItems(source.key(), items, repo, embedder);
@@ -76,7 +89,12 @@ export async function refreshOne(
     await repo.saveSnapshot(source.key(), attemptedAtIso, items, embeddings);
   } catch (error) {
     const message = errorMessage(error);
-    await repo.recordFailure(source.key(), attemptedAtIso, message);
+    await repo.recordFailure(
+      source.key(),
+      attemptedAtIso,
+      message,
+      classifySourceError(message),
+    );
     return { source: source.key(), ok: false, itemCount: 0, error: message };
   }
   if (pendingClusterUpdates.length > 0) {
