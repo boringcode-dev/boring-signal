@@ -2084,6 +2084,22 @@ async function handlePersonalize(
     return Response.json({ error: "interests is required" }, { status: 400 });
   }
 
+  const states = await repo.listSourceStates();
+  const freshness = latestSuccessAt(states, source, sources);
+  const interestsHash = await hashInterests(interests);
+  const responseCacheRequest = personalizeResponseCacheRequest(
+    interestsHash,
+    source,
+    sources,
+    limit,
+    offset,
+    freshness,
+  );
+  const cachedResponse = await readPersonalizeResponseCache(
+    responseCacheRequest,
+  );
+  if (cachedResponse) return cachedResponse;
+
   const { items: fullPool, embeddings } = await repo.listFeedItemsForRanking(
     PERSONALIZE_FULL_POOL_LIMIT,
     source,
@@ -2098,10 +2114,8 @@ async function handlePersonalize(
     });
   }
 
-  const states = await repo.listSourceStates();
-  const freshness = latestSuccessAt(states, source, sources);
   const cacheRequest = personalizeCacheRequest(
-    interests,
+    interestsHash,
     source,
     sources,
     freshness,
@@ -2200,12 +2214,21 @@ async function handlePersonalize(
   const hasNext = offset + page.length < collapsed.length;
   const cards = buildCards(page, offset);
 
-  return Response.json({
+  const payload = {
     generated_at: new Date().toISOString(),
     personalization,
     has_next: hasNext,
     items: cardsToJson(cards),
-  });
+  };
+  // "none" is a failed personalization, not a result: leave it uncached so
+  // the next request retries instead of pinning chronological order.
+  if (personalization !== "none") {
+    await writePersonalizeResponseCache(
+      responseCacheRequest,
+      JSON.stringify(payload),
+    );
+  }
+  return Response.json(payload);
 }
 
 function parsePersonalizeBody(body: unknown): {
@@ -2247,17 +2270,44 @@ function normalizeInterests(raw: unknown): string {
   return raw.trim().slice(0, MAX_INTERESTS_LENGTH);
 }
 
+/** Hashes free-text interests so raw user input never becomes a cache key. */
+async function hashInterests(interests: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(interests),
+  );
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 /** Synthetic GET request used purely as a Cache API key — never fetched.
  * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
  * use, so it's guaranteed not to collide with a real host. */
 function personalizeCacheRequest(
-  interests: string,
+  interestsHash: string,
   source: string,
   sources: string[],
   freshness: string,
 ): Request {
-  const raw = `rank:v1:${interests} ${source} ${sources.join(",")} ${freshness}`;
+  const raw = `rank:v2:${interestsHash} ${source} ${sources.join(",")} ${freshness}`;
   const url = `https://signal-internal.invalid/personalize-rank?k=${encodeURIComponent(raw)}`;
+  return new Request(url, { method: "GET" });
+}
+
+/** Synthetic Cache API key for a finished personalized page. Unlike the
+ * ranking cache, this includes paging, so repeat views of the same page skip
+ * the D1 candidate-pool read entirely. */
+function personalizeResponseCacheRequest(
+  interestsHash: string,
+  source: string,
+  sources: string[],
+  limit: number,
+  offset: number,
+  freshness: string,
+): Request {
+  const raw = `rank-response:v1:${interestsHash} ${source} ${sources.join(",")} ${limit} ${offset} ${freshness}`;
+  const url = `https://signal-internal.invalid/personalize-response?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
 
@@ -2313,6 +2363,43 @@ async function writeRankedKeysCache(
     );
   } catch {
     // Same as above — a failed write just means the next request re-ranks.
+  }
+}
+
+async function readPersonalizeResponseCache(
+  cacheRequest: Request,
+): Promise<Response | null> {
+  try {
+    const hit = await defaultPersonalizeCache().match(cacheRequest);
+    if (!hit) return null;
+    return new Response(hit.body, {
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": PRIVATE_NO_STORE,
+      },
+    });
+  } catch {
+    // Best-effort, same as the ranking cache.
+    return null;
+  }
+}
+
+async function writePersonalizeResponseCache(
+  cacheRequest: Request,
+  body: string,
+): Promise<void> {
+  try {
+    await defaultPersonalizeCache().put(
+      cacheRequest,
+      new Response(body, {
+        headers: {
+          "content-type": "application/json",
+          "cache-control": `max-age=${PERSONALIZE_CACHE_TTL_SECONDS}`,
+        },
+      }),
+    );
+  } catch {
+    // A failed write just means the next request recomputes the page.
   }
 }
 

@@ -34,11 +34,7 @@ import {
   type SavedArticleSummary,
 } from "../../../core/saved.ts";
 import { itemKey } from "../../../core/personalize/rank.ts";
-import {
-  fetchedAtForView,
-  paginate,
-  sortFeedItems,
-} from "../../../core/sources/listInMemory.ts";
+import { fetchedAtForView } from "../../../core/sources/listInMemory.ts";
 import { MODEL_ID as EMBEDDING_MODEL_ID } from "./embedder.ts";
 import type { StoredFeedIcon } from "./feedIcons.ts";
 
@@ -960,9 +956,15 @@ export class D1Repository implements FeedRepository {
       query += ` WHERE ${conditions.join(" AND ")}`;
     }
 
+    // The cap belongs in SQL: rows read are metered, and embedding_json is
+    // multi-KB per row. The generic date order matches sortFeedItems here
+    // because rowToFeedItem uses first_seen_at rather than the GitHub
+    // last_seen view for this method.
+    query += ` ORDER BY ${feedOrderBySql("", "date")} LIMIT ?`;
+
     const { results } = await this.db
       .prepare(query)
-      .bind(...args)
+      .bind(...args, limit > 0 ? limit : -1)
       .all<RankingItemRow>();
 
     const embeddings = new Map<string, number[]>();
@@ -978,7 +980,7 @@ export class D1Repository implements FeedRepository {
         }
       }
     }
-    return { items: paginate(sortFeedItems(items), limit, 0), embeddings };
+    return { items, embeddings };
   }
 
   async listClusterPool(limit: number): Promise<FeedItem[]> {
