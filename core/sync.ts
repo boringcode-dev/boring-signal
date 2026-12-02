@@ -30,6 +30,9 @@ const KNOWN_SOURCES = ["hackernews", "github", "huggingface"];
 // selection may reference them even on a device that has not loaded the
 // feed registry yet.
 const CUSTOM_SOURCE_PATTERN = /^feed:\d+$/;
+/** Upper bound for the synced feed order; the instance itself caps feeds at
+ * 20, so this only guards against a hand-crafted blob. */
+const MAX_SYNC_FEED_ORDER = 100;
 const THEME_PREFERENCES = [
   "system",
   "dark",
@@ -63,6 +66,10 @@ export interface SyncPreferences {
   theme: string;
   density: "current" | "compact";
   sources: string[];
+  /** Display order for user feeds as `feed:<id>` keys, first to last. A
+   * device preference: it rides with the last-write-wins preferences half of
+   * the blob, so the reader's arrangement follows them across devices. */
+  feedOrder: string[];
   aiPersonalizationEnabled: boolean;
   articlePreviewEnabled: boolean;
   mermaidEnabled: boolean;
@@ -160,6 +167,25 @@ function normalizeUrlList(raw: unknown, limit: number): string[] {
   return out.slice(-limit);
 }
 
+function normalizeFeedOrder(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const value of raw) {
+    if (
+      typeof value !== "string" ||
+      !CUSTOM_SOURCE_PATTERN.test(value) ||
+      seen.has(value)
+    ) {
+      continue;
+    }
+    seen.add(value);
+    out.push(value);
+    if (out.length >= MAX_SYNC_FEED_ORDER) break;
+  }
+  return out;
+}
+
 export function normalizeSyncPreferences(raw: unknown): SyncPreferences {
   const record = asRecord(raw) ?? {};
   const theme =
@@ -183,6 +209,7 @@ export function normalizeSyncPreferences(raw: unknown): SyncPreferences {
     // Mirrors the client's loadSelectedSources: an empty selection means
     // "every source", never "no sources".
     sources: sources.size > 0 ? [...sources] : [...KNOWN_SOURCES],
+    feedOrder: normalizeFeedOrder(record.feedOrder),
     aiPersonalizationEnabled: record.aiPersonalizationEnabled === true,
     articlePreviewEnabled: record.articlePreviewEnabled === true,
     mermaidEnabled: record.mermaidEnabled === true,

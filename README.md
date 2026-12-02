@@ -87,7 +87,7 @@ npx lighthouse https://signal.boringcode.dev --view
 - **Optional article preview** (off by default, toggled in Settings) that opens a article view beside the feed on wide screens or full-screen on phones, with inline links/emphasis, image captions, tables, code blocks with language labels and one-tap copy, optional Mermaid diagram rendering, publication date/reading time, a related-reading strip ranked from stored embeddings, a Workers AI Markdown fallback for PDFs, Office documents, and HTML pages with no readable blocks, a Browser Run fallback for JavaScript-rendered pages, source-specific Hacker News comments, and an **Open source** button
 - **Saved articles** with an optional per-card bookmark toggle, a `Saved` filter, and a preview-panel toggle; bookmark controls are disabled by default and can be enabled in Settings, with saved items stored locally under `signal.bookmarks`
 - **Full-text read-later archive** — saving a bookmark stores the article's extracted preview blocks in D1, so the saved article opens with full text offline, survives the weekly prune, can be searched by body text, and offers a **Download for offline** action; archives are scoped to the sync key (or an on-device archive key) and are never exposed publicly
-- **Optional anonymous multi-device sync** — a random sync key generated in Settings keeps bookmarks, visited links, interests, and preferences aligned across the macOS app and phone PWA with no account; the key is sent only in a request header and only its hash is stored. Settings → Sync also exports/imports the same state as JSON (OPML export is not implemented yet)
+- **Optional anonymous multi-device sync** — a random sync key generated in Settings keeps bookmarks, visited links, interests, feed order, and preferences aligned across the macOS app and phone PWA with no account; the key is sent only in a request header and only its hash is stored. Settings → Sync also exports/imports the same state as JSON (OPML export is not implemented yet)
 - **PWA-ready assets and offline caching** including manifest, service worker, touch icons, cached shell assets, cached `/api/items` responses for previously visited views, cached archived payloads for saved articles, a standalone launch veil, and skeleton loading states
 - **Reconnect list refresh** re-fetches the current view from backend stored items only; it does **not** refresh upstream sources
 - **Cloudflare-native deployment** with Workers, D1, Cron Triggers, and Workers Static Assets
@@ -420,7 +420,9 @@ Each fetch:
 
 User feeds live in a separate `feeds` table (migration `0011_issue39_feeds.sql`):
 `id`, `url` (unique), `title`, `site_url`, `etag`, `last_modified`, `enabled`,
-`last_fetched_at`, `last_error`. A successful conditional refresh (`304`) or a
+`last_fetched_at`, `last_error`. Feed display order is a per-reader setting in
+`localStorage` (`signal.feedOrder`, synced through the preferences blob), not
+stored in D1. A successful conditional refresh (`304`) or a
 valid feed with zero entries advances `last_fetched_at` and leaves the stored
 items untouched; a failure stores `last_error` and keeps the previous
 validators. Removing a feed deletes that source's items, sync state, and
@@ -486,7 +488,7 @@ Presentation-layer note:
   - `Appearance` — Theme and UI density
   - `Reading` — Article preview (including Mermaid diagrams), feed sorting (momentum), bookmarks, and AI personalization
   - `Sources` — visible built-in and custom sources, plus custom feed management
-- `Sources` also manages custom feeds: paste a feed or site URL and **Add feed** (a site URL is scanned for its RSS/Atom link first), **Import OPML** to add every `xmlUrl` outline in a file, and the × button removes a feed with its stored articles after a confirmation. Each one-line row shows the site's favicon and a compact last-fetch or error status (details in the tooltip); newly added feeds — including ones added on another device — are selected automatically and the view refreshes once the first fetch settles. The 20-feed limit and the import counts (added, already present, skipped) are reported inline.
+- `Sources` also manages custom feeds: paste a feed or site URL and **Add feed** (a site URL is scanned for its RSS/Atom link first), **Import OPML** to add every `xmlUrl` outline in a file, and the × button removes a feed with its stored articles after a confirmation. Each one-line row shows the site's favicon and a compact last-fetch or error status (details in the tooltip). The grip handle reorders feeds — drag it with a mouse, tap one handle then another, or focus it and press the arrow keys (native drag is mouse-only so touch keeps scrolling) — and the order is saved automatically as a local setting (synced with the other preferences when a sync key is set) and applied to the filter bar and Settings. Newly added feeds — including ones added on another device — are selected automatically and the view refreshes once the first fetch settles. The 20-feed limit and the import counts (added, already present, skipped) are reported inline.
 - tabs support click, arrow keys, Home, and End; validation jumps to `Sources` or `Reading` when that tab needs attention
 - themes are shown as a 2-column swatch grid; density options sit below in a 2-column row
 - the selected theme is applied when the dialog is saved, and the settings form scrolls internally on short screens

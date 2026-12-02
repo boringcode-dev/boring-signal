@@ -150,6 +150,15 @@ and refresh-lock rows in the same D1 batch as the feed row. A queued refresh
 message for a just-deleted feed is dead-lettered as `invalid_message` on the
 next delivery; that is expected.
 
+Reordering is a client-side preference, not instance configuration: the
+Settings grip handle (drag, arrow keys, or tap-to-place) writes the
+`signal.feedOrder` list to localStorage and the filter bar re-sorts
+immediately. With a sync key set it rides along in the preferences half of
+the sync blob (`preferences.feedOrder`), so the arrangement follows the
+reader across devices; there is no feeds-order endpoint and D1 does not store
+it. The server-rendered order (first paint, `/status`, MCP `list_sources`)
+stays by feed id.
+
 Common failures:
 
 - `invalid feed URL` (400) — the URL failed the public-http(s) policy (private

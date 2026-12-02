@@ -360,7 +360,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
     <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
-    <script src="/static/app.js?v=146" defer></script>
+    <script src="/static/app.js?v=149" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sourceRegistry))}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -641,7 +641,7 @@ export function renderIndexPage(data: PageData): string {
         <section class="config-section" aria-labelledby="config-feeds-title" data-feeds-section>
           <div class="config-section-header">
             <h3 id="config-feeds-title" class="config-section-title">Your feeds</h3>
-            <p class="config-section-copy">Add RSS or Atom feeds — paste a feed URL or a site URL and its feed link is discovered. Up to 20 feeds; each refreshes hourly.</p>
+            <p class="config-section-copy">Add RSS or Atom feeds — paste a feed URL or a site URL and its feed link is discovered. Up to 20 feeds; each refreshes hourly. Drag a feed's handle to reorder it.</p>
           </div>
           <div class="config-options config-options--feeds" data-feed-list aria-live="polite">
             <p class="config-section-copy" data-feed-empty>No custom feeds yet.</p>

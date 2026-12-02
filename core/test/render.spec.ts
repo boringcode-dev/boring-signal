@@ -36,6 +36,10 @@ function renderPage(
 }
 
 describe("renderIndexPage", () => {
+  it("never emits merge-conflict markers", () => {
+    expect(renderPage()).not.toMatch(/^(<{7}|={7}|>{7})/m);
+  });
+
   it("renders the launch veil and accessible feed status hooks", () => {
     const html = renderPage();
     expect(html).toContain('class="boot-veil" data-boot-veil aria-hidden="true"');
@@ -120,7 +124,7 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       '<script nonce="test-nonce">document.documentElement.dataset.theme=\'dark\';</script>',
     );
-    expect(html).toContain('/static/app.js?v=146');
+    expect(html).toContain('/static/app.js?v=149');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });

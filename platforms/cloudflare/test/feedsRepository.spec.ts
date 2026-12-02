@@ -198,3 +198,4 @@ describe("D1Repository feeds", () => {
     await expect(repo.removeFeed(1)).resolves.toBe(false);
   });
 });
+

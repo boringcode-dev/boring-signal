@@ -1003,6 +1003,12 @@ button {
   gap: 0.5rem;
 }
 
+/* Favicons must not start their own native drag inside a row. */
+.feed-row img {
+  -webkit-user-drag: none;
+  user-select: none;
+}
+
 .feed-row {
   display: flex;
   align-items: stretch;
@@ -1013,6 +1019,53 @@ button {
   flex: 1 1 auto;
   min-width: 0;
   align-items: center;
+}
+
+/* Drag handle: pointer drag, two-tap placement, and arrow keys all work. */
+.feed-row-handle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  width: 1.5rem;
+  height: 1.9rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--muted);
+  cursor: grab;
+}
+
+.feed-row-handle:hover,
+.feed-row-handle:focus-visible {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.feed-row-handle:active {
+  cursor: grabbing;
+}
+
+.feed-row-handle svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  fill: currentColor;
+}
+
+.feed-row.is-picked .feed-row-option {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 60%, var(--surface));
+}
+
+.feed-row.is-dragging {
+  opacity: 0.45;
+}
+
+.feed-row.is-drop-target .feed-row-option {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 60%, var(--surface));
 }
 
 .feed-row-body {

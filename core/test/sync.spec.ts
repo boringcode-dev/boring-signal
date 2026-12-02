@@ -47,6 +47,7 @@ function blob(overrides: Partial<SyncBlob> = {}): SyncBlob {
       theme: "system",
       density: "current",
       sources: ["hackernews", "github", "huggingface"],
+      feedOrder: [],
       aiPersonalizationEnabled: false,
       articlePreviewEnabled: false,
       mermaidEnabled: false,
@@ -112,6 +113,7 @@ describe("normalizeSyncBlob", () => {
       theme: "system",
       density: "compact",
       sources: ["github"],
+      feedOrder: [],
       aiPersonalizationEnabled: false,
       articlePreviewEnabled: false,
       mermaidEnabled: false,
@@ -131,6 +133,20 @@ describe("normalizeSyncBlob", () => {
       normalizeSyncBlob({ version: 1, preferences: {} })!.preferences
         .momentumSortEnabled,
     ).toBe(false);
+  });
+
+  it("normalizes the synced feed order", () => {
+    const normalized = normalizeSyncBlob({
+      version: 1,
+      preferences: {
+        feedOrder: ["feed:3", "feed:1", "feed:3", "hackernews", 7, "feed:2"],
+      },
+    });
+    expect(normalized!.preferences.feedOrder).toEqual([
+      "feed:3",
+      "feed:1",
+      "feed:2",
+    ]);
   });
 
   it("treats an empty source selection as every source", () => {

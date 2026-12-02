@@ -37,6 +37,10 @@ function render(
 }
 
 describe("renderStatusPage", () => {
+  it("never emits merge-conflict markers", () => {
+    expect(render({})).not.toMatch(/^(<{7}|={7}|>{7})/m);
+  });
+
   it("renders per-source state, last success, and freshness detail", () => {
     const html = render({
       hackernews: {

@@ -238,6 +238,19 @@ function assertNoInjectedImage(scope: any): void {
   expect(scope.querySelector('img[src="x"]')).toBeNull();
 }
 
+function seededFeed(id: number, title: string): FeedJson {
+  return {
+    id,
+    source: `feed:${id}`,
+    url: `https://feed${id}.example.com/rss`,
+    title,
+    site_url: "",
+    enabled: true,
+    last_fetched_at: "2026-12-02T00:00:00.000Z",
+    last_error: null,
+  };
+}
+
 describe("Settings → Sources feed management", () => {
   let activeWindow: { close(): void } | null = null;
 
@@ -454,6 +467,40 @@ describe("Settings → Sources feed management", () => {
     ).not.toContain("huggingface");
   });
 
+  it("enables native drag only for mouse pointers so touch can scroll", async () => {
+    const api = new FakeApi();
+    api.feeds.push(seededFeed(1, "First"), seededFeed(2, "Second"));
+    const harness = makeHarness(api);
+    activeWindow = harness.window;
+    openSettings(harness);
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelectorAll("[data-feed-row]").length === 2,
+      "the two feed rows",
+    );
+
+    const handle = harness.document.querySelector('[data-feed-handle="1"]');
+    const row = handle.closest("[data-feed-row]");
+
+    const touch = new harness.window.MouseEvent("pointerdown", {
+      bubbles: true,
+    });
+    handle.dispatchEvent(touch);
+    expect(row.draggable).toBe(false);
+
+    const mouse = new harness.window.MouseEvent("pointerdown", {
+      bubbles: true,
+    });
+    Object.defineProperty(mouse, "pointerType", { value: "mouse" });
+    handle.dispatchEvent(mouse);
+    expect(row.draggable).toBe(true);
+
+    row.dispatchEvent(
+      new harness.window.MouseEvent("pointercancel", { bubbles: true }),
+    );
+    expect(row.draggable).toBe(false);
+  });
+
   it("falls back through conventional favicon paths before the RSS glyph", () => {
     const api = new FakeApi();
     const harness = makeHarness(api);
@@ -494,6 +541,87 @@ describe("Settings → Sources feed management", () => {
     image.dispatchEvent(new window.Event("error"));
     image.dispatchEvent(new window.Event("error"));
     expect(image.getAttribute("src")).toBe("/static/source-icons/rss.svg");
+  });
+
+  it("reorders feeds with the keyboard and persists the full order", async () => {
+    const api = new FakeApi();
+    api.feeds.push(seededFeed(1, "First"), seededFeed(2, "Second"));
+    const harness = makeHarness(api);
+    activeWindow = harness.window;
+    openSettings(harness);
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelectorAll("[data-feed-row]").length === 2,
+      "the two feed rows",
+    );
+
+    const handle = harness.document.querySelector('[data-feed-handle="1"]');
+    handle.focus();
+    handle.dispatchEvent(
+      new harness.window.KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        bubbles: true,
+      }),
+    );
+
+    expect(
+      Array.from(harness.document.querySelectorAll("[data-feed-row]")).map(
+        (row: any) => row.dataset.feedRow,
+      ),
+    ).toEqual(["2", "1"]);
+    await waitFor(
+      harness.window,
+      () =>
+        harness.window.localStorage.getItem("signal.feedOrder") ===
+        JSON.stringify(["feed:2", "feed:1"]),
+      "the locally saved order",
+    );
+    expect(
+      api.calls.some((call) => call.url === "/api/feeds/order"),
+    ).toBe(false);
+    expect(
+      Array.from(harness.document.querySelectorAll("[data-filter]")).map(
+        (button: any) => button.dataset.filter,
+      ),
+    ).toEqual(["all", "hackernews", "github", "huggingface", "feed:2", "feed:1"]);
+    expect(
+      harness.document.querySelector("[data-feed-manage-status]").textContent,
+    ).toContain("Moved First to position 2 of 2");
+  });
+
+  it("places a picked feed with a second tap", async () => {
+    const api = new FakeApi();
+    api.feeds.push(seededFeed(1, "First"), seededFeed(2, "Second"));
+    const harness = makeHarness(api);
+    activeWindow = harness.window;
+    openSettings(harness);
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelectorAll("[data-feed-row]").length === 2,
+      "the two feed rows",
+    );
+
+    harness.document.querySelector('[data-feed-handle="1"]').click();
+    expect(
+      harness.document.querySelector("[data-feed-manage-status]").textContent,
+    ).toContain("Moving First");
+    harness.document.querySelector('[data-feed-handle="2"]').click();
+
+    expect(
+      Array.from(harness.document.querySelectorAll("[data-feed-row]")).map(
+        (row: any) => row.dataset.feedRow,
+      ),
+    ).toEqual(["2", "1"]);
+    await waitFor(
+      harness.window,
+      () =>
+        harness.window.localStorage.getItem("signal.feedOrder") ===
+        JSON.stringify(["feed:2", "feed:1"]),
+      "the locally saved order",
+    );
+    expect(
+      api.calls.some((call) => call.url === "/api/feeds/order"),
+    ).toBe(false);
   });
 
   it("escapes a hostile title embedded in the server source registry", async () => {

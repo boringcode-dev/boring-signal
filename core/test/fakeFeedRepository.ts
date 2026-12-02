@@ -298,6 +298,7 @@ export class FakeFeedRepository implements FeedRepository {
     return [...this.feeds];
   }
 
+
   async addFeeds(
     feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
     cap: number,

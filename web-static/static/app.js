@@ -39,7 +39,8 @@
     github: "/static/source-icons/github.svg",
     huggingface: "/static/source-icons/huggingface.svg",
   };
-  let customSourceEntries = loadCustomSourceEntries();
+  let feedOrder = loadFeedOrder();
+  let customSourceEntries = orderFeedsByPreference(loadCustomSourceEntries());
   applyCustomSourceEntries();
 
   function applyCustomSourceEntries() {
@@ -59,12 +60,14 @@
   }
 
   function setCustomSourceEntries(entries) {
-    customSourceEntries = entries.filter(
-      (entry) =>
-        entry &&
-        typeof entry.key === "string" &&
-        typeof entry.label === "string" &&
-        entry.key.startsWith("feed:"),
+    customSourceEntries = orderFeedsByPreference(
+      entries.filter(
+        (entry) =>
+          entry &&
+          typeof entry.key === "string" &&
+          typeof entry.label === "string" &&
+          entry.key.startsWith("feed:"),
+      ),
     );
     applyCustomSourceEntries();
   }
@@ -299,6 +302,7 @@
 
   const sourceConfigStorageKey = `${STORAGE_PREFIX}sources`;
   const knownSourcesStorageKey = `${STORAGE_PREFIX}knownSources`;
+  const feedOrderStorageKey = `${STORAGE_PREFIX}feedOrder`;
   const densityConfigStorageKey = `${STORAGE_PREFIX}uiDensity`;
   const visitedLinksStorageKey = `${STORAGE_PREFIX}visited`;
   const visitedLinksLimit = 500;
@@ -1547,6 +1551,76 @@
     );
   }
 
+  function normalizeFeedOrderList(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const value of raw) {
+      if (
+        typeof value !== "string" ||
+        !/^feed:\d+$/.test(value) ||
+        seen.has(value)
+      ) {
+        continue;
+      }
+      seen.add(value);
+      out.push(value);
+      if (out.length >= 100) break;
+    }
+    return out;
+  }
+
+  function loadFeedOrder() {
+    try {
+      return normalizeFeedOrderList(
+        JSON.parse(localStorage.getItem(feedOrderStorageKey) || "null"),
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  function writeFeedOrder() {
+    try {
+      localStorage.setItem(feedOrderStorageKey, JSON.stringify(feedOrder));
+    } catch {
+      // Storage unavailable; the order still applies this session.
+    }
+  }
+
+  /** Sorts feed entries (registry entries or feed records with a key) by the
+   * reader's saved order, appending feeds the order does not mention yet. */
+  function orderFeedsByPreference(entries) {
+    if (feedOrder.length === 0) return [...entries];
+    const rank = new Map(feedOrder.map((key, index) => [key, index]));
+    return [...entries].sort(
+      (a, b) =>
+        (rank.get(a.key) ?? Number.MAX_SAFE_INTEGER) -
+        (rank.get(b.key) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }
+
+  function orderedFeedRecords() {
+    const rank = new Map(feedOrder.map((key, index) => [key, index]));
+    return [...feedRecords].sort(
+      (a, b) =>
+        (rank.get(`feed:${a.id}`) ?? Number.MAX_SAFE_INTEGER) -
+        (rank.get(`feed:${b.id}`) ?? Number.MAX_SAFE_INTEGER),
+    );
+  }
+
+  /** Persists the order currently shown in Settings. It is a synced reading
+   * preference, so this only touches localStorage and the next sync push —
+   * there is no server call. */
+  function persistFeedOrder() {
+    feedOrder = normalizeFeedOrderList(
+      currentFeedOrder().map((id) => `feed:${id}`),
+    );
+    writeFeedOrder();
+    markPreferencesChanged();
+    applyLocalFeedOrder();
+  }
+
   /** The feed site's conventional favicon, mirroring RssSource.iconUrl on
    * the server. Always https so an http feed cannot produce a mixed-content
    * icon; a missing /favicon.ico falls back to the bundled RSS glyph. */
@@ -1796,11 +1870,26 @@
     );
   }
 
+  function orderedSelectedSources() {
+    if (feedOrder.length === 0) return [...selectedSources];
+    const rank = new Map(feedOrder.map((key, index) => [key, index]));
+    return [...selectedSources].sort((a, b) => {
+      const aFeed = a.startsWith("feed:");
+      const bFeed = b.startsWith("feed:");
+      // Built-ins keep their fixed order ahead of the custom feeds.
+      if (aFeed !== bFeed) return aFeed ? 1 : -1;
+      if (!aFeed) return 0;
+      return (
+        (rank.get(a) ?? Number.MAX_SAFE_INTEGER) -
+        (rank.get(b) ?? Number.MAX_SAFE_INTEGER)
+      );
+    });
+  }
+
   function visibleFilterKeys() {
+    const selected = orderedSelectedSources();
     const keys =
-      selectedSources.length > 1
-        ? ["all", ...selectedSources]
-        : [...selectedSources];
+      selected.length > 1 ? ["all", ...selected] : [...selected];
     if (bookmarksEnabled) keys.push("saved");
     return keys;
   }
@@ -2142,6 +2231,9 @@
   let feedRecords = [];
   let feedsLoaded = false;
   let feedBusy = false;
+  let feedPickId = null;
+  let feedDragId = null;
+  let feedDragEndedAt = 0;
 
   function setFeedStatus(message, kind = "info") {
     if (!feedManageStatus) return;
@@ -2219,7 +2311,7 @@
       );
       return;
     }
-    feedList.innerHTML = trustedHtml(feedRecords
+    feedList.innerHTML = trustedHtml(orderedFeedRecords()
       .map((feed) => {
         const key = `feed:${feed.id}`;
         const label = String(feed.title || hostLabel(feed.url || ""));
@@ -2229,6 +2321,9 @@
           ? `<input type="checkbox" value="${escapeAttr(key)}" data-source-option${selectedSources.includes(key) ? " checked" : ""} />`
           : "";
         return `<div class="feed-row" data-feed-row="${escapeAttr(String(feed.id))}">
+              <button class="feed-row-handle" type="button" data-feed-handle="${escapeAttr(String(feed.id))}" aria-label="Reorder ${escapeAttr(label)}" title="Drag, or focus and press Arrow Up/Down">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>
+              </button>
               <label class="config-option feed-row-option">
                 ${checkbox}
                 <img class="source-icon-image source-icon-image--dialog source-icon-image--feed" src="${escapeAttr(feedIconUrl(feed))}" alt="" aria-hidden="true" />
@@ -2246,6 +2341,129 @@
             </div>`;
       })
       .join("")); // Feed fields are escaped above; data comes from the local API.
+  }
+
+  function feedRows() {
+    return feedList
+      ? Array.from(feedList.querySelectorAll("[data-feed-row]"))
+      : [];
+  }
+
+  function feedRowId(row) {
+    return Number(row?.dataset?.feedRow ?? NaN);
+  }
+
+  function feedTitleById(id) {
+    const feed = feedRecords.find((entry) => Number(entry.id) === Number(id));
+    return feed ? String(feed.title || hostLabel(feed.url || "")) : "feed";
+  }
+
+  function clearFeedDropClasses() {
+    feedRows().forEach((row) =>
+      row.classList.remove("is-drop-target", "is-dragging"),
+    );
+  }
+
+  function clearFeedPick() {
+    feedPickId = null;
+    feedRows()
+      .filter((row) => row.classList.contains("is-picked"))
+      .forEach((row) => row.classList.remove("is-picked"));
+  }
+
+  function currentFeedOrder() {
+    return feedRows()
+      .map(feedRowId)
+      .filter((id) => Number.isFinite(id));
+  }
+
+  /** Rebuilds the client source registry (filter bar, card icons) from the
+   * current row order while the save is debounced. */
+  function applyLocalFeedOrder() {
+    const byId = new Map(
+      feedRecords.map((feed) => [Number(feed.id), feed]),
+    );
+    const ordered = [];
+    for (const id of currentFeedOrder()) {
+      const feed = byId.get(id);
+      if (feed) {
+        ordered.push(feed);
+        byId.delete(id);
+      }
+    }
+    feedRecords = [...ordered, ...byId.values()];
+    setCustomSourceEntries(
+      feedRecords
+        .filter((feed) => feed.enabled !== false)
+        .map((feed) => ({
+          key: `feed:${feed.id}`,
+          label: String(feed.title || hostLabel(feed.url || "")),
+          iconPath: feedIconUrl(feed),
+        })),
+    );
+    rememberAvailableSources();
+    renderFilters();
+  }
+
+  function announceFeedMove(id) {
+    const position = feedRows().findIndex((row) => feedRowId(row) === Number(id));
+    if (position < 0) return;
+    setFeedStatus(
+      `Moved ${feedTitleById(id)} to position ${position + 1} of ${feedRows().length}.`,
+    );
+  }
+
+  /** Moves the feed to the slot currently occupied by `targetId`. */
+  function moveFeedRow(id, targetId) {
+    if (!feedList || Number(id) === Number(targetId)) return false;
+    const rows = feedRows();
+    const source = rows.find((row) => feedRowId(row) === Number(id));
+    const target = rows.find((row) => feedRowId(row) === Number(targetId));
+    if (!source || !target) return false;
+    if (rows.indexOf(source) < rows.indexOf(target)) {
+      target.after(source);
+    } else {
+      target.before(source);
+    }
+    announceFeedMove(id);
+    persistFeedOrder();
+    return true;
+  }
+
+  function moveFeedRowByOffset(id, offset) {
+    const rows = feedRows();
+    const index = rows.findIndex((row) => feedRowId(row) === Number(id));
+    const nextIndex = index + offset;
+    if (index < 0) return;
+    if (nextIndex < 0 || nextIndex >= rows.length) {
+      setFeedStatus(offset < 0 ? "Already first." : "Already last.");
+      return;
+    }
+    moveFeedRow(id, feedRowId(rows[nextIndex]));
+    const moved = feedRows().find((row) => feedRowId(row) === Number(id));
+    moved?.querySelector("[data-feed-handle]")?.focus();
+  }
+
+  function toggleFeedPick(id) {
+    if (feedBusy) return;
+    if (feedPickId === Number(id)) {
+      clearFeedPick();
+      setFeedStatus("Reorder cancelled.");
+      return;
+    }
+    if (feedPickId !== null) {
+      const picked = feedPickId;
+      clearFeedPick();
+      moveFeedRow(picked, id);
+      return;
+    }
+    const row = feedRows().find((entry) => feedRowId(entry) === Number(id));
+    if (!row) return;
+    feedPickId = Number(id);
+    row.classList.add("is-picked");
+    setFeedStatus(
+      `Moving ${feedTitleById(id)}. Tap another feed to place it, or press Escape to cancel.`,
+    );
   }
 
   async function loadFeeds({ quiet = false } = {}) {
@@ -2285,6 +2503,17 @@
         ensureActiveFilterIsVisible();
         updateURL();
         renderFilters();
+      }
+      const feedKeys = new Set(
+        feedRecords.map((feed) => `feed:${feed.id}`),
+      );
+      const reconciled = feedOrder.filter((key) => feedKeys.has(key));
+      for (const key of feedKeys) {
+        if (!reconciled.includes(key)) reconciled.push(key);
+      }
+      if (reconciled.join(",") !== feedOrder.join(",")) {
+        feedOrder = reconciled;
+        writeFeedOrder();
       }
       rememberAvailableSources();
       if (!quiet) setFeedStatus("");
@@ -5384,6 +5613,7 @@
       theme: themePreference,
       density: uiDensity,
       sources: selectedSources.slice(),
+      feedOrder: feedOrder.slice(),
       aiPersonalizationEnabled,
       articlePreviewEnabled,
       mermaidEnabled,
@@ -5450,6 +5680,7 @@
     const nextSourcesRaw = normalizeSelectedSources(prefs.sources);
     const nextSources =
       nextSourcesRaw.length > 0 ? nextSourcesRaw : [...availableSourceKeys()];
+    const nextFeedOrder = normalizeFeedOrderList(prefs.feedOrder);
     const nextDensity = normalizeUIDensity(prefs.density);
     const nextTheme = normalizeThemePreference(prefs.theme);
     const nextInterests =
@@ -5468,6 +5699,8 @@
         : "";
 
     const sourcesChanged = nextSources.join(",") !== selectedSources.join(",");
+    const feedOrderChanged =
+      nextFeedOrder.join(",") !== feedOrder.join(",");
     const interestsChanged = nextInterests !== interests;
     const personalizationChanged =
       nextAi !== aiPersonalizationEnabled || interestsChanged;
@@ -5514,6 +5747,8 @@
       }
       selectedSources = nextSources;
       persistSelectedSources();
+      feedOrder = nextFeedOrder;
+      writeFeedOrder();
       uiDensity = nextDensity;
       persistUIDensity();
       themePreference = nextTheme;
@@ -5537,6 +5772,7 @@
     const previousFilter = activeFilter;
     ensureActiveFilterIsVisible();
     renderFilters();
+    if (feedOrderChanged) renderFeedList();
     renderSearch();
     if (activeFilter !== previousFilter) updateURL();
     applyVisitedLinkState();
@@ -6132,10 +6368,137 @@
   });
 
   feedList?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-feed-remove]");
-    if (!button) return;
-    const feedId = button.getAttribute("data-feed-remove") || "";
-    if (feedId) void removeFeed(feedId);
+    const removeButton = event.target.closest("[data-feed-remove]");
+    if (removeButton) {
+      const feedId = removeButton.getAttribute("data-feed-remove") || "";
+      if (feedId) void removeFeed(feedId);
+      return;
+    }
+
+    const handle = event.target.closest("[data-feed-handle]");
+    if (handle) {
+      // A drag can end with a synthetic click on the handle.
+      if (Date.now() - feedDragEndedAt < 300) return;
+      const id = Number(handle.getAttribute("data-feed-handle"));
+      if (Number.isFinite(id)) toggleFeedPick(id);
+      return;
+    }
+
+    // While a feed is picked up, tapping its row confirms the new position
+    // instead of toggling the source checkbox.
+    if (feedPickId !== null) {
+      const row = event.target.closest("[data-feed-row]");
+      if (!row) return;
+      event.preventDefault();
+      const picked = feedPickId;
+      clearFeedPick();
+      moveFeedRow(picked, feedRowId(row));
+    }
+  });
+
+  feedList?.addEventListener("keydown", (event) => {
+    const handle = event.target.closest?.("[data-feed-handle]");
+    if (!handle) return;
+    const id = Number(handle.getAttribute("data-feed-handle"));
+    if (!Number.isFinite(id)) return;
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveFeedRowByOffset(id, -1);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveFeedRowByOffset(id, 1);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      clearFeedPick();
+      setFeedStatus("Reorder cancelled.");
+    }
+  });
+
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape" || feedPickId === null) return;
+      event.preventDefault();
+      clearFeedPick();
+      setFeedStatus("Reorder cancelled.");
+    },
+    true,
+  );
+
+  feedList?.addEventListener("pointerdown", (event) => {
+    // Native HTML5 drag is mouse-only: enabling it for touch makes the whole
+    // tab pan/drag instead of scrolling. Touch and pen use tap-to-place.
+    if (event.pointerType !== "mouse") return;
+    const handle = event.target.closest("[data-feed-handle]");
+    const row = handle?.closest("[data-feed-row]");
+    if (row) row.draggable = true;
+  });
+
+  feedList?.addEventListener("pointercancel", () => {
+    // Chrome also fires pointercancel when a native drag begins, so this only
+    // resets the draggable flags; dragend clears the drag state itself.
+    feedRows().forEach((row) => {
+      row.draggable = false;
+    });
+  });
+
+  feedList?.addEventListener("pointerup", () => {
+    window.setTimeout(() => {
+      if (feedDragId === null) {
+        feedRows().forEach((row) => {
+          row.draggable = false;
+        });
+      }
+    }, 0);
+  });
+
+  feedList?.addEventListener("dragstart", (event) => {
+    const row = event.target.closest?.("[data-feed-row]");
+    if (!row || !row.draggable) return;
+    feedDragId = feedRowId(row);
+    clearFeedPick();
+    row.classList.add("is-dragging");
+    event.dataTransfer?.setData("text/plain", String(feedDragId));
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+  });
+
+  feedList?.addEventListener("dragover", (event) => {
+    if (feedDragId === null) return;
+    const row = event.target.closest?.("[data-feed-row]");
+    if (!row || feedRowId(row) === feedDragId) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    feedRows().forEach((entry) => entry.classList.remove("is-drop-target"));
+    row.classList.add("is-drop-target");
+  });
+
+  feedList?.addEventListener("drop", (event) => {
+    if (feedDragId === null) return;
+    const row = event.target.closest?.("[data-feed-row]");
+    if (!row) return;
+    event.preventDefault();
+    const draggedId = feedDragId;
+    const targetId = feedRowId(row);
+    // Slot semantics, matching tap-to-place: dropping on a feed moves the
+    // dragged row into that feed's slot, in either direction.
+    if (draggedId !== targetId) moveFeedRow(draggedId, targetId);
+    clearFeedDropClasses();
+    clearFeedPick();
+    feedDragId = null;
+    feedDragEndedAt = Date.now();
+    feedRows()
+      .find((entry) => feedRowId(entry) === draggedId)
+      ?.querySelector("[data-feed-handle]")
+      ?.focus?.();
+  });
+
+  feedList?.addEventListener("dragend", () => {
+    feedDragId = null;
+    feedDragEndedAt = Date.now();
+    clearFeedDropClasses();
+    feedRows().forEach((row) => {
+      row.draggable = false;
+    });
   });
 
   // A feed site may not serve /favicon.ico; try the other conventional
