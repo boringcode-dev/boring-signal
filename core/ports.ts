@@ -15,6 +15,7 @@ import type {
   SourceErrorKind,
   SyncState,
 } from "./domain.ts";
+import type { MomentumBaselineWindow } from "./momentum.ts";
 
 export interface FeedRepository {
   /**
@@ -71,14 +72,14 @@ export interface FeedRepository {
     sort?: FeedSort,
   ): Promise<FeedItem[]>;
   /**
-   * Observations for `externalIds` recorded at or after `sinceIso`, ascending
-   * by time. Missing items are absent from the map, never an error — the
-   * caller treats "no history" as "no delta yet".
+   * Observations for `externalIds` inside the given baseline windows,
+   * ascending by time. Missing items are absent from the map, never an
+   * error — the caller treats "no history" as "no delta yet".
    */
   listItemStatHistory(
     source: string,
     externalIds: string[],
-    sinceIso: string,
+    windows: ReadonlyArray<MomentumBaselineWindow>,
   ): Promise<Map<string, ItemStatObservation[]>>;
   /**
    * Lexical BM25 search over the stored items, best match first, honoring

@@ -325,6 +325,7 @@ describe("refreshOne momentum", () => {
     expect(repo.statHistoryCalls).toHaveLength(1);
     expect(repo.statHistoryCalls[0]!.source).toBe("github");
     expect(repo.statHistoryCalls[0]!.externalIds).toEqual(["acme/tool"]);
+    expect(repo.statHistoryCalls[0]!.windows).toHaveLength(2);
   });
 
   it("applies the same snapshot deltas to Hacker News points", async () => {

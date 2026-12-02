@@ -3,6 +3,7 @@ import type { FeedItem, ItemStatObservation } from "../domain.ts";
 import {
   applyMomentumDeltas,
   computeMomentumDeltas,
+  momentumBaselineWindows,
   momentumRankValue,
   momentumValue,
 } from "../momentum.ts";
@@ -90,6 +91,22 @@ describe("computeMomentumDeltas", () => {
     expect(deltas.d24).toBeUndefined();
     expect(deltas.d7d).toBe(100);
     expect(deltas.velocity).toBe(14.3);
+  });
+});
+
+describe("momentumBaselineWindows", () => {
+  it("returns only the 24h and 7d baseline ranges", () => {
+    expect(momentumBaselineWindows(NOW)).toEqual([
+      { startIso: observation(27, 0).observedAt, endIso: observation(24, 0).observedAt },
+      {
+        startIso: observation(24 * 7 + 3, 0).observedAt,
+        endIso: observation(24 * 7, 0).observedAt,
+      },
+    ]);
+  });
+
+  it("returns no windows for an invalid timestamp", () => {
+    expect(momentumBaselineWindows("not-a-date")).toEqual([]);
   });
 });
 

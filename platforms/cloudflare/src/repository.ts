@@ -26,6 +26,7 @@ import {
 import {
   MOMENTUM_HISTORY_WINDOW_MS,
   momentumValue,
+  type MomentumBaselineWindow,
 } from "../../../core/momentum.ts";
 import {
   parseStoredSavedPayload,
@@ -1150,34 +1151,40 @@ export class D1Repository implements FeedRepository {
   async listItemStatHistory(
     source: string,
     externalIds: string[],
-    sinceIso: string,
+    windows: ReadonlyArray<MomentumBaselineWindow>,
   ): Promise<Map<string, ItemStatObservation[]>> {
     const out = new Map<string, ItemStatObservation[]>();
-    if (externalIds.length === 0) return out;
+    if (externalIds.length === 0 || windows.length === 0) return out;
     // D1 caps bound parameters per query; chunk the requested keys.
     const chunkSize = 40;
-    for (let offset = 0; offset < externalIds.length; offset += chunkSize) {
-      const chunk = externalIds.slice(offset, offset + chunkSize);
-      const { results } = await this.db
-        .prepare(
-          `
+    for (const window of windows) {
+      for (let offset = 0; offset < externalIds.length; offset += chunkSize) {
+        const chunk = externalIds.slice(offset, offset + chunkSize);
+        const { results } = await this.db
+          .prepare(
+            `
         SELECT external_id, observed_at, value FROM item_stats
-        WHERE source = ? AND observed_at >= ?
+        WHERE source = ? AND observed_at >= ? AND observed_at <= ?
           AND external_id IN (${chunk.map(() => "?").join(",")})
         ORDER BY observed_at ASC
       `,
-        )
-        .bind(source, sinceIso, ...chunk)
-        .all<{ external_id: string; observed_at: string; value: number }>();
-      for (const row of results) {
-        const history = out.get(row.external_id);
-        const observation = { observedAt: row.observed_at, value: row.value };
-        if (history) {
-          history.push(observation);
-        } else {
-          out.set(row.external_id, [observation]);
+          )
+          .bind(source, window.startIso, window.endIso, ...chunk)
+          .all<{ external_id: string; observed_at: string; value: number }>();
+        for (const row of results) {
+          const history = out.get(row.external_id);
+          const observation = { observedAt: row.observed_at, value: row.value };
+          if (history) {
+            history.push(observation);
+          } else {
+            out.set(row.external_id, [observation]);
+          }
         }
       }
+    }
+    // Windows do not overlap, but keep the ascending-time contract.
+    for (const history of out.values()) {
+      history.sort((a, b) => (a.observedAt < b.observedAt ? -1 : 1));
     }
     return out;
   }
