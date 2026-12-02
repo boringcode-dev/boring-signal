@@ -1671,6 +1671,7 @@
       }
       const key = `feed:${payload.feed.id}`;
       const existed = customSourceEntries.some((entry) => entry.key === key);
+      const refreshQueued = payload.refresh_enqueued !== false;
       await loadFeeds({ quiet: true });
       if (!selectedSources.includes(key)) {
         selectedSources.push(key);
@@ -1679,10 +1680,13 @@
       syncConfigOptions();
       renderFilters();
       if (feedUrlInput) feedUrlInput.value = "";
+      const label = String(payload.feed.title || hostLabel(feedUrl));
       setFeedStatus(
         existed
           ? "That feed is already added."
-          : `Added ${String(payload.feed.title || hostLabel(feedUrl))}. Its first refresh runs in the background.`,
+          : refreshQueued
+            ? `Added ${label}. Its first refresh is queued.`
+            : `Added ${label}. It will refresh on the next hourly run.`,
       );
       showToast(existed ? "Feed already added" : "Feed added");
     } catch (error) {
@@ -1729,12 +1733,20 @@
       syncConfigOptions();
       renderFilters();
       const added = Number(payload.added) || 0;
+      const queued = Number(payload.refresh_enqueued) || 0;
       const parts = [`Imported ${added} ${added === 1 ? "feed" : "feeds"}`];
       if (payload.duplicates) {
         parts.push(`${payload.duplicates} already added`);
       }
       if (payload.skipped) {
         parts.push(`${payload.skipped} over the 20-feed limit`);
+      }
+      if (added > 0) {
+        parts.push(
+          queued >= added
+            ? "refresh queued"
+            : `${added - queued} will refresh on the next hourly run`,
+        );
       }
       setFeedStatus(`${parts.join(" · ")}.`);
       showToast(added > 0 ? "OPML imported" : "Nothing new to import");

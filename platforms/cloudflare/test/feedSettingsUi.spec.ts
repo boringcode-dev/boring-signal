@@ -1,0 +1,404 @@
+// Behavioral coverage for Settings → Sources (issue #39): the real rendered
+// home shell is loaded into jsdom, app.js is evaluated against it, and the
+// actual click/change handlers are driven with a stubbed fetch. A hostile
+// feed title is pushed through both the server-embedded source registry and
+// the client-rendered feed rows / filter bar to prove the sinks escape it.
+
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+import { afterEach, describe, expect, it } from "vitest";
+import { renderIndexPage, type SourceRegistryEntry } from "../../../core/render.ts";
+
+const APP_JS = readFileSync(
+  new URL("../../../web-static/static/app.js", import.meta.url),
+  "utf8",
+);
+
+const HOSTILE_TITLE = '<img src=x onerror="window.__feedXss = true">';
+
+interface FeedJson {
+  id: number;
+  source: string;
+  url: string;
+  title: string;
+  site_url: string;
+  enabled: boolean;
+  last_fetched_at: string | null;
+  last_error: string | null;
+}
+
+interface ApiCall {
+  url: string;
+  method: string;
+  body?: unknown;
+  rawBody?: string;
+}
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+class FakeApi {
+  feeds: FeedJson[] = [];
+  readonly calls: ApiCall[] = [];
+  addRefreshQueued = true;
+  private nextId = 1;
+
+  fetch = async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = String(input);
+    const method = (init.method ?? "GET").toUpperCase();
+    const rawBody = typeof init.body === "string" ? init.body : undefined;
+    this.calls.push({
+      url,
+      method,
+      ...(rawBody !== undefined ? { rawBody } : {}),
+    });
+
+    if (url === "/api/feeds" && method === "GET") {
+      return jsonResponse({ cap: 20, feeds: this.feeds });
+    }
+    if (url === "/api/feeds/discover") {
+      return jsonResponse({
+        feeds: [
+          {
+            url: "https://discovered.example.com/feed.xml",
+            title: "",
+            type: "rss",
+          },
+        ],
+      });
+    }
+    if (url === "/api/feeds" && method === "POST") {
+      const parsed = rawBody ? JSON.parse(rawBody) : {};
+      const id = this.nextId++;
+      const feed: FeedJson = {
+        id,
+        source: `feed:${id}`,
+        url: String(parsed.url ?? ""),
+        title: HOSTILE_TITLE,
+        site_url: "",
+        enabled: true,
+        last_fetched_at: null,
+        last_error: null,
+      };
+      this.feeds.push(feed);
+      return jsonResponse(
+        { feed, refresh_enqueued: this.addRefreshQueued },
+        201,
+      );
+    }
+    if (url === "/api/feeds/opml" && method === "POST") {
+      const id = this.nextId++;
+      const feed: FeedJson = {
+        id,
+        source: `feed:${id}`,
+        url: "https://opml.example.com/rss",
+        title: HOSTILE_TITLE,
+        site_url: "",
+        enabled: true,
+        last_fetched_at: null,
+        last_error: null,
+      };
+      this.feeds.push(feed);
+      return jsonResponse({
+        added: 1,
+        duplicates: 1,
+        skipped: 0,
+        cap: 20,
+        refresh_enqueued: 1,
+        feeds: this.feeds,
+      });
+    }
+    if (method === "DELETE" && /^\/api\/feeds\/\d+$/.test(url)) {
+      const id = Number(url.split("/").pop());
+      this.feeds = this.feeds.filter((feed) => feed.id !== id);
+      return jsonResponse({ ok: true, id });
+    }
+    if (url.startsWith("/api/items")) {
+      return jsonResponse({ items: [], has_next: false });
+    }
+    return jsonResponse({});
+  };
+}
+
+interface Harness {
+  window: any;
+  document: any;
+  api: FakeApi;
+}
+
+function makeHarness(
+  api: FakeApi,
+  sourceRegistry: SourceRegistryEntry[] = [],
+): Harness {
+  const html = renderIndexPage({
+    cards: [],
+    errors: [],
+    sourceFilters: [],
+    sourceRegistry,
+    currentSource: "all",
+    searchQuery: "",
+    searchOpen: false,
+    emptyMessage: "No items yet.",
+    pageSize: 12,
+    hasNext: false,
+    currentYear: 2026,
+    canonicalUrl: "https://signal.test/",
+    socialImageUrl: "https://signal.test/og.png",
+    appVersion: "test",
+    inlineCss: ":root{}",
+    themeInitScript: "",
+    nonce: "test-nonce",
+  });
+  const dom = new JSDOM(html, {
+    url: "https://signal.test/",
+    runScripts: "outside-only",
+    pretendToBeVisual: true,
+  });
+  const { window } = dom;
+  window.fetch = api.fetch;
+  window.confirm = () => true;
+  window.matchMedia = () => ({
+    matches: false,
+    media: "",
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  window.Element.prototype.scrollTo = () => {};
+  window.Element.prototype.animate = () => ({
+    cancel() {},
+    finished: Promise.resolve(),
+    addEventListener() {},
+    removeEventListener() {},
+  });
+  window.scrollTo = () => {};
+  // Evaluates this repository's own app.js inside the throwaway jsdom DOM
+  // (test scaffolding, not untrusted input); jsdom is not involved in
+  // production.
+  window.eval(APP_JS);
+  return { window, document: window.document, api };
+}
+
+async function waitFor(
+  window: any,
+  predicate: () => boolean,
+  description: string,
+): Promise<void> {
+  for (let i = 0; i < 200; i += 1) {
+    if (predicate()) return;
+    await new Promise((resolve) => window.setTimeout(resolve, 5));
+  }
+  throw new Error(`timed out waiting for ${description}`);
+}
+
+function openSettings(harness: Harness): void {
+  harness.document.querySelector("[data-source-config-open]").click();
+  harness.document.querySelector('[data-config-tab="sources"]').click();
+}
+
+function assertNoInjectedImage(scope: any): void {
+  expect(scope.querySelector("img[onerror]")).toBeNull();
+  expect(scope.querySelector('img[src="x"]')).toBeNull();
+}
+
+describe("Settings → Sources feed management", () => {
+  let activeWindow: { close(): void } | null = null;
+
+  afterEach(() => {
+    activeWindow?.close();
+    activeWindow = null;
+  });
+
+  it("adds a site URL through discovery and renders the hostile title as text", async () => {
+    const api = new FakeApi();
+    const harness = makeHarness(api);
+    activeWindow = harness.window;
+    openSettings(harness);
+
+    await waitFor(
+      harness.window,
+      () =>
+        harness.document.querySelector("[data-feed-list]")?.textContent
+          ?.includes("No custom feeds yet") === true,
+      "feeds panel to load",
+    );
+
+    const input = harness.document.querySelector("[data-feed-url-input]");
+    input.value = "https://site.example.com/blog";
+    harness.document.querySelector("[data-feed-add-button]").click();
+
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelectorAll("[data-feed-row]").length === 1,
+      "the new feed row",
+    );
+
+    const discoverCall = api.calls.find((call) => call.url === "/api/feeds/discover");
+    expect(JSON.parse(discoverCall!.rawBody!)).toEqual({
+      url: "https://site.example.com/blog",
+    });
+    const createCall = api.calls.find(
+      (call) => call.url === "/api/feeds" && call.method === "POST",
+    );
+    expect(JSON.parse(createCall!.rawBody!)).toEqual({
+      url: "https://discovered.example.com/feed.xml",
+    });
+
+    const row = harness.document.querySelector("[data-feed-row]");
+    expect(row.textContent).toContain(HOSTILE_TITLE);
+    assertNoInjectedImage(row);
+    expect(harness.window.__feedXss).toBeUndefined();
+
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelector('[data-filter="feed:1"]') !== null,
+      "the feed filter button",
+    );
+    assertNoInjectedImage(
+      harness.document.querySelector("[data-filter-nav]"),
+    );
+    expect(harness.window.__feedXss).toBeUndefined();
+    expect(
+      harness.document.querySelector("[data-feed-manage-status]").textContent,
+    ).toContain("refresh is queued");
+  });
+
+  it("says the feed refreshes on the next hourly run when enqueueing failed", async () => {
+    const api = new FakeApi();
+    api.addRefreshQueued = false;
+    const harness = makeHarness(api);
+    activeWindow = harness.window;
+    openSettings(harness);
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelector("[data-feed-list]") !== null,
+      "feeds panel",
+    );
+
+    harness.document.querySelector("[data-feed-url-input]").value =
+      "https://site.example.com/blog";
+    harness.document.querySelector("[data-feed-add-button]").click();
+
+    await waitFor(
+      harness.window,
+      () =>
+        harness.document
+          .querySelector("[data-feed-manage-status]")
+          .textContent.includes("next hourly run"),
+      "the enqueue-failure message",
+    );
+  });
+
+  it("imports OPML through the file input and reports the counts", async () => {
+    const api = new FakeApi();
+    const harness = makeHarness(api);
+    activeWindow = harness.window;
+    openSettings(harness);
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelector("[data-feed-list]") !== null,
+      "feeds panel",
+    );
+
+    const opml = '<opml version="2.0"><body><outline xmlUrl="https://opml.example.com/rss"/></body></opml>';
+    const fileInput = harness.document.querySelector("[data-feed-opml-input]");
+    Object.defineProperty(fileInput, "files", {
+      configurable: true,
+      value: [{ size: opml.length, text: async () => opml }],
+    });
+    fileInput.dispatchEvent(new harness.window.Event("change"));
+
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelectorAll("[data-feed-row]").length === 1,
+      "the imported feed row",
+    );
+    const opmlCall = api.calls.find((call) => call.url === "/api/feeds/opml");
+    expect(opmlCall?.rawBody).toBe(opml);
+    const status = harness.document.querySelector(
+      "[data-feed-manage-status]",
+    ).textContent;
+    expect(status).toContain("Imported 1 feed");
+    expect(status).toContain("1 already added");
+
+    const row = harness.document.querySelector("[data-feed-row]");
+    expect(row.textContent).toContain(HOSTILE_TITLE);
+    assertNoInjectedImage(row);
+    expect(harness.window.__feedXss).toBeUndefined();
+  });
+
+  it("removes a feed after confirmation and drops its filter", async () => {
+    const api = new FakeApi();
+    const harness = makeHarness(api);
+    activeWindow = harness.window;
+    api.feeds.push({
+      id: 5,
+      source: "feed:5",
+      url: "https://remove.example.com/rss",
+      title: "Remove Me",
+      site_url: "",
+      enabled: true,
+      last_fetched_at: "2026-12-02T00:00:00.000Z",
+      last_error: null,
+    });
+    openSettings(harness);
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelectorAll("[data-feed-row]").length === 1,
+      "the existing feed row",
+    );
+
+    let confirmed = "";
+    harness.window.confirm = (message: string) => {
+      confirmed = message;
+      return true;
+    };
+    harness.document.querySelector("[data-feed-remove]").click();
+
+    await waitFor(
+      harness.window,
+      () =>
+        api.calls.some(
+          (call) => call.url === "/api/feeds/5" && call.method === "DELETE",
+        ),
+      "the delete request",
+    );
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelectorAll("[data-feed-row]").length === 0,
+      "the row to disappear",
+    );
+    expect(confirmed).toContain("Remove Me");
+    await waitFor(
+      harness.window,
+      () => harness.document.querySelector('[data-filter="feed:5"]') === null,
+      "the removed feed's filter",
+    );
+  });
+
+  it("escapes a hostile title embedded in the server source registry", async () => {
+    const api = new FakeApi();
+    const harness = makeHarness(api, [
+      {
+        key: "feed:3",
+        label: HOSTILE_TITLE,
+        iconPath: "/static/source-icons/rss.svg",
+      },
+    ]);
+    activeWindow = harness.window;
+
+    const nav = harness.document.querySelector("[data-filter-nav]");
+    // Feed filters are icon-only, so the label lives in aria-label/title; it
+    // must survive as an attribute value without creating markup.
+    const feedButton = nav.querySelector('[data-filter="feed:3"]');
+    expect(feedButton).not.toBeNull();
+    expect(feedButton.getAttribute("aria-label")).toContain(HOSTILE_TITLE);
+    assertNoInjectedImage(nav);
+    expect(harness.window.__feedXss).toBeUndefined();
+  });
+});
