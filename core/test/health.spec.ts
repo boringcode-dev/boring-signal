@@ -225,6 +225,21 @@ describe("deriveSourceHealth", () => {
     expect(health.state).toBe("ok");
     expect(health.maxStalenessMs).toBe(6 * HOUR);
   });
+
+  it("passes a source's icon path through to the health entry", () => {
+    const [entry] = buildSourceHealthReport(
+      [
+        {
+          key: "feed:8",
+          label: "Example Blog",
+          iconPath: "https://blog.example.com/favicon.ico",
+        },
+      ],
+      {},
+      NOW,
+    );
+    expect(entry!.iconPath).toBe("https://blog.example.com/favicon.ico");
+  });
 });
 
 describe("evaluateSourceHealthEvents", () => {

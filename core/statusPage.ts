@@ -33,7 +33,11 @@ function sourceIconPath(source: string): string {
     case "huggingface":
       return "/static/source-icons/huggingface.svg";
     default:
-      return "";
+      // Callers normally pass a feed's favicon through iconPath; this is the
+      // fallback for a health source rendered without one.
+      return source.startsWith("feed:")
+        ? "/static/source-icons/rss.svg"
+        : "";
   }
 }
 
@@ -132,7 +136,7 @@ function renderSourceHealth(
   return `
         <article class="status-source" data-source="${escapeHtml(health.source)}" data-state="${escapeHtml(health.state)}">
           <div class="status-source-head">
-            <p class="status-source-name"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeHtml(health.source)}" src="${escapeHtml(sourceIconPath(health.source))}" alt="" aria-hidden="true" /><span>${escapeHtml(health.label)}</span></p>
+            <p class="status-source-name"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeHtml(health.source)}" src="${escapeHtml(health.iconPath ?? sourceIconPath(health.source))}" alt="" aria-hidden="true" /><span>${escapeHtml(health.label)}</span></p>
             <span class="status-chip status-chip--${escapeHtml(health.state)}">${escapeHtml(STATE_LABELS[health.state])}</span>
           </div>
           <dl class="status-source-meta">
@@ -179,7 +183,7 @@ export function renderStatusPage(data: StatusPageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
-    <script src="/static/status.js?v=1" defer></script>
+    <script src="/static/status.js?v=2" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <header class="shell page-header status-header">

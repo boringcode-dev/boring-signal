@@ -96,9 +96,10 @@ New migrations go in `platforms/cloudflare/migrations/` as `NNNN_description.sql
 ## Custom RSS/Atom feeds
 
 User feeds are rows in `feeds` (migration `0011_issue39_feeds.sql`). Each
-enabled row is a `feed:<id>` source in the registry; built-in health surfaces
-(`/healthz`, `/status`) deliberately exclude them, so a broken user feed never
-shows up as a built-in incident. The cap is 20 feeds per instance. The
+enabled row is a `feed:<id>` source in the registry. The `/healthz` JSON stays
+scoped to the built-ins, while the `/status` dashboard lists user feeds
+alongside them, so a broken feed is visible to the owner without changing the
+machine-health contract. The cap is 20 feeds per instance. The
 Settings → Sources panel drives the same API used below (add with
 autodiscovery, OPML import, remove, per-feed status), so the curl commands are
 for headless or debugging use.

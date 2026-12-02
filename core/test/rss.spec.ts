@@ -153,6 +153,20 @@ describe("parseFeedDocument (Atom)", () => {
 });
 
 describe("RssSource.fetchResult", () => {
+  it("exposes the site's favicon for feed icons, always over https", () => {
+    expect(
+      new RssSource(feedRecord({ siteUrl: "https://blog.example.com/" })).iconUrl(),
+    ).toBe("https://blog.example.com/favicon.ico");
+    expect(
+      new RssSource(
+        feedRecord({ siteUrl: "", url: "http://feeds.example.com/rss" }),
+      ).iconUrl(),
+    ).toBe("https://feeds.example.com/favicon.ico");
+    expect(
+      new RssSource(feedRecord({ siteUrl: "", url: "not a url" })).iconUrl(),
+    ).toBeUndefined();
+  });
+
   it("sends the stored validators and captures new ETag/Last-Modified and feed metadata", async () => {
     const { fetchImpl, calls } = fakeFetch(
       () =>

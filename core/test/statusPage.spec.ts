@@ -109,7 +109,7 @@ describe("renderStatusPage", () => {
 
   it("loads the history-aware back script and links back to the feed", () => {
     const html = render({});
-    expect(html).toContain('<script src="/static/status.js?v=1" defer></script>');
+    expect(html).toContain('<script src="/static/status.js?v=2" defer></script>');
     expect(html).toContain('class="pill-button status-back" href="/"');
     expect(html).toContain('name="robots" content="noindex"');
   });

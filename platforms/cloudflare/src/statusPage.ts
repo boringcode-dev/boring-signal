@@ -5,6 +5,7 @@ import { buildSourceHealthReport } from "../../../core/health.ts";
 import { renderStatusPage } from "../../../core/statusPage.ts";
 import type { Source } from "../../../core/sources/index.ts";
 import { loadConfig } from "./config.ts";
+import { sourceIconPath } from "./sourceIcons.ts";
 import type { Env } from "./env.d.ts";
 import type { D1Repository } from "./repository.ts";
 
@@ -24,7 +25,11 @@ export async function handleStatusPage(
   const nowMs = Date.now();
   const states = await repo.listSourceStates();
   const health = buildSourceHealthReport(
-    sources.map((source) => ({ key: source.key(), label: source.label() })),
+    sources.map((source) => ({
+      key: source.key(),
+      label: source.label(),
+      iconPath: sourceIconPath(source),
+    })),
     states,
     nowMs,
     { maxStalenessMs: config.sourceMaxStalenessMs },
