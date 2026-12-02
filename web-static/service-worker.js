@@ -1,11 +1,12 @@
-const SHELL_CACHE = "signal-shell-v161";
+const SHELL_CACHE = "signal-shell-v162";
 const ITEMS_CACHE = "signal-items-v25";
 const CORE_ASSETS = [
   "/",
-  "/static/app.js?v=132",
+  "/static/app.js?v=133",
   "/static/source-icons/hackernews.svg",
   "/static/source-icons/github.svg",
   "/static/source-icons/huggingface.svg",
+  "/static/source-icons/rss.svg",
   "/favicon.svg?v=9",
   "/site.webmanifest?v=20",
   "/apple-touch-icon.png?v=8",
