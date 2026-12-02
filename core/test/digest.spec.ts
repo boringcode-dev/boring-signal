@@ -6,6 +6,7 @@ import {
   DIGEST_PROMPT_ITEM_LIMIT,
   buildDigestPrompt,
   isDigestBody,
+  isDigestDue,
   parseDigestResponse,
   resolveDigestHistory,
   selectDigestItems,
@@ -68,6 +69,30 @@ describe("buildDigestPrompt", () => {
     const prompt = buildDigestPrompt(items);
     expect(prompt).toContain(`Item ${DIGEST_PROMPT_ITEM_LIMIT - 1}`);
     expect(prompt).not.toContain(`Item ${DIGEST_PROMPT_ITEM_LIMIT}`);
+  });
+
+  it("asks for copy that reads correctly at any time of day", () => {
+    const prompt = buildDigestPrompt([item({ externalId: "100" })]);
+    expect(prompt).toContain("time anchors");
+    expect(prompt).not.toContain("what matters today");
+    expect(prompt).not.toContain("summarising the day");
+  });
+});
+
+describe("isDigestDue", () => {
+  const now = Date.parse("2026-12-02T12:00:00Z");
+
+  it("is due when no digest exists or its timestamp is unreadable", () => {
+    expect(isDigestDue(null, now)).toBe(true);
+    expect(isDigestDue(undefined, now)).toBe(true);
+    expect(isDigestDue("not a date", now)).toBe(true);
+  });
+
+  it("is due only after a full 12-hour window", () => {
+    expect(isDigestDue("2026-12-02T00:00:00Z", now)).toBe(true);
+    expect(isDigestDue("2026-12-02T00:00:01Z", now)).toBe(false);
+    expect(isDigestDue("2026-12-02T06:00:00Z", now)).toBe(false);
+    expect(isDigestDue("2026-12-01T12:00:00Z", now)).toBe(true);
   });
 });
 

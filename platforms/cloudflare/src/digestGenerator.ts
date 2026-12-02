@@ -1,10 +1,10 @@
-// Workers AI-backed daily briefing generator. Runs at most once per refresh
+// Workers AI-backed briefing generator. Runs at most once per 12-hour
 // window, never per visitor: the maintenance Workflow runs this after the
-// queue-backed per-source refresh run has completed, and a digest whose
-// window_end already covers the latest source success stamp is reused instead
-// of regenerated. Everything here is best-effort — any failure is logged and
-// skipped, so a missing digest only hides the lead card until the next window
-// rather than failing the run.
+// queue-backed per-source refresh run has completed, and the stored digest is
+// reused until both the source stamps advance and a full window has elapsed.
+// Everything here is best-effort — any failure is logged and skipped, so a
+// missing digest only hides the lead card until the next window rather than
+// failing the run.
 
 import type {
   DigestRecord,
@@ -14,6 +14,7 @@ import type {
 import {
   DIGEST_PROMPT_ITEM_LIMIT,
   buildDigestPrompt,
+  isDigestDue,
   parseDigestResponse,
   selectDigestItems,
 } from "../../../core/digest.ts";
@@ -34,7 +35,7 @@ interface DigestModel {
 // leads because synthesis quality matters more here than for ranking (the
 // output is rendered verbatim); the 3B model still produces usable JSON when
 // the big model is unavailable. Cost stays bounded because this runs once
-// per hourly window, not per request — see docs/RUNBOOK.md.
+// per 12-hour window, not per request — see docs/RUNBOOK.md.
 const MODEL_CHAIN: DigestModel[] = [
   {
     id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
@@ -106,6 +107,9 @@ export async function generateDigestIfStale(
 
   const latest = await repo.getLatestDigest(SOURCE_SCOPE);
   if (latest && latest.windowEnd >= freshness) return "up_to_date";
+  // Sources refresh hourly, but the briefing is a twice-daily summary: keep
+  // returning the stored digest until one full window has elapsed.
+  if (latest && !isDigestDue(latest.createdAt, Date.now())) return "up_to_date";
 
   const candidates = await loadCandidates(env, repo, sourceKeys, states);
   const selected = selectDigestItems(candidates, DIGEST_PROMPT_ITEM_LIMIT);

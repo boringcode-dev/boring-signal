@@ -2,7 +2,8 @@
 // one instance per completed cron run (id = maintenance-<runId>), so prune,
 // re-embed backfill, and digest generation run after that run's refreshes
 // instead of racing them. The prune step is only present on the weekly
-// window; backfill and digest are small every hour. Each step keeps its own
+// window; the backfill is small every hour, and the digest step no-ops until
+// the 12-hour briefing window has elapsed. Each step keeps its own
 // retry/backoff and shows up individually in the Workflow's instance history
 // (`wrangler workflows instances describe boring-signal-maintenance latest`).
 
