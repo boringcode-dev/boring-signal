@@ -224,6 +224,29 @@ function formatSigned(value: number): string {
   return value > 0 ? `+${value}` : String(value);
 }
 
+interface ShortcutChoice {
+  action: "next" | "prev" | "open" | "save";
+  key: string;
+  label: string;
+}
+
+// Single-key shortcuts rendered in the help dialog and the settings remap
+// grid. app.js mirrors this default set and persists user overrides.
+const shortcutChoices: ShortcutChoice[] = [
+  { action: "next", key: "j", label: "Next article" },
+  { action: "prev", key: "k", label: "Previous article" },
+  { action: "open", key: "o", label: "Open focused article" },
+  { action: "save", key: "s", label: "Save focused article" },
+];
+
+function renderShortcutRow(choice: ShortcutChoice): string {
+  return `<div class="shortcut-row"><dt><kbd data-shortcut-key="${escapeHtml(choice.action)}">${escapeHtml(choice.key)}</kbd></dt><dd>${escapeHtml(choice.label)}</dd></div>`;
+}
+
+function renderShortcutRemap(choice: ShortcutChoice): string {
+  return `<label class="shortcut-remap"><span>${escapeHtml(choice.label)}</span><input class="shortcut-input" type="text" data-shortcut-input="${escapeHtml(choice.action)}" maxlength="1" value="${escapeHtml(choice.key)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${escapeHtml(choice.label)} shortcut key" /></label>`;
+}
+
 function renderCard(card: CardView): string {
   const briefAttrs = [
     card.briefPrefix
@@ -343,7 +366,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
     <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
-    <script src="/static/app.js?v=138" defer></script>
+    <script src="/static/app.js?v=139" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sourceRegistry))}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -451,6 +474,7 @@ export function renderIndexPage(data: PageData): string {
           <button class="config-tab" id="config-tab-appearance" type="button" role="tab" aria-selected="true" aria-controls="config-panel-appearance" data-config-tab="appearance">Appearance</button>
           <button class="config-tab" id="config-tab-reading" type="button" role="tab" aria-selected="false" aria-controls="config-panel-reading" data-config-tab="reading" tabindex="-1">Reading</button>
           <button class="config-tab" id="config-tab-sources" type="button" role="tab" aria-selected="false" aria-controls="config-panel-sources" data-config-tab="sources" tabindex="-1">Sources</button>
+          <button class="config-tab" id="config-tab-keyboard" type="button" role="tab" aria-selected="false" aria-controls="config-panel-keyboard" data-config-tab="keyboard" tabindex="-1">Keyboard</button>
           <button class="config-tab" id="config-tab-sync" type="button" role="tab" aria-selected="false" aria-controls="config-panel-sync" data-config-tab="sync" tabindex="-1">Sync</button>
         </div>
         <div class="config-tab-panels">
@@ -635,6 +659,47 @@ export function renderIndexPage(data: PageData): string {
           <p class="config-section-copy config-feed-status" data-feed-manage-status role="status" aria-live="polite"></p>
         </section>
         </div>
+        <div class="config-tab-panel" id="config-panel-keyboard" role="tabpanel" aria-labelledby="config-tab-keyboard" data-config-panel="keyboard" hidden>
+        <section class="config-section" aria-labelledby="config-keyboard-title">
+          <div class="config-section-header">
+            <h3 id="config-keyboard-title" class="config-section-title">Keyboard shortcuts</h3>
+            <p class="config-section-copy">Single-key shortcuts are on by default. Turn them off here, or change the key for moving, opening, and saving articles.</p>
+          </div>
+          <div class="config-options">
+            <label class="config-option">
+              <input type="checkbox" data-keyboard-shortcuts-toggle checked />
+              <span class="config-option-icon" aria-hidden="true">
+                <svg class="choice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">
+                  <rect x="3" y="6" width="18" height="12" rx="2"/>
+                  <path d="M7 10h1M11 10h1M15 10h1M7 14h1M11 14h6"/>
+                </svg>
+              </span>
+              <span class="config-option-body">
+                <span class="config-option-title">Enable single-key shortcuts</span>
+                <span class="config-option-copy">/ focuses search and ? shows the shortcut list. Turning this off disables every single-key shortcut.</span>
+              </span>
+            </label>
+          </div>
+        </section>
+        <section class="config-section" aria-labelledby="config-keymap-title">
+          <div class="config-section-header">
+            <h3 id="config-keymap-title" class="config-section-title">Shortcut keys</h3>
+            <p class="config-section-copy">Use one character per action. Changes apply immediately; slash and question mark stay fixed.</p>
+          </div>
+          <div class="shortcut-remap-grid">
+            ${shortcutChoices.map(renderShortcutRemap).join("\n            ")}
+          </div>
+          <div class="config-dialog-actions">
+            <button class="dialog-button" type="button" data-shortcuts-open>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="6" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M7 10h1M11 10h1M15 10h1M7 14h1M11 14h6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              </svg>
+              <span>View shortcut help</span>
+            </button>
+          </div>
+        </section>
+        </div>
         <div class="config-tab-panel" id="config-panel-sync" role="tabpanel" aria-labelledby="config-tab-sync" data-config-panel="sync" hidden>
         <section class="config-section" aria-labelledby="config-sync-title">
           <div class="config-section-header">
@@ -768,6 +833,36 @@ export function renderIndexPage(data: PageData): string {
           </div>
         </div>
       </form>
+    </dialog>
+
+    <dialog class="config-dialog shortcuts-dialog" id="shortcuts-dialog" data-shortcuts-dialog aria-labelledby="shortcuts-dialog-title">
+      <div class="config-dialog-form">
+        <div class="config-dialog-header">
+          <h2 id="shortcuts-dialog-title">Keyboard shortcuts</h2>
+          <button class="icon-button config-close" type="button" data-shortcuts-close aria-label="Close keyboard shortcuts" title="Close keyboard shortcuts">
+            <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
+          </button>
+        </div>
+        <p class="config-dialog-copy">Press these keys anywhere in the feed. They pause while you type in a field or while a dialog is open.</p>
+        <p class="config-section-copy is-hidden" data-shortcuts-disabled-note>Single-key shortcuts are turned off. Enable them in Settings → Keyboard.</p>
+        <dl class="shortcuts-list" data-shortcuts-list>
+          <div class="shortcut-row"><dt><kbd data-shortcut-key="search">/</kbd></dt><dd>Focus search</dd></div>
+          ${shortcutChoices.map(renderShortcutRow).join("\n          ")}
+          <div class="shortcut-row"><dt><kbd>Home</kbd><kbd>End</kbd></dt><dd>First or last article</dd></div>
+          <div class="shortcut-row"><dt><kbd>?</kbd></dt><dd>Show this shortcut list</dd></div>
+          <div class="shortcut-row"><dt><kbd>Esc</kbd></dt><dd>Close the preview or a dialog</dd></div>
+        </dl>
+        <div class="config-dialog-footer-row">
+          <p class="config-dialog-meta">Shortcuts can be disabled or remapped.</p>
+          <div class="config-dialog-actions">
+            <button class="dialog-button" type="button" data-shortcuts-open-settings>Keyboard settings</button>
+            <button class="dialog-button dialog-button-primary" type="button" data-shortcuts-close>Done</button>
+          </div>
+        </div>
+      </div>
     </dialog>
 ${errorsBlock}
     <main class="shell page-body" data-page-body>

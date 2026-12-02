@@ -77,6 +77,7 @@ npx lighthouse https://signal.boringcode.dev --view
   - choose which source buttons are shown
   - when 2+ sources are enabled, `All` stays visible and aggregates over the enabled set
   - when exactly 1 source is enabled, only that source button is shown
+- **Keyboard-first navigation** with a roving tabindex on the card list: `/` focuses search, `j`/`k` move between cards, `o` opens, `s` saves, and `?` opens the in-app shortcut list. Single-key shortcuts can be disabled or remapped in Settings → Keyboard (WCAG 2.1.4), and focus returns to the card when the preview closes.
 - **Debounced client-side search UX** backed by the server API
 - **Explicit empty states** for no-result source filters and searches
 - **Connectivity indicator** that shows a no-wifi icon while offline and silently refreshes the current view when the browser reconnects
