@@ -49,6 +49,7 @@ class FakeApi {
   feeds: FeedJson[] = [];
   readonly calls: ApiCall[] = [];
   addRefreshQueued = true;
+  syncBlob: unknown = null;
   private nextId = 1;
 
   fetch = async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -61,6 +62,11 @@ class FakeApi {
       ...(rawBody !== undefined ? { rawBody } : {}),
     });
 
+    if (url === "/api/state" && method === "GET") {
+      return jsonResponse(
+        this.syncBlob ? { found: true, blob: this.syncBlob } : { found: false },
+      );
+    }
     if (url === "/api/feeds" && method === "GET") {
       return jsonResponse({ cap: 20, feeds: this.feeds });
     }
@@ -566,6 +572,50 @@ describe("Settings → Reading momentum option", () => {
         "is-momentum-enabled",
       ),
     ).toBe(true);
+  });
+
+  it("adopts momentum from a synced preferences blob", async () => {
+    const api = new FakeApi();
+    api.syncBlob = {
+      version: 1,
+      bookmarks: [],
+      removedBookmarks: [],
+      visited: [],
+      interests: "",
+      notificationsSeenAt: "",
+      preferences: {
+        theme: "system",
+        density: "current",
+        sources: ["hackernews", "github", "huggingface"],
+        aiPersonalizationEnabled: false,
+        articlePreviewEnabled: false,
+        mermaidEnabled: false,
+        bookmarksEnabled: false,
+        momentumSortEnabled: true,
+      },
+    };
+    const harness = makeHarness(api, [], undefined, {
+      "signal.syncKey": "a".repeat(43),
+    });
+    activeWindow = harness.window;
+
+    await waitFor(
+      harness.window,
+      () =>
+        harness.document.documentElement.classList.contains(
+          "is-momentum-enabled",
+        ),
+      "the synced momentum UI state",
+    );
+    expect(
+      harness.window.localStorage.getItem("signal.momentumSortEnabled"),
+    ).toBe("true");
+    await waitFor(
+      harness.window,
+      () =>
+        api.calls.some((call) => itemsSortParam(call.url) === "momentum"),
+      "the synced momentum-sorted fetch",
+    );
   });
 
   it("returns to date order after disabling the Settings option", async () => {

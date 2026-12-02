@@ -51,6 +51,7 @@ function blob(overrides: Partial<SyncBlob> = {}): SyncBlob {
       articlePreviewEnabled: false,
       mermaidEnabled: false,
       bookmarksEnabled: false,
+      momentumSortEnabled: false,
     },
   };
   return { ...base, ...overrides };
@@ -115,7 +116,21 @@ describe("normalizeSyncBlob", () => {
       articlePreviewEnabled: false,
       mermaidEnabled: false,
       bookmarksEnabled: false,
+      momentumSortEnabled: false,
     });
+  });
+
+  it("normalizes the momentum sort preference", () => {
+    expect(
+      normalizeSyncBlob({
+        version: 1,
+        preferences: { momentumSortEnabled: true },
+      })!.preferences.momentumSortEnabled,
+    ).toBe(true);
+    expect(
+      normalizeSyncBlob({ version: 1, preferences: {} })!.preferences
+        .momentumSortEnabled,
+    ).toBe(false);
   });
 
   it("treats an empty source selection as every source", () => {
@@ -274,6 +289,7 @@ describe("mergeSyncBlobs", () => {
         ...blob().preferences,
         theme: "sepia",
         sources: ["hackernews"],
+        momentumSortEnabled: true,
       },
     });
     const incoming = blob({
@@ -286,6 +302,7 @@ describe("mergeSyncBlobs", () => {
     expect(merged.interests).toBe("remote interests");
     expect(merged.preferences.theme).toBe("sepia");
     expect(merged.preferences.sources).toEqual(["hackernews"]);
+    expect(merged.preferences.momentumSortEnabled).toBe(true);
     expect(merged.preferencesUpdatedAt).toBe(T3);
 
     // The reverse order — a newer local edit — wins instead.

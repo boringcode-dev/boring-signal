@@ -429,7 +429,7 @@ configuration: built-in health surfaces (`/healthz`, `/status`, digests) stay
 scoped to the three built-in sources, per-feed status is exposed through
 `GET /api/feeds`, and MCP `list_sources` lists every configured source.
 
-The UI/API render items from the full stored set, ordered by article date descending by default. `GET /api/items?sort=momentum` ranks by star/point velocity from stored snapshot deltas and uses the date order as its tiebreak; the home feed opts into that order only after **Settings → Reading → Sort by momentum** is enabled (off by default). The setting also gates the GitHub Δ24h/Δ7d badges and is stored per device under `signal.momentumSortEnabled`.
+The UI/API render items from the full stored set, ordered by article date descending by default. `GET /api/items?sort=momentum` ranks by star/point velocity from stored snapshot deltas and uses the date order as its tiebreak; the home feed opts into that order only after **Settings → Reading → Sort by momentum** is enabled (off by default). The setting also gates the GitHub Δ24h/Δ7d badges, is stored under `signal.momentumSortEnabled`, and travels with the synced preferences and JSON export/import.
 
 Read-later archives live in a separate `saved_articles` table (`key_hash`, `url`, `item_key`, `title`, `source`, `blocks_json`, `archived_at`, `size_bytes`). It has no relation to `items`, so the weekly prune never deletes a saved article. `blocks_json` holds the validated preview payload (`core/saved.ts`); `size_bytes` drives the per-key caps and oldest-first eviction.
 
@@ -492,7 +492,7 @@ Presentation-layer note:
 - the selected theme is applied when the dialog is saved, and the settings form scrolls internally on short screens
 - clicking the dialog backdrop closes it
 - background page scrolling is locked while the dialog is open
-- momentum sorting is off by default and stored per device in `localStorage` under `signal.momentumSortEnabled`; enabling it re-fetches the feed with `sort=momentum` and reveals the GitHub Δ24h/Δ7d badges
+- momentum sorting is off by default and stored in `localStorage` under `signal.momentumSortEnabled`; it is included in multi-device sync and JSON export/import, and enabling it re-fetches the feed with `sort=momentum` and reveals the GitHub Δ24h/Δ7d badges
 - selected sources are stored in `localStorage` under `signal.sources`
 - selected density is stored in `localStorage` under `signal.uiDensity`
 - selected theme is stored in `localStorage` under `signal.theme`; valid values are `system` (default), `dark`, `light`, `sepia`, `terminal`, `glacier`, and `ember`
