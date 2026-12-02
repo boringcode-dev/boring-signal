@@ -4933,7 +4933,11 @@
   });
   window.addEventListener("pageshow", () => checkForUpdate());
   window.setInterval(() => {
-    if (document.visibilityState === "visible") checkForUpdate();
+    if (document.visibilityState !== "visible") return;
+    checkForUpdate();
+    if (Date.now() - notificationsFetchedAt > notificationsRefreshMs) {
+      void loadNotifications({ silent: true });
+    }
   }, updateCheckIntervalMs);
 
   applyTheme(themePreference, { persist: false });
