@@ -39,13 +39,34 @@
     github: "/static/source-icons/github.svg",
     huggingface: "/static/source-icons/huggingface.svg",
   };
-  const customSourceEntries = loadCustomSourceEntries();
-  for (const entry of customSourceEntries) {
-    sourceLabels[entry.key] = entry.label;
-    sourceIconPaths[entry.key] =
-      typeof entry.iconPath === "string" && entry.iconPath
-        ? entry.iconPath
-        : "/static/source-icons/rss.svg";
+  let customSourceEntries = loadCustomSourceEntries();
+  applyCustomSourceEntries();
+
+  function applyCustomSourceEntries() {
+    for (const key of Object.keys(sourceLabels)) {
+      if (!builtInSourceKeys.includes(key)) delete sourceLabels[key];
+    }
+    for (const key of Object.keys(sourceIconPaths)) {
+      if (!builtInSourceKeys.includes(key)) delete sourceIconPaths[key];
+    }
+    for (const entry of customSourceEntries) {
+      sourceLabels[entry.key] = entry.label;
+      sourceIconPaths[entry.key] =
+        typeof entry.iconPath === "string" && entry.iconPath
+          ? entry.iconPath
+          : "/static/source-icons/rss.svg";
+    }
+  }
+
+  function setCustomSourceEntries(entries) {
+    customSourceEntries = entries.filter(
+      (entry) =>
+        entry &&
+        typeof entry.key === "string" &&
+        typeof entry.label === "string" &&
+        entry.key.startsWith("feed:"),
+    );
+    applyCustomSourceEntries();
   }
 
   function loadCustomSourceEntries() {
@@ -81,9 +102,12 @@
     ),
   );
   const configSaveButton = document.querySelector("[data-source-config-save]");
-  const configOptions = Array.from(
-    document.querySelectorAll("[data-source-option]"),
-  );
+  const feedList = document.querySelector("[data-feed-list]");
+  const feedUrlInput = document.querySelector("[data-feed-url-input]");
+  const feedAddButton = document.querySelector("[data-feed-add-button]");
+  const feedOpmlButton = document.querySelector("[data-feed-opml-button]");
+  const feedOpmlInput = document.querySelector("[data-feed-opml-input]");
+  const feedManageStatus = document.querySelector("[data-feed-manage-status]");
   const configTabs = Array.from(
     document.querySelectorAll("[data-config-tab]"),
   );
@@ -1386,8 +1410,12 @@
     }
   });
 
+  function sourceOptionInputs() {
+    return Array.from(document.querySelectorAll("[data-source-option]"));
+  }
+
   function syncConfigOptions() {
-    configOptions.forEach((option) => {
+    sourceOptionInputs().forEach((option) => {
       option.checked = selectedSources.includes(option.value);
     });
   }
@@ -1456,9 +1484,334 @@
   }
 
   function currentSourceSelection() {
-    return configOptions
+    return sourceOptionInputs()
       .filter((option) => option.checked)
       .map((option) => option.value);
+  }
+
+  // ---------------------------------------------------------------------
+  // Custom feeds (issue #39): list, add with autodiscovery, OPML import, and
+  // removal. Server-side changes apply immediately; each feed row's checkbox
+  // participates in the dialog's normal source-selection Save flow.
+  // ---------------------------------------------------------------------
+  let feedRecords = [];
+  let feedsLoaded = false;
+  let feedBusy = false;
+
+  function setFeedStatus(message, kind = "info") {
+    if (!feedManageStatus) return;
+    feedManageStatus.textContent = message;
+    feedManageStatus.classList.toggle("is-error", kind === "error");
+    feedManageStatus.classList.toggle("is-busy", kind === "busy");
+  }
+
+  function formatRelativeTime(iso) {
+    const ms = Date.now() - Date.parse(typeof iso === "string" ? iso : "");
+    if (!Number.isFinite(ms) || ms < 0) return "";
+    const minutes = Math.floor(ms / 60000);
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    return `${Math.floor(hours / 24)}d ago`;
+  }
+
+  function feedStatusLine(feed) {
+    if (feed.enabled === false) return "Disabled";
+    if (feed.last_error) {
+      const error = String(feed.last_error).replace(/\s+/g, " ").trim();
+      return `Last refresh failed: ${error.length > 160 ? `${error.slice(0, 157)}…` : error}`;
+    }
+    if (feed.last_fetched_at) {
+      const relative = formatRelativeTime(feed.last_fetched_at);
+      return relative ? `Updated ${relative}` : "Updated";
+    }
+    return "Not fetched yet";
+  }
+
+  function renderFeedList() {
+    if (!feedList) return;
+    if (!feedsLoaded) {
+      feedList.innerHTML = trustedHtml(
+        '<p class="config-section-copy" data-feed-empty>Loading feeds…</p>',
+      );
+      return;
+    }
+    if (feedRecords.length === 0) {
+      feedList.innerHTML = trustedHtml(
+        '<p class="config-section-copy" data-feed-empty>No custom feeds yet.</p>',
+      );
+      return;
+    }
+    feedList.innerHTML = trustedHtml(feedRecords
+      .map((feed) => {
+        const key = `feed:${feed.id}`;
+        const label = String(feed.title || hostLabel(feed.url || ""));
+        const enabled = feed.enabled !== false;
+        const statusClass = feed.last_error ? " is-error" : "";
+        const checkbox = enabled
+          ? `<input type="checkbox" value="${escapeAttr(key)}" data-source-option${selectedSources.includes(key) ? " checked" : ""} />`
+          : "";
+        return `<div class="feed-row" data-feed-row="${escapeAttr(String(feed.id))}">
+              <label class="config-option feed-row-option">
+                ${checkbox}
+                <img class="source-icon-image source-icon-image--dialog" src="/static/source-icons/rss.svg" alt="" aria-hidden="true" />
+                <span class="config-option-body">
+                  <span class="config-option-title">${escapeHtml(label)}</span>
+                  <span class="config-option-copy feed-row-status${statusClass}">${escapeHtml(feedStatusLine(feed))}</span>
+                </span>
+              </label>
+              <button class="icon-button feed-row-remove" type="button" data-feed-remove="${escapeAttr(String(feed.id))}" aria-label="Remove ${escapeAttr(label)}" title="Remove ${escapeAttr(label)}">
+                <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+                  <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+                </svg>
+              </button>
+            </div>`;
+      })
+      .join("")); // Feed fields are escaped above; data comes from the local API.
+  }
+
+  async function loadFeeds({ quiet = false } = {}) {
+    try {
+      const response = await fetch("/api/feeds", {
+        headers: { Accept: "application/json" },
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const payload = await response.json();
+      feedRecords = Array.isArray(payload?.feeds)
+        ? payload.feeds.filter((feed) => feed && Number.isFinite(Number(feed.id)))
+        : [];
+      feedsLoaded = true;
+      setCustomSourceEntries(
+        feedRecords
+          .filter((feed) => feed.enabled !== false)
+          .map((feed) => ({
+            key: `feed:${feed.id}`,
+            label: String(feed.title || hostLabel(feed.url || "")),
+            iconPath: "/static/source-icons/rss.svg",
+          })),
+      );
+      const available = new Set(availableSourceKeys());
+      const pruned = selectedSources.filter((key) => available.has(key));
+      if (pruned.length !== selectedSources.length) {
+        selectedSources =
+          pruned.length > 0 ? pruned : [...availableSourceKeys()];
+        persistSelectedSources();
+        ensureActiveFilterIsVisible();
+        updateURL();
+        renderFilters();
+      }
+      if (!quiet) setFeedStatus("");
+    } catch {
+      feedsLoaded = true;
+      if (!quiet) setFeedStatus("Couldn't load custom feeds.", "error");
+    }
+    renderFeedList();
+    syncConfigOptions();
+  }
+
+  async function addFeedFromInput() {
+    const raw = (feedUrlInput?.value || "").trim();
+    if (!raw) {
+      setFeedStatus("Paste a feed or site URL first.", "error");
+      feedUrlInput?.focus();
+      return;
+    }
+    if (feedBusy) return;
+    feedBusy = true;
+    feedAddButton?.setAttribute("disabled", "");
+    setFeedStatus("Looking for a feed…", "busy");
+    try {
+      let feedUrl = raw;
+      let discoveryFailed = false;
+      let noFeedFound = false;
+      try {
+        const response = await fetch("/api/feeds/discover", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+          },
+          body: JSON.stringify({ url: raw }),
+        });
+        const payload = await response.json().catch(() => null);
+        if (!response.ok) {
+          discoveryFailed = true;
+        } else if (Array.isArray(payload?.feeds) && payload.feeds.length > 0) {
+          feedUrl = String(payload.feeds[0].url || raw);
+        } else {
+          noFeedFound = true;
+        }
+      } catch {
+        discoveryFailed = true;
+      }
+      if (noFeedFound) {
+        setFeedStatus(
+          "No RSS or Atom feed found at that URL. Paste the feed URL directly.",
+          "error",
+        );
+        return;
+      }
+      // A failed discovery fetch falls through: the URL may still be a feed
+      // the discovery request could not read, and the refresh will surface it.
+
+      setFeedStatus("Adding feed…", "busy");
+      const response = await fetch("/api/feeds", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ url: feedUrl }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(payload?.error || `HTTP ${response.status}`);
+      }
+      const key = `feed:${payload.feed.id}`;
+      const existed = customSourceEntries.some((entry) => entry.key === key);
+      const refreshQueued = payload.refresh_enqueued !== false;
+      await loadFeeds({ quiet: true });
+      if (!selectedSources.includes(key)) {
+        selectedSources.push(key);
+        persistSelectedSources();
+      }
+      syncConfigOptions();
+      renderFilters();
+      if (feedUrlInput) feedUrlInput.value = "";
+      const label = String(payload.feed.title || hostLabel(feedUrl));
+      setFeedStatus(
+        existed
+          ? "That feed is already added."
+          : refreshQueued
+            ? `Added ${label}. Its first refresh is queued.`
+            : `Added ${label}. It will refresh on the next hourly run.`,
+      );
+      showToast(existed ? "Feed already added" : "Feed added");
+    } catch (error) {
+      setFeedStatus(
+        `Couldn't add feed: ${error instanceof Error ? error.message : String(error)}`,
+        "error",
+      );
+    } finally {
+      feedBusy = false;
+      feedAddButton?.removeAttribute("disabled");
+    }
+  }
+
+  async function importOpmlFile(file) {
+    if (!file) return;
+    if (file.size > 512 * 1024) {
+      setFeedStatus("OPML file is too large (limit 512 KB).", "error");
+      return;
+    }
+    if (feedBusy) return;
+    feedBusy = true;
+    setFeedStatus("Importing OPML…", "busy");
+    try {
+      const knownKeys = new Set(customSourceEntries.map((entry) => entry.key));
+      const text = await file.text();
+      const response = await fetch("/api/feeds/opml", {
+        method: "POST",
+        headers: { "Content-Type": "text/xml", Accept: "application/json" },
+        body: text,
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(payload?.error || `HTTP ${response.status}`);
+      }
+      await loadFeeds({ quiet: true });
+      let selectedCount = 0;
+      for (const entry of customSourceEntries) {
+        if (!knownKeys.has(entry.key) && !selectedSources.includes(entry.key)) {
+          selectedSources.push(entry.key);
+          selectedCount += 1;
+        }
+      }
+      if (selectedCount > 0) persistSelectedSources();
+      syncConfigOptions();
+      renderFilters();
+      const added = Number(payload.added) || 0;
+      const queued = Number(payload.refresh_enqueued) || 0;
+      const parts = [`Imported ${added} ${added === 1 ? "feed" : "feeds"}`];
+      if (payload.duplicates) {
+        parts.push(`${payload.duplicates} already added`);
+      }
+      if (payload.skipped) {
+        parts.push(`${payload.skipped} over the 20-feed limit`);
+      }
+      if (added > 0) {
+        parts.push(
+          queued >= added
+            ? "refresh queued"
+            : `${added - queued} will refresh on the next hourly run`,
+        );
+      }
+      setFeedStatus(`${parts.join(" · ")}.`);
+      showToast(added > 0 ? "OPML imported" : "Nothing new to import");
+    } catch (error) {
+      setFeedStatus(
+        `Import failed: ${error instanceof Error ? error.message : String(error)}`,
+        "error",
+      );
+    } finally {
+      feedBusy = false;
+      if (feedOpmlInput) feedOpmlInput.value = "";
+    }
+  }
+
+  async function removeFeed(feedId) {
+    const feed = feedRecords.find(
+      (entry) => String(entry.id) === String(feedId),
+    );
+    const label = feed
+      ? String(feed.title || hostLabel(feed.url || ""))
+      : "this feed";
+    if (
+      !window.confirm(
+        `Remove ${label} and its stored articles from this signal. instance?`,
+      )
+    ) {
+      return;
+    }
+    if (feedBusy) return;
+    feedBusy = true;
+    try {
+      const response = await fetch(
+        `/api/feeds/${encodeURIComponent(String(feedId))}`,
+        { method: "DELETE", headers: { Accept: "application/json" } },
+      );
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const key = `feed:${feedId}`;
+      const wasActive = activeFilter === key;
+      selectedSources = selectedSources.filter((value) => value !== key);
+      if (selectedSources.length === 0) {
+        selectedSources = [...availableSourceKeys()];
+      }
+      persistSelectedSources();
+      await loadFeeds({ quiet: true });
+      if (wasActive) {
+        activeFilter = "all";
+        updateURL();
+        renderFilters();
+        void refetchCurrentView({ loadingMessage: "Loading feed…" }).catch(
+          () => {},
+        );
+      } else {
+        renderFilters();
+      }
+      syncConfigOptions();
+      setFeedStatus(`Removed ${label}.`);
+      showToast("Feed removed");
+    } catch (error) {
+      setFeedStatus(
+        `Couldn't remove feed: ${error instanceof Error ? error.message : String(error)}`,
+        "error",
+      );
+    } finally {
+      feedBusy = false;
+    }
   }
 
   function currentDensitySelection() {
@@ -4544,6 +4897,7 @@
     syncArticlePreviewOption();
     syncMermaidOption();
     syncSyncControls();
+    void loadFeeds();
     configDialog?.querySelector(".config-tab-panels")?.scrollTo({ top: 0 });
     if (typeof configDialog?.showModal === "function" && !configDialog.open) {
       configDialog.showModal();
@@ -4817,6 +5171,32 @@
       }
     });
   }
+
+  feedAddButton?.addEventListener("click", () => {
+    void addFeedFromInput();
+  });
+
+  feedUrlInput?.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    void addFeedFromInput();
+  });
+
+  feedOpmlButton?.addEventListener("click", () => {
+    feedOpmlInput?.click();
+  });
+
+  feedOpmlInput?.addEventListener("change", () => {
+    const file = feedOpmlInput.files?.[0];
+    if (file) void importOpmlFile(file);
+  });
+
+  feedList?.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-feed-remove]");
+    if (!button) return;
+    const feedId = button.getAttribute("data-feed-remove") || "";
+    if (feedId) void removeFeed(feedId);
+  });
 
   if (syncGenerateKeyButton) {
     syncGenerateKeyButton.addEventListener("click", () => {

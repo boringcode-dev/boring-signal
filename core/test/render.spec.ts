@@ -88,7 +88,7 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       '<script nonce="test-nonce">document.documentElement.dataset.theme=\'dark\';</script>',
     );
-    expect(html).toContain('/static/app.js?v=133');
+    expect(html).toContain('/static/app.js?v=137');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });
@@ -405,5 +405,53 @@ describe("renderNotificationsPage", () => {
     const html = renderNotifications([]);
     expect(html).toContain("No notifications yet");
     expect(html).not.toContain('class="notifications-list"');
+  });
+});
+
+describe("custom feeds settings", () => {
+  it("renders the feed management hooks in the Sources tab", () => {
+    const html = renderPage();
+    expect(html).toContain("data-feeds-section");
+    expect(html).toContain("data-feed-list");
+    expect(html).toContain("data-feed-url-input");
+    expect(html).toContain("data-feed-add-button");
+    expect(html).toContain("data-feed-opml-button");
+    expect(html).toContain("data-feed-opml-input");
+    expect(html).toContain("data-feed-manage-status");
+    expect(html).toContain("Up to 20 feeds");
+  });
+});
+
+describe("source registry embedding", () => {
+  it("embeds the registry on the body with escaped values", () => {
+    const html = renderIndexPage({
+      cards: [],
+      errors: [],
+      sourceFilters: [],
+      sourceRegistry: [
+        {
+          key: "feed:7",
+          label: "Example <Blog>",
+          iconPath: "/static/source-icons/rss.svg",
+        },
+      ],
+      currentSource: "all",
+      searchQuery: "",
+      searchOpen: false,
+      sort: "date",
+      emptyMessage: "No items yet.",
+      pageSize: 12,
+      hasNext: false,
+      currentYear: 2026,
+      canonicalUrl: "https://example.com/",
+      socialImageUrl: "https://example.com/og.png",
+      appVersion: "test",
+      inlineCss: ":root{}",
+      themeInitScript: "",
+      nonce: "test-nonce",
+    });
+    expect(html).toContain('data-source-registry="[{&quot;key&quot;:&quot;feed:7&quot;');
+    expect(html).toContain("Example &lt;Blog&gt;");
+    expect(html).not.toContain("Example <Blog>");
   });
 });
