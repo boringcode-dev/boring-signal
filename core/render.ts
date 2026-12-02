@@ -912,7 +912,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <header class="shell page-header notifications-header">
       <div class="header-top">
-        <h1 class="brand-heading"><a class="brand brand-link" href="/" aria-label="Back to the feed"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></a></h1>
+        <h1 class="brand"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></h1>
         <a class="pill-button notifications-back" href="/">
           <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M19.5 12H5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>

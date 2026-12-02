@@ -8,9 +8,7 @@
   // the page was opened from the feed (restoring the feed's filters and
   // scroll); otherwise replace the notifications entry so it never sits
   // behind the feed.
-  const backLinks = document.querySelectorAll(
-    ".notifications-back, .notifications-header .brand-link",
-  );
+  const backLinks = document.querySelectorAll(".notifications-back");
   const referrer = (() => {
     try {
       return new URL(document.referrer);

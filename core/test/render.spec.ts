@@ -259,6 +259,12 @@ describe("renderNotificationsPage", () => {
     expect(html).toContain('href="/notifications?type=briefing"');
   });
 
+  it("keeps the notifications brand non-clickable like the feed header", () => {
+    const html = renderNotifications([briefingEntry()]);
+    expect(html).toContain('<h1 class="brand">');
+    expect(html).not.toContain("brand-link");
+  });
+
   it("marks entries with their notification type and timestamp", () => {
     const html = renderNotifications([briefingEntry({ id: 3 })]);
     expect(html).toContain('data-notification-type="briefing"');

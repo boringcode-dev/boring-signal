@@ -68,7 +68,7 @@ Response (item objects are shared with the MCP tools):
 Latest notifications (daily briefings today), newest first.
 
 Query parameters:
-- limit (optional): integer 1-20; default 5
+- limit (optional): integer 1-20; default 3
 
 Response:
 

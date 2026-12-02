@@ -1090,12 +1090,13 @@
 
   // ---------------------------------------------------------------------
   // Header notifications: a dot for unseen briefings and a dropdown with the
-  // five latest notifications. Notifications are derived from the stored
+  // three latest notifications. Notifications are derived from the stored
   // daily briefings today; the menu and page stay generic so more types can
   // be added later. Read state is tracked locally by the newest seen
   // timestamp.
   // ---------------------------------------------------------------------
   const notificationsRefreshMs = 5 * 60 * 1000;
+  const notificationsMenuLimit = 3;
 
   function hasUnseenNotifications() {
     if (!notificationsLoaded || !notificationsLatestAt) return false;
@@ -1175,9 +1176,10 @@
       notificationsStatus.classList.remove("is-hidden");
     }
     try {
-      const response = await fetch("/api/notifications?limit=5", {
-        headers: { Accept: "application/json" },
-      });
+      const response = await fetch(
+        `/api/notifications?limit=${notificationsMenuLimit}`,
+        { headers: { Accept: "application/json" } },
+      );
       if (!response.ok) throw new Error(`fetch failed: ${response.status}`);
       const payload = await response.json();
       notificationsItems = Array.isArray(payload.notifications)
@@ -1211,14 +1213,38 @@
     }
   }
 
+  // The menu is anchored to the header row so it cannot overflow on narrow
+  // screens; the pointer still tracks the bell's horizontal center.
+  function positionNotificationsPointer() {
+    if (!notificationsMenu || !notificationsButton) return;
+    if (notificationsMenu.classList.contains("is-hidden")) return;
+    const bell = notificationsButton.getBoundingClientRect();
+    const menu = notificationsMenu.getBoundingClientRect();
+    const offset = bell.left + bell.width / 2 - menu.left;
+    notificationsMenu.style.setProperty(
+      "--notifications-pointer",
+      `${Math.max(14, Math.min(menu.width - 14, offset))}px`,
+    );
+  }
+
   function setNotificationsMenuOpen(open) {
     if (!notificationsMenu || !notificationsButton) return;
     notificationsMenu.classList.toggle("is-hidden", !open);
     notificationsButton.setAttribute("aria-expanded", String(open));
     if (!open) return;
+    positionNotificationsPointer();
     void loadNotifications();
     markNotificationsSeen();
   }
+
+  window.addEventListener("resize", () => {
+    if (
+      notificationsMenu &&
+      !notificationsMenu.classList.contains("is-hidden")
+    ) {
+      positionNotificationsPointer();
+    }
+  });
 
   notificationsButton?.addEventListener("click", (event) => {
     event.stopPropagation();

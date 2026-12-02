@@ -105,7 +105,7 @@ const ITEMS_EDGE_CACHE_CONTROL = `public, max-age=${ITEMS_CACHE_TTL_SECONDS}`;
 // the digest row count, so a new briefing written by cron invalidates it; the
 // TTL is a one-hour backstop.
 const NOTIFICATIONS_PAGE_SIZE = 30;
-const NOTIFICATIONS_MENU_LIMIT = 5;
+const NOTIFICATIONS_MENU_LIMIT = 3;
 const NOTIFICATIONS_MENU_LIMIT_MAX = 20;
 const NOTIFICATIONS_CACHE_TTL_SECONDS = 3600;
 // Daily briefings are the only notification type today; the page's filter
