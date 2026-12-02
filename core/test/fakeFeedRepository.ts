@@ -1,4 +1,9 @@
-import type { DigestRecord, FeedItem, SyncState } from "../domain.ts";
+import type {
+  DigestRecord,
+  FeedItem,
+  SourceErrorKind,
+  SyncState,
+} from "../domain.ts";
 import { itemKey } from "../personalize/rank.ts";
 import type { FeedRepository } from "../ports.ts";
 
@@ -28,6 +33,12 @@ interface ClusterUpdate {
  * embeddings are seeded independently for clustering tests. */
 export class FakeFeedRepository implements FeedRepository {
   readonly saveSnapshotCalls: SaveSnapshotCall[] = [];
+  readonly recordFailureCalls: Array<{
+    source: string;
+    attemptedAtIso: string;
+    message: string;
+    errorKind?: SourceErrorKind;
+  }> = [];
   readonly listEmbeddedKeysCalls: ListEmbeddedKeysCall[] = [];
   readonly listClusterPoolCalls: number[] = [];
   readonly updateClusterCalls: ClusterUpdate[][] = [];
@@ -54,7 +65,19 @@ export class FakeFeedRepository implements FeedRepository {
     this.saveSnapshotCalls.push({ source, fetchedAtIso, items, embeddings });
   }
 
-  async recordFailure(): Promise<void> {}
+  async recordFailure(
+    source: string,
+    attemptedAtIso: string,
+    message: string,
+    errorKind?: SourceErrorKind,
+  ): Promise<void> {
+    this.recordFailureCalls.push({
+      source,
+      attemptedAtIso,
+      message,
+      errorKind,
+    });
+  }
 
   async listSourceStates(): Promise<Record<string, SyncState>> {
     return {};
