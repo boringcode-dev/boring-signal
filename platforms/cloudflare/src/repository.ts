@@ -635,6 +635,41 @@ export class D1Repository implements FeedRepository {
     return results.map((row) => rowToFeedItem(row));
   }
 
+  async listRelatedCandidatePool(
+    limit: number,
+  ): Promise<{ items: FeedItem[]; embeddings: Map<string, number[]> }> {
+    // LIMIT is applied by SQLite against idx_items_last_seen, so the
+    // endpoint never reads every row's (multi-KB) vector; rows without an
+    // embedding are filtered before the sort.
+    const { results } = await this.db
+      .prepare(
+        `
+      SELECT ${RANKING_ITEM_COLUMNS} FROM items
+      WHERE embedding_json IS NOT NULL
+      ORDER BY last_seen_at DESC
+      LIMIT ?
+    `,
+      )
+      .bind(limit)
+      .all<RankingItemRow>();
+    const items: FeedItem[] = [];
+    const embeddings = new Map<string, number[]>();
+    for (const row of results) {
+      const item = rowToFeedItem(row);
+      items.push(item);
+      if (!row.embedding_json) continue;
+      try {
+        const vector = JSON.parse(row.embedding_json);
+        if (Array.isArray(vector)) {
+          embeddings.set(itemKey(item), vector);
+        }
+      } catch {
+        // Corrupt/legacy row — treat as unembedded rather than throwing.
+      }
+    }
+    return { items, embeddings };
+  }
+
   async listItemEmbeddings(
     items: ReadonlyArray<Pick<FeedItem, "source" | "externalId">>,
   ): Promise<Map<string, number[]>> {

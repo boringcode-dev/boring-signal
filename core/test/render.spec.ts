@@ -43,6 +43,13 @@ describe("renderIndexPage", () => {
     );
   });
 
+  it("renders the related-reading strip hook hidden by default", () => {
+    const html = renderPage();
+    expect(html).toContain('class="preview-related is-hidden"');
+    expect(html).toContain("data-preview-related");
+    expect(html).toContain("data-preview-related-list");
+  });
+
   it("renders the notifications bell only when the feature is enabled", () => {
     const withBell = renderPage([], "/notifications");
     expect(withBell).toContain("data-notifications-button");
@@ -79,7 +86,7 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       '<script nonce="test-nonce">document.documentElement.dataset.theme=\'dark\';</script>',
     );
-    expect(html).toContain('/static/app.js?v=131');
+    expect(html).toContain('/static/app.js?v=132');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });

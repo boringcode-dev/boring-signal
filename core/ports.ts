@@ -98,6 +98,17 @@ export interface FeedRepository {
    */
   listClusterPool(limit: number): Promise<FeedItem[]>;
   /**
+   * Bounded "related reading" candidate pool for GET /api/related: the
+   * newest `limit` items that have a stored embedding, with the embeddings
+   * keyed by `itemKey()` in one round trip. Implementations must apply the
+   * cap in the query itself — reading `embedding_json` is rows-read heavy,
+   * so this must never scan the whole table, and unembedded items are
+   * absent from both lists rather than an error.
+   */
+  listRelatedCandidatePool(
+    limit: number,
+  ): Promise<{ items: FeedItem[]; embeddings: Map<string, number[]> }>;
+  /**
    * Stored embeddings for the given items, keyed by `itemKey()`. Items
    * without a stored embedding are simply absent; corrupt stored vectors may
    * be skipped as well.

@@ -157,6 +157,13 @@ class StubRepository implements FeedRepository {
     return [];
   }
 
+  async listRelatedCandidatePool(): Promise<{
+    items: FeedItem[];
+    embeddings: Map<string, number[]>;
+  }> {
+    return { items: [], embeddings: new Map() };
+  }
+
   async listItemEmbeddings(): Promise<Map<string, number[]>> {
     return new Map();
   }

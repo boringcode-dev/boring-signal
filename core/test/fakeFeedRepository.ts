@@ -133,6 +133,13 @@ export class FakeFeedRepository implements FeedRepository {
     return this.clusterPool.slice(0, limit);
   }
 
+  async listRelatedCandidatePool(): Promise<{
+    items: FeedItem[];
+    embeddings: Map<string, number[]>;
+  }> {
+    return { items: [], embeddings: new Map() };
+  }
+
   async listItemEmbeddings(
     items: ReadonlyArray<Pick<FeedItem, "source" | "externalId">>,
   ): Promise<Map<string, number[]>> {

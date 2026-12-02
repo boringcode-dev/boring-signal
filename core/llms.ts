@@ -106,6 +106,14 @@ Extracted text blocks, images, and tables for an article that is already
 stored in the feed. URLs that are not stored return 404; this is not an open
 proxy.
 
+### GET ${origin}/api/related?url={url-encoded-item-url}
+Up to three related stored articles for an item, ranked by cosine similarity
+of the embeddings stored at ingestion time. The item itself and its story
+cluster members are excluded, results prefer at least two sources when
+possible, and a small or unembedded pool returns an empty items array. URLs
+that are not stored return 404; this endpoint never fetches a URL and makes
+no Workers AI call. Responses are cached until the next source refresh.
+
 ### POST ${origin}/api/personalize
 Ranked "For You" feed for a JSON body {"interests": "..."}.
 

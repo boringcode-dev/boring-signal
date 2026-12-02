@@ -100,6 +100,10 @@
   );
   const previewStatus = document.querySelector("[data-preview-status]");
   const previewContent = document.querySelector("[data-preview-content]");
+  const previewRelated = document.querySelector("[data-preview-related]");
+  const previewRelatedList = document.querySelector(
+    "[data-preview-related-list]",
+  );
   const previewOverflowButton = document.querySelector(
     "[data-preview-overflow]",
   );
@@ -312,6 +316,7 @@
   let deferredInstallPrompt = null;
   let previewRequestSequence = 0;
   let previewAbortController = null;
+  let relatedAbortController = null;
   let currentPreviewItem = null;
   let currentCardActionData = null;
   let currentCardActionButton = null;
@@ -3048,6 +3053,103 @@
     window.addEventListener("orientationchange", resetPreviewSwipeState);
   }
 
+  // Related-reading strip: the endpoint returns stored items only, with
+  // title/source/host. The list is built with DOM nodes rather than an HTML
+  // string, so it doesn't need a Trusted Types sink at all; a missing or
+  // empty payload simply leaves the strip hidden.
+  const clearPreviewRelated = () => {
+    previewRelatedList?.replaceChildren();
+    previewRelated?.classList.add("is-hidden");
+  };
+
+  const renderPreviewRelated = (items) => {
+    if (!previewRelated || !previewRelatedList) return;
+    previewRelatedList.replaceChildren();
+    for (const item of items) {
+      if (!item || typeof item.url !== "string" || !isHttpUrl(item.url)) {
+        continue;
+      }
+      const title = typeof item.title === "string" ? item.title.trim() : "";
+      if (title === "") continue;
+      const source = typeof item.source === "string" ? item.source : "";
+      const host =
+        typeof item.host === "string" && item.host.trim() !== ""
+          ? item.host.trim()
+          : hostLabel(item.url);
+      const entry = document.createElement("li");
+      entry.className = "preview-related-item";
+      const link = document.createElement("a");
+      link.className = "preview-related-link";
+      link.href = item.url;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      const iconPath = sourceIconPaths[source] || "";
+      if (iconPath !== "") {
+        const icon = document.createElement("img");
+        icon.className = `source-icon-image source-icon-image--host source-icon-image--${source}`;
+        icon.src = iconPath;
+        icon.alt = "";
+        icon.setAttribute("aria-hidden", "true");
+        link.appendChild(icon);
+      }
+      const text = document.createElement("span");
+      text.className = "preview-related-text";
+      const titleElement = document.createElement("span");
+      titleElement.className = "preview-related-item-title";
+      titleElement.textContent = title;
+      const hostElement = document.createElement("span");
+      hostElement.className = "preview-related-item-host";
+      hostElement.textContent = host;
+      text.append(titleElement, hostElement);
+      link.appendChild(text);
+      link.addEventListener("click", (event) => {
+        // Modified clicks keep the normal new-tab behavior; a plain click
+        // continues the reading session inside the preview panel.
+        if (
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return;
+        }
+        event.preventDefault();
+        rememberVisitedLink(item.url);
+        openArticlePreview({ url: item.url, title, source, host });
+      });
+      entry.appendChild(link);
+      previewRelatedList.appendChild(entry);
+    }
+    previewRelated.classList.toggle(
+      "is-hidden",
+      previewRelatedList.childElementCount === 0,
+    );
+  };
+
+  const loadPreviewRelated = (previewUrl) => {
+    if (!previewRelated || !previewRelatedList) return;
+    const requestId = previewRequestSequence;
+    relatedAbortController?.abort();
+    const controller = new AbortController();
+    relatedAbortController = controller;
+    clearPreviewRelated();
+    fetch(`/api/related?url=${encodeURIComponent(previewUrl)}`, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => {
+        if (requestId !== previewRequestSequence) return;
+        const items = Array.isArray(payload?.items) ? payload.items : [];
+        renderPreviewRelated(items);
+      })
+      .catch(() => {
+        // Related reading is an enhancement: a failure or an aborted
+        // request just leaves the strip hidden.
+      });
+  };
+
   const resetPreviewPanel = () => {
     resetPreviewSwipeState();
     closePreviewActionsDialog();
@@ -3063,6 +3165,9 @@
     currentPreviewBlocks = [];
     mermaidContainers.clear();
     previewContent?.replaceChildren();
+    relatedAbortController?.abort();
+    relatedAbortController = null;
+    clearPreviewRelated();
     if (previewByline) {
       previewByline.textContent = "";
       previewByline.classList.add("is-hidden");
@@ -3199,6 +3304,9 @@
     previewScroll?.scrollTo({ top: 0 });
     resetPreviewChrome();
     showPreviewSkeleton(requestId);
+    // Related reading loads independently of the article itself, so a
+    // preview failure never hides an otherwise valid strip.
+    loadPreviewRelated(url);
 
     fetchPreviewWithRetry(url, controller.signal)
       .then(async (response) => {
