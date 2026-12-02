@@ -518,6 +518,28 @@ button {
   border-color: transparent;
 }
 
+/* Stale-source badge (#55): the dot is decorative — the button's
+   aria-label/title carry the "update overdue" text. */
+.filter-button {
+  position: relative;
+}
+
+.filter-button.is-stale {
+  color: var(--accent);
+}
+
+.filter-stale-dot {
+  position: absolute;
+  top: 0.28rem;
+  right: 0.28rem;
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+  pointer-events: none;
+}
+
 .icon-button {
   display: inline-flex;
   align-items: center;
@@ -3585,6 +3607,49 @@ body.is-dialog-open {
   text-transform: uppercase;
 }
 
+/* Source status page (#55): server-rendered health dashboard, no client JS. */
+.status-header {
+  padding-bottom: var(--notifications-gap);
+}
+
+.status-back {
+  text-decoration: none;
+}
+
+.status-back .theme-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.status-heading {
+  padding: 0 0.2rem;
+}
+
+.status-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.status-copy {
+  margin: 0.3rem 0 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.status-checked {
+  margin: var(--notifications-gap) 0 0;
+  padding: 0 0.2rem;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 .item-page-summary {
   margin: 0;
   color: var(--text);
@@ -3606,4 +3671,128 @@ body.is-dialog-open {
 .brand a {
   color: inherit;
   text-decoration: none;
+}
+
+.status-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: var(--notifications-gap);
+}
+
+.status-source {
+  border: 1px solid var(--border);
+  border-radius: 0.95rem;
+  background: var(--surface);
+  padding: 0.85rem 0.95rem;
+}
+
+.status-source-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.status-source-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.status-chip {
+  flex: 0 0 auto;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+}
+
+.status-chip--ok {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.status-chip--degraded {
+  color: var(--warning, var(--accent));
+  background: color-mix(in srgb, var(--warning, var(--accent)) 16%, transparent);
+}
+
+.status-chip--stalled {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+}
+
+.status-source-meta {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.7rem 0 0;
+}
+
+.status-source-meta div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.6rem;
+  align-items: baseline;
+}
+
+.status-source-meta dt {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.status-source-meta dd {
+  margin: 0;
+  color: var(--text);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+.status-source-error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  margin: 0.65rem 0 0;
+  padding: 0.55rem 0.65rem;
+  border-radius: 0.55rem;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--text);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.status-error-kind {
+  flex: 0 0 auto;
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.status-error-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.status-source-failures {
+  margin: 0.55rem 0 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.status-body .site-footer {
+  margin-top: var(--notifications-gap);
 }

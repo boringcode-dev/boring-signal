@@ -103,6 +103,14 @@ SIGNAL_AI_DIGEST = "true"
 # pings. See src/webSub.ts and docs/RUNBOOK.md.
 # SIGNAL_WEBSUB_HUB = "https://hub.example/"
 # SIGNAL_PUBLIC_URL = "https://signal.boringcode.dev"
+# Source health (#55): freshness SLO per source in hours, as source=hours
+# pairs. The defaults in core/health.ts are 2h for Hacker News and GitHub
+# (hourly feeds) and 26h for Hugging Face daily papers (one-hour grace over
+# the daily window). Drives /status and the feed's stale filter badges.
+SIGNAL_MAX_STALENESS_HOURS = "hackernews=2,github=2,huggingface=26"
+# Consecutive failed refreshes before a health transition also logs an
+# alert-level `source_health_alert` event. See docs/RUNBOOK.md.
+SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD = "3"
 
 # REFRESH_SECRET is a secret, not a var — set it with:
 #   wrangler secret put REFRESH_SECRET --config platforms/cloudflare/wrangler.toml

@@ -5,7 +5,12 @@
 //
 // core/ never imports a concrete implementation of this interface.
 
-import type { DigestRecord, FeedItem, SyncState } from "./domain.ts";
+import type {
+  DigestRecord,
+  FeedItem,
+  SourceErrorKind,
+  SyncState,
+} from "./domain.ts";
 
 export interface FeedRepository {
   /**
@@ -22,10 +27,17 @@ export interface FeedRepository {
     items: FeedItem[],
     embeddings: Map<string, number[]>,
   ): Promise<void>;
+  /**
+   * `errorKind` is classified from the raw error by core/service.ts before
+   * the implementation stores its truncated message (see core/health.ts), so
+   * the /status page keeps the failure category even after the 500-character
+   * cap. Optional so older callers/tests without a classification still work.
+   */
   recordFailure(
     source: string,
     attemptedAtIso: string,
     message: string,
+    errorKind?: SourceErrorKind,
   ): Promise<void>;
   listSourceStates(): Promise<Record<string, SyncState>>;
   getCurrentItems(source: string, limit: number): Promise<FeedItem[]>;

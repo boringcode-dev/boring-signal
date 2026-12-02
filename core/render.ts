@@ -16,6 +16,9 @@ export interface SourceFilterView {
   label: string;
   iconPath?: string;
   active: boolean;
+  /** True when the source's last success is past its freshness SLO; renders
+   * a stale dot and extends the accessible label. */
+  stale?: boolean;
 }
 
 export interface PageData {
@@ -124,11 +127,20 @@ function renderDuplicate(duplicate: DuplicateView): string {
 
 function renderFilterButton(filter: SourceFilterView): string {
   const activeClass = filter.active ? " is-active" : "";
+  const staleClass = filter.stale ? " is-stale" : "";
+  const staleBadge = filter.stale
+    ? `<span class="filter-stale-dot" aria-hidden="true"></span>`
+    : "";
+  // The dot alone is not announced; the label carries the same information
+  // for screen readers and the hover tooltip.
+  const label = filter.stale
+    ? `${filter.label} — update overdue`
+    : filter.label;
   if (filter.key === "all") {
-    return `<button class="filter-button${activeClass}" type="button" data-filter="${escapeHtml(filter.key)}" aria-label="${escapeHtml(filter.label)}" title="${escapeHtml(filter.label)}">${escapeHtml(filter.label)}</button>`;
+    return `<button class="filter-button${activeClass}${staleClass}" type="button" data-filter="${escapeHtml(filter.key)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${escapeHtml(filter.label)}${staleBadge}</button>`;
   }
-  return `<button class="filter-button${activeClass} filter-button--icon" type="button" data-filter="${escapeHtml(filter.key)}" aria-label="${escapeHtml(filter.label)}" title="${escapeHtml(filter.label)}">
-              <img class="source-icon-image source-icon-image--filter source-icon-image--${escapeHtml(filter.key)}" src="${escapeHtml(filter.iconPath ?? "")}" alt="" aria-hidden="true" />
+  return `<button class="filter-button${activeClass}${staleClass} filter-button--icon" type="button" data-filter="${escapeHtml(filter.key)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
+              <img class="source-icon-image source-icon-image--filter source-icon-image--${escapeHtml(filter.key)}" src="${escapeHtml(filter.iconPath ?? "")}" alt="" aria-hidden="true" />${staleBadge}
             </button>`;
 }
 
@@ -289,7 +301,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
-    <script src="/static/app.js?v=129" defer></script>
+    <script src="/static/app.js?v=130" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -667,7 +679,7 @@ ${errorsBlock}
         </button>
       </div>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span><span class="footer-sep">·</span><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer"><img class="footer-github-mark" src="/static/source-icons/github.svg" alt="" aria-hidden="true" /><span>GitHub</span></a></p>
+        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span><span class="footer-sep">·</span><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer"><img class="footer-github-mark" src="/static/source-icons/github.svg" alt="" aria-hidden="true" /><span>GitHub</span></a><span class="footer-sep">·</span><a class="footer-link" href="/status">Status</a></p>
       </footer>
       </div>
       <aside class="preview-panel is-hidden" data-preview-panel aria-label="Article preview">
@@ -952,7 +964,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
         ${moreBlock}
       </section>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span><span class="footer-sep">·</span><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer"><img class="footer-github-mark" src="/static/source-icons/github.svg" alt="" aria-hidden="true" /><span>GitHub</span></a></p>
+        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span><span class="footer-sep">·</span><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer"><img class="footer-github-mark" src="/static/source-icons/github.svg" alt="" aria-hidden="true" /><span>GitHub</span></a><span class="footer-sep">·</span><a class="footer-link" href="/status">Status</a></p>
       </footer>
     </main>
   </body>

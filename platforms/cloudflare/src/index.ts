@@ -77,10 +77,16 @@ import {
   type FeedRoute,
   type ItemRoute,
 } from "../../../core/feedRoutes.ts";
+import { buildSourceHealthReport } from "../../../core/health.ts";
 import { digestEnabled, loadConfig } from "./config.ts";
 import { generateDigestIfStale } from "./digestGenerator.ts";
+import {
+  recordSourceHealthTransitions,
+  recordUnrecordedRefreshFailures,
+} from "./healthTransitions.ts";
 import { handleMcpRequest } from "./mcp.ts";
 import { scheduleWebSubPing, webSubHubUrl } from "./webSub.ts";
+import { handleStatusPage } from "./statusPage.ts";
 import type { Env } from "./env.d.ts";
 
 const PAGE_SIZE = 12;
@@ -188,6 +194,15 @@ export default {
       );
     }
     if (url.pathname === "/healthz") return handleHealthz(sources, repo);
+    if (url.pathname === "/status") {
+      return handleStatusPage({
+        url,
+        env,
+        repo,
+        sources,
+        loadAsset: (path) => loadInlineAsset(env, path),
+      });
+    }
     if (url.pathname === "/api/items") return handleItemsApi(url, repo);
     if (url.pathname === "/api/notifications") {
       return handleNotificationsApi(url, env, repo);
@@ -221,7 +236,7 @@ export default {
           headers: { Allow: "POST" },
         });
       }
-      return handleRefresh(env, sources);
+      return handleRefresh(env, repo, sources);
     }
     if (url.pathname.startsWith("/internal/refresh/")) {
       return handleInternalRefresh(request, env, repo, sources, url, ctx);
@@ -231,15 +246,38 @@ export default {
 
   async scheduled(event: ScheduledController, env: Env): Promise<void> {
     const repo = new D1Repository(env.DB);
+    const config = loadConfig(env);
     if (isWeeklyPruneWindow(event.scheduledTime)) {
-      const { maxItemsPerSource } = loadConfig(env);
+      const { maxItemsPerSource } = config;
       const deleted = await repo.pruneOldItems(maxItemsPerSource);
       console.log(
         `pruneOldItems: deleted ${deleted} item(s) beyond ${maxItemsPerSource} per source`,
       );
     }
     const sources = build();
-    await fanOutRefresh(env, sources);
+    // Read before/after the fan-out so health transitions are logged once
+    // (and only when the state actually changed), not on every cron tick.
+    const beforeStates = await repo.listSourceStates();
+    const attemptedAtIso = new Date().toISOString();
+    const outcomes = await fanOutRefresh(env, sources);
+    let afterStates = await repo.listSourceStates();
+    // A fan-out failure that never reached its internal invocation wrote no
+    // sync_state row; record it so a failed refresh can never look healthy.
+    const recorded = await recordUnrecordedRefreshFailures({
+      outcomes,
+      afterStates,
+      attemptedAtIso,
+      repo,
+    });
+    if (recorded > 0) afterStates = await repo.listSourceStates();
+    await recordSourceHealthTransitions({
+      sources,
+      beforeStates,
+      afterStates,
+      config,
+      nowMs: Date.now(),
+      repo,
+    });
     await generateDigestForCurrentWindow(env, repo, sources);
   },
 };
@@ -286,11 +324,22 @@ async function handleHome(
       lastError: states[item.key()]?.lastError ?? "",
     })),
   );
+  // Same pure derivation as /status; the home page only needs the boolean.
+  const staleSources = new Set(
+    buildSourceHealthReport(
+      sources.map((item) => ({ key: item.key(), label: item.label() })),
+      states,
+      Date.now(),
+      { maxStalenessMs: loadConfig(env).sourceMaxStalenessMs },
+    )
+      .filter((health) => health.stale)
+      .map((health) => health.source),
+  );
 
   const html = renderIndexPage({
     cards: buildCards(items, 0),
     errors,
-    sourceFilters: buildSourceFilters(source),
+    sourceFilters: buildSourceFilters(source, staleSources),
     currentSource: source,
     searchQuery,
     searchOpen: searchQuery !== "",
@@ -1587,8 +1636,21 @@ async function writeRankedKeysCache(
   }
 }
 
-async function handleRefresh(env: Env, sources: Source[]): Promise<Response> {
+async function handleRefresh(
+  env: Env,
+  repo: D1Repository,
+  sources: Source[],
+): Promise<Response> {
+  const attemptedAtIso = new Date().toISOString();
   const outcomes = await fanOutRefresh(env, sources);
+  // Keep /status honest for failures that never reached an internal
+  // invocation (see recordUnrecordedRefreshFailures).
+  await recordUnrecordedRefreshFailures({
+    outcomes,
+    afterStates: await repo.listSourceStates(),
+    attemptedAtIso,
+    repo,
+  });
   const allOk = outcomes.every((outcome) => outcome.ok);
   return Response.json({ ok: allOk, outcomes }, { status: allOk ? 200 : 502 });
 }
@@ -1763,7 +1825,10 @@ function normalizeProtocolAction(raw: string | null): {
   return { source: "", query: "" };
 }
 
-function buildSourceFilters(current: string) {
+function buildSourceFilters(
+  current: string,
+  staleSources: ReadonlySet<string> = new Set(),
+) {
   const defs = [
     {
       key: "all",
@@ -1786,7 +1851,11 @@ function buildSourceFilters(current: string) {
       iconPath: "/static/source-icons/huggingface.svg",
     },
   ];
-  return defs.map((item) => ({ ...item, active: item.key === current }));
+  return defs.map((item) => ({
+    ...item,
+    active: item.key === current,
+    stale: item.key !== "all" && staleSources.has(item.key),
+  }));
 }
 
 function buildEmptyMessage(source: string, searchQuery: string): string {

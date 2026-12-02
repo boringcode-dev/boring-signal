@@ -7,6 +7,8 @@
 | [`core/domain.ts`](../core/domain.ts)                                                 | Shared domain types such as `FeedItem`, `SyncState`, `CardView`, and `RefreshOutcome`.        |
 | [`core/ports.ts`](../core/ports.ts)                                                   | `FeedRepository` interface — the persistence seam platform adapters implement.                |
 | [`core/service.ts`](../core/service.ts)                                               | Refresh orchestration, feed pagination, health payloads, card-building, and error projection. |
+| [`core/health.ts`](../core/health.ts)                                                 | Pure source-health derivation (freshness SLOs), error classification, and transition detection. |
+| [`core/statusPage.ts`](../core/statusPage.ts)                                         | Server-side HTML rendering for the `/status` source-health dashboard.                         |
 | [`core/render.ts`](../core/render.ts)                                                 | Server-side HTML rendering for the feed UI.                                                   |
 | [`core/feed.ts`](../core/feed.ts)                                                     | Pure RSS 2.0, Atom, and JSON Feed 1.1 serializers, permalink/GUID building, and feed ETag/304 helpers. |
 | [`core/feedRoutes.ts`](../core/feedRoutes.ts)                                         | Pure route parsing and validation for `/feed*` and `/item/*` paths.                          |
@@ -23,6 +25,8 @@
 | [`platforms/cloudflare/src/previewFallback.ts`](../platforms/cloudflare/src/previewFallback.ts) | Workers AI `toMarkdown` adapter for document/empty previews.                         |
 | [`platforms/cloudflare/src/browserPreviewFallback.ts`](../platforms/cloudflare/src/browserPreviewFallback.ts) | Browser Run markdown adapter for JavaScript-rendered pages.                   |
 | [`platforms/cloudflare/src/digestGenerator.ts`](../platforms/cloudflare/src/digestGenerator.ts) | Workers AI daily-briefing generator, run once per refresh window from `scheduled()`. |
+| [`platforms/cloudflare/src/statusPage.ts`](../platforms/cloudflare/src/statusPage.ts) | `/status` adapter: reads `sync_state`, derives health, renders the page.               |
+| [`platforms/cloudflare/src/healthTransitions.ts`](../platforms/cloudflare/src/healthTransitions.ts) | Persists/logs source-health transitions from the scheduled handler, once per change. |
 | [`platforms/cloudflare/src/rateLimit.ts`](../platforms/cloudflare/src/rateLimit.ts) | Per-IP fixed-window limiter for preview and personalization cache misses.              |
 | [`platforms/cloudflare/src/webSub.ts`](../platforms/cloudflare/src/webSub.ts) | Best-effort WebSub publish pings via `waitUntil`, gated by `SIGNAL_WEBSUB_HUB`.       |
 | [`platforms/cloudflare/migrations/`](../platforms/cloudflare/migrations)              | D1 schema migrations.                                                                         |
@@ -30,7 +34,7 @@
 
 ## Runtime flow
 
-1. The Worker handles `/`, `/notifications`, `/notifications/list`, `/api/items`, `/api/notifications`, `/api/state`, `/api/preview`, `/api/refresh`, `/feed.xml`, `/feed.atom`, `/feed.json`, `/feed/:source.:format`, `/item/:source/:externalId`, `/healthz`, `/mcp`, and `/llms.txt`. Old `/briefings` URLs redirect to `/notifications`.
+1. The Worker handles `/`, `/notifications`, `/notifications/list`, `/status`, `/api/items`, `/api/notifications`, `/api/state`, `/api/preview`, `/api/refresh`, `/feed.xml`, `/feed.atom`, `/feed.json`, `/feed/:source.:format`, `/item/:source/:externalId`, `/healthz`, `/mcp`, and `/llms.txt`. Old `/briefings` URLs redirect to `/notifications`.
 2. Source adapters fetch upstream content and normalize it into `FeedItem` values.
 3. Snapshots are upserted into D1 by `(source, external_id)`.
 4. The service layer turns stored items into card summaries and HTML/JSON responses.
@@ -65,6 +69,7 @@ Browser-only preferences and reading state live in `localStorage`: theme prefere
 - Source requests share a retry helper with a descriptive `User-Agent`/`Accept` header, `Retry-After`-aware 429 backoff, and error details capped at 200 characters (HTML error pages become a fixed message). GitHub 429s become a concise “temporarily rate-limiting; showing cached items” message instead of GitHub's raw JSON. Hugging Face uses its daily-papers JSON API (the same 50 entries) instead of scraping the ~1.4 MB trending HTML page, which reduces CPU and avoids HTML challenge bodies.
 - `D1Repository.listFeedItems` pushes filtering, ordering, and pagination into SQL; `feedOrderBySql` mirrors the shared comparator in `core/sources/listInMemory.ts`. The All view adds a `ROW_NUMBER()` pass so it can page cluster survivors without reading every matching row into the Worker, while explicit source views keep the index-backed page read. `listFeedItemsForRanking` still sorts in application memory because it returns every candidate's embedding.
 - Cross-source story clusters live in `items.cluster_id`/`cluster_size` (migration `0005_add_item_clusters.sql`). Each successful refresh compares its snapshot against the most recently seen items using title-token Jaccard overlap plus stored-embedding cosine similarity (`core/personalize/cluster.ts`; defaults 0.5 overlap and 0.86 cosine, both required). A cluster id derives from its earliest-published member the first time the cluster forms and is never rewritten — the snapshot upsert and `updateItemClusters` only fill a NULL id — so repeated refreshes and backfills stay idempotent. The All view collapses to one card per cluster with the hidden members attached as duplicates; explicit source views keep every row.
+- Source health is derived, not stored as the source of truth. `core/health.ts` maps `sync_state.last_success_at`/`last_attempt_at`/`last_error` plus per-source freshness SLOs (2h Hacker News and GitHub, 26h Hugging Face daily papers; `SIGNAL_MAX_STALENESS_HOURS` overrides in `wrangler.toml`) to `ok`/`degraded`/`stalled`. A failed or zero-item refresh records a failure, so it can never read as healthy; a success inside the SLO with no newer failed attempt is `ok` even when the source has no new items. `GET /status` renders the derivation server-side, and the feed's source filters show a stale dot for `stalled` sources. Raw failure messages are classified (`rate_limited`, `http_error`, `parse_error`, `unreachable`) in `core/service.ts` before `recordFailure` caps them, and the kind is stored in `sync_state.last_error_kind` (migration `0007_sync_state_health.sql`). After the cron fan-out the Worker compares the derived state with `sync_state.health_state` and persists/logs only actual transitions, so a stable source costs no extra D1 write and no log line per tick; `consecutive_failures` feeds the alert threshold. `/healthz` keeps its existing JSON shape.
 
 ## Published feeds and permalinks
 
@@ -79,7 +84,7 @@ Browser-only preferences and reading state live in `localStorage`: theme prefere
 ```ts
 interface FeedRepository {
   saveSnapshot(source, fetchedAtIso, items): Promise<void>;
-  recordFailure(source, attemptedAtIso, message): Promise<void>;
+  recordFailure(source, attemptedAtIso, message, errorKind?): Promise<void>;
   listSourceStates(): Promise<Record<string, SyncState>>;
   getCurrentItems(source, limit): Promise<FeedItem[]>;
   findItemByUrl(url): Promise<FeedItem | null>;
@@ -94,11 +99,12 @@ interface FeedRepository {
 }
 ```
 
-This keeps refresh logic, rendering, and feed shaping independent of D1-specific APIs.
+This keeps refresh logic, rendering, and feed shaping independent of D1-specific APIs. Persisting the scheduler's last derived health state (`saveSourceHealthStates`) is a D1-specific concern used only by the cron transition logger, so it is not part of this port.
 
 ## Caching
 
 - `GET /` is cached per URL (including the raw query string) for five minutes through the Cache API. `APP_VERSION` is part of the key and changes on every deploy, so a release invalidates old HTML; local `wrangler dev` keeps `APP_VERSION` at `dev` and skips the home cache so template/CSS edits are never hidden. The browser-facing response is `private, no-store`: the five-minute copy is internal to the Cache API, which keeps Cloudflare's Browser Cache TTL setting from rewriting the client TTL.
+- `GET /status` is never cached (`private, no-store`), so health, staleness, and error classification always reflect the current `sync_state` rows.
 - `GET /api/items` is edge-cached until the underlying sources next refresh (the key includes `sync_state.last_success_at`). Feed routes follow the same pattern: `/feed*` responses are edge-cached per origin/format/scope with `sync_state.last_success_at` in the key (a 300-second TTL is only a backstop), conditional requests are answered before any item query, and clients receive `public, max-age=300` with `ETag`/`Last-Modified`. The daily briefing is generated once per refresh window from `scheduled()`, not per request; `SIGNAL_AI_DIGEST=false` disables generation and makes the notification routes return `404`. Notifications are derived from stored digests: `GET /api/notifications` feeds the header dropdown with the three latest, and the server-rendered `/notifications` page lists them newest first, 30 per page. Both are edge-cached on the digest row count (a new briefing changes the key) with a one-hour backstop. Page entries expand with native `<details>` and a small `notifications.js` appends further pages through the cached `/notifications/list` JSON fragment, so paging never navigates. Read state is a timestamp in localStorage, merged across devices through the sync blob (`notificationsSeenAt`, later value wins), and drives the header dot. Successful article previews, including AI- and Browser Run-converted ones, are cached for 30 minutes; empty `no_content` results use a 5-minute TTL so a transient fallback failure can retry. Cache-miss previews pass a per-IP fixed-window limiter (Cache API, 20 per minute, per-colo, fail-open); cache-miss `/api/personalize` requests use the same limiter under a separate 10-per-minute bucket, while cached rankings bypass it. Both endpoints use the same split as the home page: the Cache API holds the edge copy, while clients receive `private, no-store`, so the CDN/Browser Cache TTL cannot extend the client TTL.
 - `style.css` and `theme-init.js` are read from the `ASSETS` binding once per isolate and inlined into the server-rendered HTML, so first paint has no render-blocking network requests. The files remain the single source of truth and are still served directly for cached shells.
 - [`web-static/_headers`](../web-static/_headers) marks versioned static assets as immutable for a year; `service-worker.js` keeps `must-revalidate` so updates land.

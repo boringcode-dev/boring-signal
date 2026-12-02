@@ -250,6 +250,8 @@ Runtime configuration:
 | `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per refresh window, surfaced by the header notifications dropdown, `GET /api/notifications`, and the `/notifications` page; `false` disables generation and those surfaces |
 | `SIGNAL_WEBSUB_HUB`           |          _unset_ | https WebSub hub advertised in every published feed and pinged best-effort after a successful refresh; unset disables advertising and pings |
 | `SIGNAL_PUBLIC_URL`           |          _unset_ | Public origin used to build WebSub ping topic URLs (e.g. `https://signal.boringcode.dev`); required when `SIGNAL_WEBSUB_HUB` is set |
+| `SIGNAL_MAX_STALENESS_HOURS`  | `hackernews=2,github=2,huggingface=26` | Freshness SLO per source (hours) used by `/status` and the feed's stale filter badges; comma-separated `source=hours` overrides |
+| `SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD` | `3` | Consecutive failed refreshes after which a health transition also logs a `source_health_alert` event |
 | `REFRESH_SECRET`              | _required secret_ | Shared secret for internal per-source refresh fan-out routes   |
 
 ---
@@ -276,6 +278,10 @@ On-demand refresh is available through:
 ### `GET /healthz`
 
 Returns service health and per-source refresh status.
+
+### `GET /status`
+
+Server-rendered source health dashboard, linked from the feed footer. For each source it shows the derived state (`ok`/`degraded`/`stalled`), last successful refresh, freshness SLO and how far past it the source is, last attempt, consecutive failed refreshes, and the classified last error (`rate_limited`, `http_error`, `parse_error`, `unreachable`). Hacker News and GitHub have a 2-hour freshness SLO; Hugging Face daily papers have 26 hours. A source that is quiet but fresh stays `ok`; a failed or zero-item refresh is never shown as healthy. The feed's source-filter buttons also show a stale badge for sources past their SLO. `/healthz` keeps its JSON shape.
 
 ### `GET /api/items`
 
@@ -346,7 +352,7 @@ The service stores a cumulative feed history.
 Each fetch:
 
 - upserts items by `(source, external_id)`
-- updates refresh state in `sync_state`
+- updates refresh state in `sync_state`, including the classified failure kind, consecutive failure count, and last derived health state
 - preserves older items already in the database
 
 The UI/API render items from the full stored set, ordered by article date descending.

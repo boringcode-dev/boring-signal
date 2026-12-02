@@ -141,6 +141,34 @@ A `403` means the request's `Origin` was not this deployment's origin or a local
 
 Use Cloudflare dashboard → Workers & Pages → `boring-signal` → Triggers → Cron Triggers, or `wrangler tail` while a scheduled run is expected, to confirm `sync_state.last_attempt_at` is updating without user-triggered traffic.
 
+## Source health and freshness SLOs
+
+`GET /status` is the server-rendered health dashboard (linked from the feed footer, `noindex`, `private, no-store`). It lists each source's derived state, last successful refresh, freshness SLO, last attempt, consecutive failed refreshes, and the classified last error. `GET /healthz` is unchanged: same JSON shape as before, for machines.
+
+**States** (`core/health.ts`, pure and unit-tested):
+
+- `ok` — the last success is inside the source's SLO and no attempt has failed since it. Item count and item churn are deliberately ignored, so a source that legitimately has no new items stays `ok` ("quiet but healthy").
+- `degraded` — the data is still inside the SLO, but the latest attempt failed. A partial or failed refresh is never reported as healthy.
+- `stalled` — no successful refresh has ever completed, or the last success is older than the SLO. This is the silent-staleness alert.
+
+**SLO defaults**: Hacker News 2h, GitHub 2h, Hugging Face daily papers 26h (one-hour grace over the daily window). Override per source in `wrangler.toml`'s `[vars]` with `SIGNAL_MAX_STALENESS_HOURS`, comma-separated `source=hours` pairs (for example `hackernews=3,github=2,huggingface=26`); malformed pairs are ignored individually. The feed's source-filter buttons show a dot and an "update overdue" label when a source is `stalled`; the badge is server-rendered into the home page and follows its five-minute cache.
+
+**Error classification**: `core/service.ts` classifies the raw error message (`rate_limited`, `http_error`, `parse_error`, `unreachable`) before `D1Repository.recordFailure` stores its 500-character copy, and persists it in `sync_state.last_error_kind` (migration `0007_sync_state_health.sql`). Unrecognised messages (for example a D1 write failure) are left unclassified rather than mislabelled. `source returned zero items` is a `parse_error` failure, not a successful quiet refresh. If the fan-out itself fails before an internal invocation runs (SELF binding error or non-2xx), the cron caller records that failure too, detected by `last_attempt_at` not advancing; already-recorded outcomes are not double-counted.
+
+**Transition logging**: after the hourly fan-out, `scheduled()` compares freshly derived health with the state persisted in `sync_state.health_state` and logs `source_health_transition` once per change (`event`, `source`, `from`, `to`, `stale`, `consecutive_failures`, `max_staleness_ms`, `last_success_at`, `last_attempt_at`, `last_error_kind`, `last_error`). A source that stays in the same state produces no log line and no D1 write; `health_state` is written only when it changes. `sync_state.consecutive_failures` is incremented by the existing failure write and reset by a successful snapshot, so this adds no per-tick writes either.
+
+**Alerting**: when a transition (or the failure counter crossing `SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD`, default 3) leaves a source `degraded`/`stalled` after at least N consecutive failures, the Worker also logs a `source_health_alert` event at warn level. Alert delivery is deliberately not implemented in the Worker: configure it outside the repo, for example a Cloudflare Logpush job shipping Workers Logs to your observability provider with an alert on `event = "source_health_alert"`, or a dashboard Workers Logs query. Alerts fire once per state change / threshold crossing, not every cron tick.
+
+**Manual verification**:
+
+```bash
+npm run db:migrate:local
+npx wrangler d1 execute boring-signal --local --config platforms/cloudflare/wrangler.toml \
+  --command "SELECT source, last_success_at, last_error_kind, consecutive_failures, health_state FROM sync_state"
+```
+
+Then load `/status` and confirm each source's state matches the timestamps (a source with a fresh success and no error is `ok`; a fresh success plus a newer failed attempt is `degraded`; a success older than the SLO is `stalled`). A local `wrangler dev` run needs `CLOUDFLARE_API_TOKEN` when the Workers AI binding is present, because AI has no local simulator.
+
 ## Article preview failures
 
 `GET /api/preview?url=…` only previews URLs that still exist in `items`, so a pruned or changed article URL returns `404` even if it is still visible in an open tab. Failures include a machine-readable `reason` (and `upstream_status` when applicable):

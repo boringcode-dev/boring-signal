@@ -5,13 +5,18 @@ import {
   renderNotificationsPage,
   type BriefingEntryData,
   type NotificationsPageData,
+  type SourceFilterView,
 } from "../render.ts";
 
-function renderPage(cards: CardView[] = [], notificationsHref?: string): string {
+function renderPage(
+  cards: CardView[] = [],
+  notificationsHref?: string,
+  sourceFilters: SourceFilterView[] = [],
+): string {
   return renderIndexPage({
     cards,
     errors: [],
-    sourceFilters: [],
+    sourceFilters,
     currentSource: "all",
     searchQuery: "",
     searchOpen: false,
@@ -73,9 +78,33 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       "<script>document.documentElement.dataset.theme='dark';</script>",
     );
-    expect(html).toContain('/static/app.js?v=129');
+    expect(html).toContain('/static/app.js?v=130');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
+  });
+
+  it("renders a stale badge on a source filter past its freshness SLO", () => {
+    const html = renderPage([], undefined, [
+      { key: "all", label: "For You", active: true },
+      {
+        key: "hackernews",
+        label: "Hacker News",
+        iconPath: "/static/source-icons/hackernews.svg",
+        active: false,
+        stale: true,
+      },
+      {
+        key: "github",
+        label: "GitHub Trending",
+        iconPath: "/static/source-icons/github.svg",
+        active: false,
+      },
+    ]);
+    expect(html).toContain("filter-button is-stale");
+    expect(html).toContain("filter-stale-dot");
+    expect(html).toContain("Hacker News — update overdue");
+    expect(html).not.toContain("GitHub Trending — update overdue");
+    expect(html).toContain('class="footer-link" href="/status"');
   });
 
   it("renders cross-source chips and a collapsible duplicate list", () => {
