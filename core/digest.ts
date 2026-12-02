@@ -172,7 +172,7 @@ export function parseDigestResponse(
 
 /**
  * Structural check for a digest body read back from storage. Citation
- * resolution is re-checked later by resolveDigestBullets, since items can be
+ * resolution is re-checked later by resolveDigestHistory, since items can be
  * pruned between generation and read.
  */
 export function isDigestBody(value: unknown): value is DigestBody {
@@ -192,25 +192,10 @@ export function isDigestBody(value: unknown): value is DigestBody {
 }
 
 /**
- * Resolves a stored digest against currently stored items. Citations that
- * no longer resolve (the item was pruned) are dropped; a bullet left with
- * no citations is dropped too, so the rendered card only ever links to
- * stored items.
- */
-export function resolveDigestBullets(
-  body: DigestBody,
-  items: FeedItem[],
-): DigestBulletView[] {
-  return resolveDigestHistory(body, items).filter(
-    (bullet) => bullet.items.length > 0,
-  );
-}
-
-/**
- * Resolves every bullet of a stored digest for the history page. Unlike the
- * lead card, a bullet keeps its text even when none of its citations still
- * resolve — old briefings must never be blanked just because their items
- * aged out of retention.
+ * Resolves every bullet of a stored digest for the notifications page. A
+ * bullet keeps its text even when none of its citations still resolve — old
+ * briefings must never be blanked just because their items aged out of
+ * retention.
  */
 export function resolveDigestHistory(
   body: DigestBody,

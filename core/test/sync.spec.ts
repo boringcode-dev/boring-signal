@@ -42,6 +42,7 @@ function blob(overrides: Partial<SyncBlob> = {}): SyncBlob {
     removedBookmarks: [],
     visited: [],
     interests: "",
+    notificationsSeenAt: "",
     preferences: {
       theme: "system",
       density: "current",
@@ -50,7 +51,6 @@ function blob(overrides: Partial<SyncBlob> = {}): SyncBlob {
       articlePreviewEnabled: false,
       mermaidEnabled: false,
       bookmarksEnabled: false,
-      digestEnabled: true,
     },
   };
   return { ...base, ...overrides };
@@ -115,7 +115,6 @@ describe("normalizeSyncBlob", () => {
       articlePreviewEnabled: false,
       mermaidEnabled: false,
       bookmarksEnabled: false,
-      digestEnabled: true,
     });
   });
 
@@ -237,6 +236,18 @@ describe("mergeSyncBlobs", () => {
 
     const merged = mergeSyncBlobs(stored, incoming);
     expect(merged.bookmarks).toHaveLength(1);
+  });
+
+  it("keeps the later notifications read timestamp", () => {
+    const stored = blob({ notificationsSeenAt: T3 });
+    const incoming = blob({ notificationsSeenAt: T2 });
+    expect(mergeSyncBlobs(stored, incoming).notificationsSeenAt).toBe(T3);
+
+    const incomingNewer = blob({ notificationsSeenAt: T4 });
+    expect(mergeSyncBlobs(stored, incomingNewer).notificationsSeenAt).toBe(T4);
+
+    const unread = blob({ notificationsSeenAt: "" });
+    expect(mergeSyncBlobs(stored, unread).notificationsSeenAt).toBe(T3);
   });
 
   it("unions visited links newest last and caps the result", () => {

@@ -42,7 +42,17 @@
   );
   const mermaidToggle = document.querySelector("[data-mermaid-toggle]");
   const bookmarksToggle = document.querySelector("[data-bookmarks-toggle]");
-  const digestToggle = document.querySelector("[data-digest-toggle]");
+  const notificationsRoot = document.querySelector("[data-notifications]");
+  const notificationsButton = document.querySelector(
+    "[data-notifications-button]",
+  );
+  const notificationsDot = document.querySelector("[data-notification-dot]");
+  const notificationsMenu = document.querySelector("[data-notifications-menu]");
+  const notificationsList = document.querySelector("[data-notifications-list]");
+  const notificationsStatus = document.querySelector(
+    "[data-notifications-status]",
+  );
+  const notificationsMore = document.querySelector("[data-notifications-more]");
   const syncKeyDisplay = document.querySelector("[data-sync-key-display]");
   const syncKeyInput = document.querySelector("[data-sync-key-input]");
   const syncCopyKeyButton = document.querySelector("[data-sync-copy]");
@@ -125,9 +135,6 @@
   const personalizedIndicator = document.querySelector(
     "[data-personalized-indicator]",
   );
-  const digestCard = document.querySelector("[data-digest-card]");
-  const digestBody = document.querySelector("[data-digest-body]");
-  const digestClose = document.querySelector("[data-digest-close]");
   const connectionIndicator = document.querySelector(
     "[data-connection-indicator]",
   );
@@ -179,7 +186,7 @@
   const visitedLinksLimit = 500;
   const bookmarksStorageKey = `${STORAGE_PREFIX}bookmarks`;
   const bookmarksEnabledStorageKey = `${STORAGE_PREFIX}bookmarksEnabled`;
-  const digestEnabledStorageKey = `${STORAGE_PREFIX}digestEnabled`;
+  const notificationsSeenAtStorageKey = `${STORAGE_PREFIX}notificationsSeenAt`;
   const bookmarksLimit = 500;
   const themeStorageKey = `${STORAGE_PREFIX}theme`;
   const themePreferences = [
@@ -227,9 +234,12 @@
   let mermaidEnabled = loadMermaidEnabled();
   let currentPreviewBlocks = [];
   let personalizedActive = false;
-  let digestLoaded = false;
-  let digestDismissed = false;
-  let digestEnabled = loadDigestEnabled();
+  let notificationsLoaded = false;
+  let notificationsLoading = false;
+  let notificationsItems = [];
+  let notificationsLatestAt = "";
+  let notificationsSeenAt = loadNotificationsSeenAt();
+  let notificationsFetchedAt = 0;
   let installPromptHidden = loadInstallPromptHidden();
   // Anonymous multi-device sync (issue #46). "applyingSyncState" suppresses
   // the dirty/push hooks while merged state is written back to localStorage,
@@ -611,18 +621,34 @@
     markPreferencesChanged();
   }
 
-  // Shown by default; only an explicit opt-out is stored.
-  function loadDigestEnabled() {
+  function loadNotificationsSeenAt() {
     try {
-      return localStorage.getItem(digestEnabledStorageKey) !== "false";
+      return localStorage.getItem(notificationsSeenAtStorageKey) || "";
     } catch {
-      return true;
+      return "";
     }
   }
 
-  function persistDigestEnabled(next) {
-    localStorage.setItem(digestEnabledStorageKey, next ? "true" : "false");
-    markPreferencesChanged();
+  // Read state syncs by taking the newest timestamp, so opening the menu on
+  // one device clears the dot everywhere without letting an older device
+  // roll it back.
+  function persistNotificationsSeenAt(value) {
+    if (!value) return;
+    const nextMs = Date.parse(value);
+    const currentMs = Date.parse(notificationsSeenAt);
+    if (
+      Number.isNaN(nextMs) ||
+      (!Number.isNaN(currentMs) && nextMs <= currentMs)
+    ) {
+      return;
+    }
+    notificationsSeenAt = value;
+    try {
+      localStorage.setItem(notificationsSeenAtStorageKey, value);
+    } catch {
+      // A full or unavailable localStorage just means the dot reappears.
+    }
+    markLocalStateChanged();
   }
 
   function isBookmarked(rawUrl) {
@@ -1062,63 +1088,167 @@
     personalizedIndicator.classList.toggle("is-hidden", !personalizedActive);
   }
 
-  // The briefing covers all sources, so it only leads the unfiltered feed.
-  function renderDigestVisibility() {
-    if (!digestCard) return;
-    const visible =
-      digestEnabled &&
-      !digestDismissed &&
-      digestLoaded &&
-      activeFilter === "all" &&
-      !activeQuery &&
-      !offlineViewUnavailable;
-    digestCard.classList.toggle("is-hidden", !visible);
+  // ---------------------------------------------------------------------
+  // Header notifications: a dot for unseen briefings and a dropdown with the
+  // five latest notifications. Notifications are derived from the stored
+  // daily briefings today; the menu and page stay generic so more types can
+  // be added later. Read state is tracked locally by the newest seen
+  // timestamp.
+  // ---------------------------------------------------------------------
+  const notificationsRefreshMs = 5 * 60 * 1000;
+
+  function hasUnseenNotifications() {
+    if (!notificationsLoaded || !notificationsLatestAt) return false;
+    const latest = Date.parse(notificationsLatestAt);
+    const seen = Date.parse(notificationsSeenAt);
+    return !Number.isNaN(latest) && (Number.isNaN(seen) || latest > seen);
   }
 
-  async function loadDigest() {
-    if (!digestCard || !digestBody) return;
+  function renderNotificationDot() {
+    if (!notificationsDot) return;
+    notificationsDot.classList.toggle("is-hidden", !hasUnseenNotifications());
+  }
+
+  function markNotificationsSeen() {
+    if (notificationsLatestAt) {
+      persistNotificationsSeenAt(notificationsLatestAt);
+    }
+    renderNotificationDot();
+  }
+
+  function notificationHref(notification) {
+    const id = Number(notification?.id);
+    return Number.isFinite(id)
+      ? `/notifications#briefing-${id}`
+      : "/notifications";
+  }
+
+  function formatNotificationTime(iso) {
+    const ms = Date.parse(typeof iso === "string" ? iso : "");
+    if (Number.isNaN(ms)) return "";
+    return new Date(ms).toLocaleString([], {
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  }
+
+  function renderNotificationsMenu() {
+    if (!notificationsList) return;
+    if (!notificationsLoaded) {
+      notificationsList.innerHTML = "";
+      return;
+    }
+    if (notificationsItems.length === 0) {
+      notificationsList.innerHTML = "";
+      if (notificationsStatus) {
+        notificationsStatus.textContent = "No notifications yet.";
+        notificationsStatus.classList.remove("is-hidden");
+      }
+      notificationsMore?.classList.add("is-hidden");
+      return;
+    }
+    notificationsStatus?.classList.add("is-hidden");
+    notificationsMore?.classList.remove("is-hidden");
+    notificationsList.innerHTML = notificationsItems
+      .map((notification) => {
+        const typeLabel =
+          notification.type === "briefing" ? "Daily briefing" : "Notification";
+        const time = formatNotificationTime(notification.created_at);
+        const meta = time ? `${typeLabel} · ${time}` : typeLabel;
+        const title =
+          typeof notification.title === "string" && notification.title.trim()
+            ? notification.title
+            : "Untitled briefing";
+        return `<li class="notification-item"><a class="notification-link" href="${escapeAttr(notificationHref(notification))}"><span class="notification-item-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect x="4.5" y="5" width="15" height="14" rx="1.6"/><path d="M8 8.8h8v3H8z" stroke-width="1.5"/><path d="M8 14.8h8M8 17.2h5" stroke-width="1.5"/></svg></span><span class="notification-item-body"><span class="notification-item-title">${escapeHtml(title)}</span><span class="notification-item-meta">${escapeHtml(meta)}</span></span></a></li>`;
+      })
+      .join(""); // Stored titles are escaped; the href is built from the numeric id.
+    renderNotificationDot();
+  }
+
+  async function loadNotifications({ silent = false } = {}) {
+    if (!notificationsRoot || notificationsLoading) return;
+    notificationsLoading = true;
+    if (!silent && !notificationsLoaded && notificationsStatus) {
+      notificationsStatus.textContent = "Loading notifications…";
+      notificationsStatus.classList.remove("is-hidden");
+    }
     try {
-      const response = await fetch("/api/digest", {
+      const response = await fetch("/api/notifications?limit=5", {
         headers: { Accept: "application/json" },
       });
-      // 404 means the feature flag is off; a non-available payload means no
-      // digest was generated for this window yet. Either way, stay hidden.
-      if (!response.ok) return;
+      if (!response.ok) throw new Error(`fetch failed: ${response.status}`);
       const payload = await response.json();
-      const bullets = Array.isArray(payload.bullets) ? payload.bullets : [];
-      if (!payload.available || !payload.headline || bullets.length === 0) {
-        return;
+      notificationsItems = Array.isArray(payload.notifications)
+        ? payload.notifications.filter(
+            (notification) =>
+              notification && typeof notification === "object",
+          )
+        : [];
+      notificationsLatestAt = notificationsItems.reduce((latest, item) => {
+        const at =
+          typeof item.created_at === "string" ? item.created_at : "";
+        return at > latest ? at : latest;
+      }, "");
+      notificationsLoaded = true;
+      notificationsFetchedAt = Date.now();
+      renderNotificationsMenu();
+      renderNotificationDot();
+      if (
+        notificationsMenu &&
+        !notificationsMenu.classList.contains("is-hidden")
+      ) {
+        markNotificationsSeen();
       }
-      const bulletsHtml = bullets
-        .map((bullet) => {
-          const links = (Array.isArray(bullet.items) ? bullet.items : [])
-            .filter((item) => isHttpUrl(item.url))
-            .map(
-              (item) =>
-                `<a href="${escapeAttr(item.url)}" target="_blank" rel="noreferrer">${escapeHtml(item.title || "")}</a>`,
-            )
-            .join(
-              '<span class="digest-bullet-sep" aria-hidden="true">·</span>',
-            );
-          if (!links) return "";
-          return `<li class="digest-bullet"><p class="digest-bullet-text">${escapeHtml(bullet.text || "")}</p><p class="digest-bullet-sources">${links}</p></li>`;
-        })
-        .filter(Boolean)
-        .join(""); // Model text and stored titles/URLs are escaped above.
-      if (!bulletsHtml) return;
-      digestBody.innerHTML = `<p class="digest-eyebrow"><svg class="digest-eyebrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true"><rect x="4.5" y="5" width="15" height="14" rx="1.6"/><path d="M8 8.8h8v3H8z" stroke-width="1.5"/><path d="M8 14.8h8M8 17.2h5" stroke-width="1.5"/></svg>Today's briefing</p><h2 class="digest-headline">${escapeHtml(payload.headline)}</h2><ul class="digest-bullets">${bulletsHtml}</ul>`;
-      digestLoaded = true;
-      renderDigestVisibility();
     } catch {
-      // Best-effort: a missing digest just leaves the lead card hidden.
+      if (notificationsStatus) {
+        notificationsStatus.textContent = "Couldn't load notifications.";
+        notificationsStatus.classList.remove("is-hidden");
+      }
+    } finally {
+      notificationsLoading = false;
     }
   }
 
-  // Dismissing is per page view: a feed refresh (or reload) brings the
-  // briefing back, unless it is turned off in settings.
-  digestClose?.addEventListener("click", () => {
-    digestDismissed = true;
-    renderDigestVisibility();
+  function setNotificationsMenuOpen(open) {
+    if (!notificationsMenu || !notificationsButton) return;
+    notificationsMenu.classList.toggle("is-hidden", !open);
+    notificationsButton.setAttribute("aria-expanded", String(open));
+    if (!open) return;
+    void loadNotifications();
+    markNotificationsSeen();
+  }
+
+  notificationsButton?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const open = notificationsMenu
+      ? notificationsMenu.classList.contains("is-hidden")
+      : false;
+    setNotificationsMenuOpen(open);
+  });
+
+  document.addEventListener("click", (event) => {
+    if (
+      !notificationsRoot ||
+      !notificationsMenu ||
+      notificationsMenu.classList.contains("is-hidden")
+    ) {
+      return;
+    }
+    if (notificationsRoot.contains(event.target)) return;
+    setNotificationsMenuOpen(false);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (
+      notificationsMenu &&
+      !notificationsMenu.classList.contains("is-hidden")
+    ) {
+      setNotificationsMenuOpen(false);
+      notificationsButton?.focus();
+    }
   });
 
   function syncConfigOptions() {
@@ -1181,12 +1311,6 @@
   function syncBookmarksOption() {
     if (bookmarksToggle) {
       bookmarksToggle.checked = bookmarksEnabled;
-    }
-  }
-
-  function syncDigestOption() {
-    if (digestToggle) {
-      digestToggle.checked = digestEnabled;
     }
   }
 
@@ -1401,7 +1525,6 @@
       );
     }
     renderViewMore();
-    renderDigestVisibility();
   };
 
   const setFeedLoading = (active, { mode = "replace", message = "" } = {}) => {
@@ -3629,10 +3752,7 @@
     setRefreshButtonLoading(true);
     renderFeedBody();
     try {
-      digestDismissed = false;
-      if (digestEnabled) {
-        void loadDigest();
-      }
+      void loadNotifications({ silent: true });
       await refetchCurrentView({ loadingMessage: "Refreshing feed…" });
       showToast(
         activeFilter === "saved" ? "Saved list refreshed" : "Feed refreshed",
@@ -3813,7 +3933,6 @@
       articlePreviewEnabled,
       mermaidEnabled,
       bookmarksEnabled,
-      digestEnabled,
     };
   }
 
@@ -3827,6 +3946,7 @@
       removedBookmarks: syncTombstones.slice(),
       visited: visitedLinks.slice(),
       interests,
+      notificationsSeenAt,
       preferences: currentSyncPreferences(),
     };
   }
@@ -3881,7 +4001,11 @@
     const nextArticlePreview = prefs.articlePreviewEnabled === true;
     const nextMermaid = prefs.mermaidEnabled === true;
     const nextBookmarksEnabled = prefs.bookmarksEnabled === true;
-    const nextDigestEnabled = prefs.digestEnabled !== false;
+    const rawSeenAt = rawBlob.notificationsSeenAt;
+    const nextNotificationsSeenAt =
+      typeof rawSeenAt === "string" && !Number.isNaN(Date.parse(rawSeenAt))
+        ? new Date(Date.parse(rawSeenAt)).toISOString()
+        : "";
 
     const sourcesChanged = nextSources.join(",") !== selectedSources.join(",");
     const interestsChanged = nextInterests !== interests;
@@ -3906,8 +4030,17 @@
       persistMermaidEnabled(mermaidEnabled);
       bookmarksEnabled = nextBookmarksEnabled;
       persistBookmarksEnabled(bookmarksEnabled);
-      digestEnabled = nextDigestEnabled;
-      persistDigestEnabled(digestEnabled);
+      const localSeenMsBefore = Date.parse(notificationsSeenAt);
+      persistNotificationsSeenAt(nextNotificationsSeenAt);
+      const remoteSeenMs = Date.parse(nextNotificationsSeenAt);
+      // A notifications page visit can advance read state while app.js is
+      // not running; the next push must publish it over an older pulled copy.
+      if (
+        Number.isFinite(localSeenMsBefore) &&
+        (!Number.isFinite(remoteSeenMs) || localSeenMsBefore > remoteSeenMs)
+      ) {
+        syncDirty = true;
+      }
       selectedSources = nextSources;
       persistSelectedSources();
       uiDensity = nextDensity;
@@ -3927,11 +4060,7 @@
     syncArticlePreviewOption();
     syncMermaidOption();
     syncBookmarksOption();
-    syncDigestOption();
-    renderDigestVisibility();
-    if (digestEnabled && !digestLoaded) {
-      void loadDigest();
-    }
+    renderNotificationDot();
     syncSyncControls();
     const previousFilter = activeFilter;
     ensureActiveFilterIsVisible();
@@ -4042,6 +4171,7 @@
       bookmarks,
       visited: visitedLinks,
       interests,
+      notificationsSeenAt,
       preferences: currentSyncPreferences(),
     };
   }
@@ -4111,6 +4241,10 @@
       visited: normalizeVisitedList([...visitedLinks, ...parsed.visited]),
       interests:
         typeof parsed.interests === "string" ? parsed.interests : interests,
+      notificationsSeenAt:
+        typeof parsed.notificationsSeenAt === "string"
+          ? parsed.notificationsSeenAt
+          : notificationsSeenAt,
       preferences:
         parsed.preferences && typeof parsed.preferences === "object"
           ? parsed.preferences
@@ -4226,7 +4360,6 @@
     nextArticlePreviewEnabled,
     nextMermaidEnabled,
     nextBookmarksEnabled,
-    nextDigestEnabled,
   ) {
     const normalizedSources = normalizeSelectedSources(nextSources);
     if (normalizedSources.length === 0) {
@@ -4259,7 +4392,6 @@
     const mermaidEnabledChanged = nextMermaidEnabled !== mermaidEnabled;
     const bookmarksEnabledChanged =
       nextBookmarksEnabled !== bookmarksEnabled;
-    const digestEnabledChanged = nextDigestEnabled !== digestEnabled;
 
     if (themeChanged) {
       applyTheme(normalizedTheme);
@@ -4315,16 +4447,6 @@
       renderFilters();
       renderSearch();
       applyBookmarkState();
-    }
-
-    if (digestEnabledChanged) {
-      digestEnabled = nextDigestEnabled;
-      persistDigestEnabled(digestEnabled);
-      syncDigestOption();
-      if (digestEnabled && !digestLoaded) {
-        void loadDigest();
-      }
-      renderDigestVisibility();
     }
 
     if (
@@ -4399,7 +4521,6 @@
           articlePreviewToggle?.checked ?? false,
           mermaidToggle?.checked ?? false,
           bookmarksToggle?.checked ?? false,
-          digestToggle?.checked ?? true,
         );
       } catch (error) {
         showToast("Failed to apply settings", "error");
@@ -4804,7 +4925,11 @@
   // interval is a fallback for long foreground sessions that never trigger
   // either.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") checkForUpdate();
+    if (document.visibilityState !== "visible") return;
+    checkForUpdate();
+    if (Date.now() - notificationsFetchedAt > notificationsRefreshMs) {
+      void loadNotifications({ silent: true });
+    }
   });
   window.addEventListener("pageshow", () => checkForUpdate());
   window.setInterval(() => {
@@ -4820,7 +4945,6 @@
   syncMermaidOption();
   applyArticlePreviewEnabledState();
   syncBookmarksOption();
-  syncDigestOption();
   activateConfigTab("appearance");
   applyVisitedLinkState();
   applyBookmarkState();
@@ -4841,8 +4965,8 @@
   renderFilters();
   renderSearch();
   renderFeedBody();
-  if (digestEnabled) {
-    void loadDigest();
+  if (notificationsRoot) {
+    void loadNotifications({ silent: true });
   }
   setRefreshButtonLoading(false);
   renderConnectionIndicator();
@@ -4862,17 +4986,6 @@
       return url.hostname.replace(/^www\./, "");
     } catch {
       return rawURL;
-    }
-  }
-
-  // Digest citations are rendered as links, so keep them to public http(s)
-  // URLs — a stored or model-adjacent value must never become javascript:.
-  function isHttpUrl(rawURL) {
-    try {
-      const url = new URL(String(rawURL || ""));
-      return url.protocol === "http:" || url.protocol === "https:";
-    } catch {
-      return false;
     }
   }
 

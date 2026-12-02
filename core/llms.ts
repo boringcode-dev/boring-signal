@@ -64,6 +64,28 @@ Response (item objects are shared with the MCP tools):
       ]
     }
 
+### GET ${origin}/api/notifications
+Latest notifications (daily briefings today), newest first.
+
+Query parameters:
+- limit (optional): integer 1-20; default 5
+
+Response:
+
+    {
+      "notifications": [
+        {
+          "id": 1,
+          "type": "briefing",
+          "title": "Example headline",
+          "created_at": "2026-12-01T00:00:00.000Z",
+          "href": "/notifications#briefing-1"
+        }
+      ]
+    }
+
+Returns 404 when the daily briefing feature is disabled.
+
 ### GET ${origin}/healthz
 Service health and per-source refresh status.
 
@@ -120,7 +142,7 @@ Output:
 
     {"sources":[{"key":"hackernews","label":"Hacker News","homepage_url":"https://news.ycombinator.com/","item_count":20,"last_success_at":"2026-12-01T00:00:00.000Z"}]}
 
-No daily-digest tool is exposed yet.
+No notification or digest tool is exposed yet; use GET /api/notifications.
 
 ### GET ${origin}/llms.txt
 This document.

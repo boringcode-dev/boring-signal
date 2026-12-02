@@ -14,15 +14,12 @@ import {
 } from "../../../core/service.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
 import {
-  renderBriefingEntries,
-  renderBriefingsPage,
   renderIndexPage,
+  renderNotificationEntries,
+  renderNotificationsPage,
   type BriefingEntryData,
 } from "../../../core/render.ts";
-import {
-  resolveDigestBullets,
-  resolveDigestHistory,
-} from "../../../core/digest.ts";
+import { resolveDigestHistory } from "../../../core/digest.ts";
 import {
   fetchArticlePreview,
   normalizePreviewUrl,
@@ -104,14 +101,16 @@ const PERSONALIZE_CACHE_TTL_SECONDS = 21600;
 // staleness if a source somehow stops refreshing.
 const ITEMS_CACHE_TTL_SECONDS = 21600;
 const ITEMS_EDGE_CACHE_CONTROL = `public, max-age=${ITEMS_CACHE_TTL_SECONDS}`;
-// Same backstop-only role as above: the digest cache key already includes
-// the latest source success stamp, so a new refresh produces a new key.
-const DIGEST_CACHE_TTL_SECONDS = 21600;
-const DIGEST_EDGE_CACHE_CONTROL = `public, max-age=${DIGEST_CACHE_TTL_SECONDS}`;
-// Briefing history page. The key includes the digest row count, so a new
-// briefing written by cron invalidates it; the TTL is a one-hour backstop.
-const BRIEFINGS_PAGE_SIZE = 30;
-const BRIEFINGS_CACHE_TTL_SECONDS = 3600;
+// Notifications are derived from the digests table. Their cache key includes
+// the digest row count, so a new briefing written by cron invalidates it; the
+// TTL is a one-hour backstop.
+const NOTIFICATIONS_PAGE_SIZE = 30;
+const NOTIFICATIONS_MENU_LIMIT = 5;
+const NOTIFICATIONS_MENU_LIMIT_MAX = 20;
+const NOTIFICATIONS_CACHE_TTL_SECONDS = 3600;
+// Daily briefings are the only notification type today; the page's filter
+// chip row exists so more types can be added without changing the shape.
+const NOTIFICATION_TYPES = new Set(["briefing"]);
 // The server-rendered home page is identical for every visitor of the same
 // URL, so it can be cached like /api/items. Keep it short: error banners and
 // fresh items are only as current as the last source refresh, and a deploy
@@ -136,15 +135,29 @@ export default {
     const sources = build();
 
     if (url.pathname === "/") return handleHome(url, env, repo, sources);
+    if (url.pathname === "/notifications") {
+      return handleNotifications(url, env, repo);
+    }
+    if (url.pathname === "/notifications/list") {
+      return handleNotificationsList(url, env, repo);
+    }
     if (url.pathname === "/briefings") {
-      return handleBriefings(url, env, repo);
+      return Response.redirect(
+        `${url.origin}/notifications${url.search}`,
+        308,
+      );
     }
     if (url.pathname === "/briefings/list") {
-      return handleBriefingsList(url, env, repo);
+      return Response.redirect(
+        `${url.origin}/notifications/list${url.search}`,
+        308,
+      );
     }
     if (url.pathname === "/healthz") return handleHealthz(sources, repo);
     if (url.pathname === "/api/items") return handleItemsApi(url, repo);
-    if (url.pathname === "/api/digest") return handleDigestApi(env, repo);
+    if (url.pathname === "/api/notifications") {
+      return handleNotificationsApi(url, env, repo);
+    }
     if (url.pathname === "/api/state") return handleState(request, repo);
     if (url.pathname === "/api/preview") {
       return handlePreview(url, env, repo, request);
@@ -256,7 +269,7 @@ async function handleHome(
     appVersion,
     inlineCss,
     themeInitScript,
-    briefingsHref: digestEnabled(env) ? "/briefings" : undefined,
+    notificationsHref: digestEnabled(env) ? "/notifications" : undefined,
   });
   const clientHeaders = {
     "Content-Type": "text/html; charset=utf-8",
@@ -711,109 +724,119 @@ async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
 }
 
 /**
- * The daily briefing generated for the latest refresh window. Cached like
- * /api/items: the key includes the latest source success stamp, so the next
- * source refresh naturally invalidates it. A "not generated yet" answer is
- * deliberately never cached — the scheduled run may still be writing this
- * window's digest, and a cached miss would hide it until the next refresh.
+ * The notifications dropdown's data: the latest notifications, newest first.
+ * Every notification is currently a daily briefing derived from the digests
+ * table; a future notification type only needs a producer added here. The
+ * response is edge-cached like the notifications page — the key includes the
+ * digest row count, so a briefing written by cron invalidates it without an
+ * explicit purge.
  */
-async function handleDigestApi(env: Env, repo: D1Repository): Promise<Response> {
-  if (!digestEnabled(env)) return new Response("not found", { status: 404 });
-
-  const states = await repo.listSourceStates();
-  const cacheRequest = digestCacheRequest(latestSuccessAt(states, "", []));
-  const cached = await readEdgeCache(cacheRequest);
-  if (cached) return clientCacheResponse(cached);
-
-  const record = await repo.getLatestDigest("all");
-  const bullets = record
-    ? resolveDigestBullets(
-        record.body,
-        await repo.findItemsByKeys(
-          record.body.bullets.flatMap((bullet) => bullet.itemKeys),
-        ),
-      )
-    : [];
-
-  if (!record || bullets.length === 0) {
-    return Response.json(
-      { available: false },
-      { headers: { "Cache-Control": PRIVATE_NO_STORE } },
-    );
-  }
-
-  const payload = {
-    available: true,
-    headline: record.body.headline,
-    window_start: record.windowStart,
-    window_end: record.windowEnd,
-    generated_at: record.createdAt,
-    model: record.model,
-    bullets: bullets.map((bullet) => ({
-      text: bullet.text,
-      items: bullet.items.map((item) => ({
-        source: item.source,
-        title: item.title,
-        url: item.url,
-      })),
-    })),
-  };
-  const body = JSON.stringify(payload);
-  const cacheResponse = new Response(body, {
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": DIGEST_EDGE_CACHE_CONTROL,
-    },
-  });
-  await writeEdgeCache(cacheRequest, cacheResponse, DIGEST_CACHE_TTL_SECONDS);
-  return new Response(body, {
-    headers: {
-      "Content-Type": "application/json",
-      "Cache-Control": PRIVATE_NO_STORE,
-    },
-  });
-}
-
-/** Synthetic GET request used purely as a Cache API key — never fetched. */
-function digestCacheRequest(freshness: string): Request {
-  const raw = `digest:v1:all:${freshness}`;
-  const url = `https://signal-internal.invalid/digest-cache?k=${encodeURIComponent(raw)}`;
-  return new Request(url, { method: "GET" });
-}
-
-/**
- * Server-rendered history of the daily briefings, newest first. Gated only by
- * the server flag — the lead card's dismiss control and the client display
- * setting have no effect here. Entries expand with native `<details>`, so
- * the page needs no client JavaScript.
- */
-async function handleBriefings(
+async function handleNotificationsApi(
   url: URL,
   env: Env,
   repo: D1Repository,
 ): Promise<Response> {
   if (!digestEnabled(env)) return new Response("not found", { status: 404 });
 
-  const offset = parseNonNegativeInt(url.searchParams.get("offset"), 0);
+  let limit = parsePositiveInt(
+    url.searchParams.get("limit"),
+    NOTIFICATIONS_MENU_LIMIT,
+  );
+  if (limit > NOTIFICATIONS_MENU_LIMIT_MAX) {
+    limit = NOTIFICATIONS_MENU_LIMIT_MAX;
+  }
+
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
   const total = await repo.countDigests();
-  const cacheRequest = briefingsCacheRequest(offset, total, appVersion);
+  const cacheRequest = notificationsApiCacheRequest(limit, total, appVersion);
   if (cacheEnabled) {
     const cached = await readEdgeCache(cacheRequest);
     if (cached) return clientCacheResponse(cached);
   }
 
-  const entries = await loadBriefingEntries(repo, offset);
+  const records = await repo.listDigests(limit, 0);
+  const notifications = records.map((record, index) => {
+    const id = record.id ?? index + 1;
+    return {
+      id,
+      type: "briefing",
+      title: record.body.headline,
+      created_at: record.createdAt,
+      href: `/notifications#briefing-${id}`,
+    };
+  });
+  const body = JSON.stringify({ notifications });
+  const clientHeaders = {
+    "Content-Type": "application/json",
+    "Cache-Control": PRIVATE_NO_STORE,
+  };
+  if (!cacheEnabled) return new Response(body, { headers: clientHeaders });
+  const cacheResponse = new Response(body, {
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": `public, max-age=${NOTIFICATIONS_CACHE_TTL_SECONDS}`,
+    },
+  });
+  await writeEdgeCache(
+    cacheRequest,
+    cacheResponse,
+    NOTIFICATIONS_CACHE_TTL_SECONDS,
+  );
+  return new Response(body, { headers: clientHeaders });
+}
+
+/** Synthetic GET request used purely as a Cache API key — never fetched. */
+function notificationsApiCacheRequest(
+  limit: number,
+  total: number,
+  appVersion: string,
+): Request {
+  const raw = `notifications:v1:${limit}|${total}|${appVersion}`;
+  const url = `https://signal-internal.invalid/notifications-cache?k=${encodeURIComponent(raw)}`;
+  return new Request(url, { method: "GET" });
+}
+
+/**
+ * Server-rendered notifications list, newest first. Gated only by the server
+ * flag. Entries expand with native `<details>`, so the page needs no client
+ * JavaScript to read; the filter chip row currently offers only the daily
+ * briefings type.
+ */
+async function handleNotifications(
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+): Promise<Response> {
+  if (!digestEnabled(env)) return new Response("not found", { status: 404 });
+
+  const typeFilter = normalizeNotificationType(url.searchParams.get("type"));
+  const offset = parseNonNegativeInt(url.searchParams.get("offset"), 0);
+  const appVersion = currentAppVersion(env);
+  const cacheEnabled = appVersion !== "dev";
+  const total = await repo.countDigests();
+  const cacheRequest = notificationsCacheRequest(
+    typeFilter,
+    offset,
+    total,
+    appVersion,
+  );
+  if (cacheEnabled) {
+    const cached = await readEdgeCache(cacheRequest);
+    if (cached) return clientCacheResponse(cached);
+  }
+
+  const entries = await loadNotificationEntries(repo, offset);
   const [inlineCss, themeInitScript] = await Promise.all([
     loadInlineAsset(env, "/static/style.css"),
     loadInlineAsset(env, "/static/theme-init.js"),
   ]);
-  const html = renderBriefingsPage({
+  const html = renderNotificationsPage({
     entries,
     offset,
-    pageSize: BRIEFINGS_PAGE_SIZE,
+    pageSize: NOTIFICATIONS_PAGE_SIZE,
     hasOlder: offset + entries.length < total,
+    typeFilter,
     currentYear: new Date().getUTCFullYear(),
     canonicalUrl: `${url.origin}${url.pathname}${url.search}`,
     appVersion,
@@ -828,54 +851,61 @@ async function handleBriefings(
   const cacheResponse = new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": `public, max-age=${BRIEFINGS_CACHE_TTL_SECONDS}`,
+      "Cache-Control": `public, max-age=${NOTIFICATIONS_CACHE_TTL_SECONDS}`,
     },
   });
   await writeEdgeCache(
     cacheRequest,
     cacheResponse,
-    BRIEFINGS_CACHE_TTL_SECONDS,
+    NOTIFICATIONS_CACHE_TTL_SECONDS,
   );
   return new Response(html, { headers: clientHeaders });
 }
 
 /** Synthetic GET request used purely as a Cache API key — never fetched. */
-function briefingsCacheRequest(
+function notificationsCacheRequest(
+  typeFilter: string,
   offset: number,
   total: number,
   appVersion: string,
 ): Request {
-  const raw = `briefings:v1:${offset}|${total}|${appVersion}`;
-  const url = `https://signal-internal.invalid/briefings-cache?k=${encodeURIComponent(raw)}`;
+  const raw = `notifications:v1:${typeFilter}|${offset}|${total}|${appVersion}`;
+  const url = `https://signal-internal.invalid/notifications-page-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
 
 /**
- * JSON fragment behind the history page's View more button: the next page of
- * entries, already rendered and escaped, plus enough state for the client to
- * decide whether to keep the button. Appending in place keeps paging off the
- * navigation stack, matching the feed's View more control.
+ * JSON fragment behind the notifications page's View more button: the next
+ * page of entries, already rendered and escaped, plus enough state for the
+ * client to decide whether to keep the button. Appending in place keeps
+ * paging off the navigation stack, matching the feed's View more control.
  */
-async function handleBriefingsList(
+async function handleNotificationsList(
   url: URL,
   env: Env,
   repo: D1Repository,
 ): Promise<Response> {
   if (!digestEnabled(env)) return new Response("not found", { status: 404 });
 
+  const typeFilter = normalizeNotificationType(url.searchParams.get("type"));
   const offset = parseNonNegativeInt(url.searchParams.get("offset"), 0);
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
   const total = await repo.countDigests();
-  const cacheRequest = briefingsListCacheRequest(offset, total, appVersion);
+  const cacheRequest = notificationsListCacheRequest(
+    typeFilter,
+    offset,
+    total,
+    appVersion,
+  );
   if (cacheEnabled) {
     const cached = await readEdgeCache(cacheRequest);
     if (cached) return clientCacheResponse(cached);
   }
 
-  const entries = await loadBriefingEntries(repo, offset);
+  const entries = await loadNotificationEntries(repo, offset);
   const body = JSON.stringify({
-    html: renderBriefingEntries(entries),
+    html: renderNotificationEntries(entries),
     count: entries.length,
     hasOlder: offset + entries.length < total,
   });
@@ -887,35 +917,45 @@ async function handleBriefingsList(
   const cacheResponse = new Response(body, {
     headers: {
       "Content-Type": "application/json",
-      "Cache-Control": `public, max-age=${BRIEFINGS_CACHE_TTL_SECONDS}`,
+      "Cache-Control": `public, max-age=${NOTIFICATIONS_CACHE_TTL_SECONDS}`,
     },
   });
   await writeEdgeCache(
     cacheRequest,
     cacheResponse,
-    BRIEFINGS_CACHE_TTL_SECONDS,
+    NOTIFICATIONS_CACHE_TTL_SECONDS,
   );
   return new Response(body, { headers: clientHeaders });
 }
 
 /** Synthetic GET request used purely as a Cache API key — never fetched. */
-function briefingsListCacheRequest(
+function notificationsListCacheRequest(
+  typeFilter: string,
   offset: number,
   total: number,
   appVersion: string,
 ): Request {
-  const raw = `briefings-list:v1:${offset}|${total}|${appVersion}`;
-  const url = `https://signal-internal.invalid/briefings-list-cache?k=${encodeURIComponent(raw)}`;
+  const raw = `notifications-list:v1:${typeFilter}|${offset}|${total}|${appVersion}`;
+  const url = `https://signal-internal.invalid/notifications-list-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
+}
+
+/** The only notification type today is the daily briefing, so an absent or
+ * unknown filter falls back to it. `all` is reserved for when more types
+ * exist. */
+function normalizeNotificationType(raw: string | null): string {
+  const trimmed = (raw ?? "").trim().toLowerCase();
+  if (trimmed === "all") return "all";
+  return NOTIFICATION_TYPES.has(trimmed) ? trimmed : "briefing";
 }
 
 /** Loads one page of briefing entries and resolves their citations in one
  * batched lookup; shared by the page and the View more fragment. */
-async function loadBriefingEntries(
+async function loadNotificationEntries(
   repo: D1Repository,
   offset: number,
 ): Promise<BriefingEntryData[]> {
-  const records = await repo.listDigests(BRIEFINGS_PAGE_SIZE, offset);
+  const records = await repo.listDigests(NOTIFICATIONS_PAGE_SIZE, offset);
   const items = await repo.findItemsByKeys(
     records.flatMap((record) =>
       record.body.bullets.flatMap((bullet) => bullet.itemKeys),

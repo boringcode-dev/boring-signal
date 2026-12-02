@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { CardView } from "../domain.ts";
 import {
-  renderBriefingsPage,
   renderIndexPage,
+  renderNotificationsPage,
   type BriefingEntryData,
-  type BriefingsPageData,
+  type NotificationsPageData,
 } from "../render.ts";
 
-function renderPage(cards: CardView[] = [], briefingsHref?: string): string {
+function renderPage(cards: CardView[] = [], notificationsHref?: string): string {
   return renderIndexPage({
     cards,
     errors: [],
@@ -24,7 +24,7 @@ function renderPage(cards: CardView[] = [], briefingsHref?: string): string {
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
-    ...(briefingsHref ? { briefingsHref } : {}),
+    ...(notificationsHref ? { notificationsHref } : {}),
   });
 }
 
@@ -37,20 +37,21 @@ describe("renderIndexPage", () => {
     );
   });
 
-  it("renders the briefings header link only when the feature is enabled", () => {
-    const withLink = renderPage([], "/briefings");
-    expect(withLink).toContain('href="/briefings"');
-    expect(withLink).toContain('aria-label="Daily briefings"');
-    expect(renderPage()).not.toContain('aria-label="Daily briefings"');
+  it("renders the notifications bell only when the feature is enabled", () => {
+    const withBell = renderPage([], "/notifications");
+    expect(withBell).toContain("data-notifications-button");
+    expect(withBell).toContain('aria-label="Notifications"');
+    expect(withBell).toContain('href="/notifications"');
+    expect(withBell).toContain("data-notification-dot");
+    expect(renderPage()).not.toContain("data-notifications-button");
   });
 
-  it("renders the digest lead card with a dismiss control and settings toggle", () => {
-    const html = renderPage();
-    expect(html).toContain('data-digest-card');
-    expect(html).toContain('data-digest-close');
-    expect(html).toContain('aria-label="Dismiss briefing"');
-    expect(html).toContain("data-digest-body");
-    expect(html).toContain("data-digest-toggle checked");
+  it("no longer renders the feed digest card or its settings toggle", () => {
+    const html = renderPage([], "/notifications");
+    expect(html).not.toContain("data-digest-card");
+    expect(html).not.toContain("data-digest-close");
+    expect(html).not.toContain("data-digest-toggle");
+    expect(html).not.toContain("Show the daily briefing");
   });
 
   it("inlines the theme/bootstrap assets and versions app.js", () => {
@@ -59,7 +60,7 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       "<script>document.documentElement.dataset.theme='dark';</script>",
     );
-    expect(html).toContain('/static/app.js?v=128');
+    expect(html).toContain('/static/app.js?v=129');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });
@@ -165,17 +166,18 @@ function briefingEntry(
   };
 }
 
-function renderBriefings(
+function renderNotifications(
   entries: BriefingEntryData[],
-  overrides: Partial<BriefingsPageData> = {},
+  overrides: Partial<NotificationsPageData> = {},
 ): string {
-  return renderBriefingsPage({
+  return renderNotificationsPage({
     entries,
     offset: 0,
     pageSize: 30,
     hasOlder: false,
+    typeFilter: "briefing",
     currentYear: 2026,
-    canonicalUrl: "https://example.com/briefings",
+    canonicalUrl: "https://example.com/notifications",
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
@@ -183,9 +185,9 @@ function renderBriefings(
   });
 }
 
-describe("renderBriefingsPage", () => {
+describe("renderNotificationsPage", () => {
   it("lists briefings newest first with the newest one open", () => {
-    const html = renderBriefings([
+    const html = renderNotifications([
       briefingEntry({ id: 2, headline: "Newest" }),
       briefingEntry({
         id: 1,
@@ -194,21 +196,21 @@ describe("renderBriefingsPage", () => {
       }),
     ]);
     expect(html.indexOf("Newest")).toBeLessThan(html.indexOf("Older"));
-    expect(html).toContain(
-      '<details class="briefing-entry" id="briefing-2" open>',
-    );
-    expect(html).toContain('<details class="briefing-entry" id="briefing-1">');
+    expect(html).toMatch(/id="briefing-2"[^>]* open>/);
+    expect(html).toContain('id="briefing-1"');
+    expect(html).not.toMatch(/id="briefing-1"[^>]* open>/);
     expect(html).toContain("Dec 1, 2026 · 11:45 UTC");
     expect(html).toContain('class="briefing-chevron"');
   });
 
   it("does not auto-open an entry on later pages", () => {
-    const html = renderBriefings([briefingEntry({ id: 9 })], { offset: 30 });
-    expect(html).toContain('<details class="briefing-entry" id="briefing-9">');
+    const html = renderNotifications([briefingEntry({ id: 9 })], { offset: 30 });
+    expect(html).toMatch(/id="briefing-9"[^>]*>/);
+    expect(html).not.toMatch(/id="briefing-9"[^>]* open>/);
   });
 
   it("keeps bullet text when no citation still resolves", () => {
-    const html = renderBriefings([
+    const html = renderNotifications([
       briefingEntry({ bullets: [{ text: "Aging bullet", items: [] }] }),
     ]);
     expect(html).toContain("Aging bullet");
@@ -216,7 +218,7 @@ describe("renderBriefingsPage", () => {
   });
 
   it("escapes stored digest text", () => {
-    const html = renderBriefings([
+    const html = renderNotifications([
       briefingEntry({
         headline: '<script>alert("x")</script>',
         bullets: [{ text: "<img onerror=1>", items: [] }],
@@ -228,33 +230,46 @@ describe("renderBriefingsPage", () => {
   });
 
   it("renders the View more control that appends instead of navigating", () => {
-    const withMore = renderBriefings(
+    const withMore = renderNotifications(
       [briefingEntry({ id: 2 }), briefingEntry({ id: 1 })],
       { hasOlder: true },
     );
-    expect(withMore).toContain("data-briefings-view-more");
+    expect(withMore).toContain("data-notifications-view-more");
     expect(withMore).toContain('data-offset="2"');
+    expect(withMore).toContain('data-type="briefing"');
     expect(withMore).toContain("View more");
-    expect(withMore).toContain("briefings-body has-more");
-    expect(withMore).toContain("briefings.js?v=2");
-    expect(withMore).not.toContain('href="/briefings?offset=');
+    expect(withMore).toContain("notifications-body has-more");
+    expect(withMore).toContain("notifications.js?v=1");
+    expect(withMore).not.toContain('href="/notifications?offset=');
 
-    const noMore = renderBriefings([briefingEntry()]);
-    expect(noMore).toContain("data-briefings-footer");
+    const noMore = renderNotifications([briefingEntry()]);
+    expect(noMore).toContain("data-notifications-footer");
     expect(noMore).toContain("footer-actions is-hidden");
-    expect(noMore).not.toContain("briefings-body has-more");
+    expect(noMore).not.toContain("notifications-body has-more");
   });
 
-  it("labels the page with the briefing glyph and a back icon", () => {
-    const html = renderBriefings([briefingEntry()]);
-    expect(html).toContain('class="briefings-title-icon"');
+  it("labels the page with the bell glyph, back icon, and filter chip", () => {
+    const html = renderNotifications([briefingEntry()]);
+    expect(html).toContain('class="notifications-title-icon"');
     expect(html).toContain("Back to feed");
-    expect(html).toContain("data-briefings-list");
+    expect(html).toContain("data-notifications-list");
+    expect(html).toContain('data-notification-filters');
+    expect(html).toContain("Daily briefings");
+    expect(html).toContain("notification-filter-chip is-active");
+    expect(html).toContain('href="/notifications?type=briefing"');
   });
 
-  it("shows an empty state when no briefings exist", () => {
-    const html = renderBriefings([]);
-    expect(html).toContain("No briefings yet");
-    expect(html).not.toContain('class="briefings-list"');
+  it("marks entries with their notification type and timestamp", () => {
+    const html = renderNotifications([briefingEntry({ id: 3 })]);
+    expect(html).toContain('data-notification-type="briefing"');
+    expect(html).toContain(
+      'data-created-at="2026-12-01T11:45:00.000Z"',
+    );
+  });
+
+  it("shows an empty state when no notifications exist", () => {
+    const html = renderNotifications([]);
+    expect(html).toContain("No notifications yet");
+    expect(html).not.toContain('class="notifications-list"');
   });
 });

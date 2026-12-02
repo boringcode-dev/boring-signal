@@ -63,9 +63,6 @@ export interface SyncPreferences {
   articlePreviewEnabled: boolean;
   mermaidEnabled: boolean;
   bookmarksEnabled: boolean;
-  /** Shown by default, so a blob without this field (or any malformed
-   * value) normalizes to true. */
-  digestEnabled: boolean;
 }
 
 export interface SyncBlob {
@@ -81,6 +78,10 @@ export interface SyncBlob {
   removedBookmarks: SyncBookmarkTombstone[];
   visited: string[];
   interests: string;
+  /** Newest notification timestamp this account has seen. Merged by taking
+   * the later value, so reading on one device clears the dot on all of them
+   * and an older device can never roll it back. Empty when nothing is read. */
+  notificationsSeenAt: string;
   preferences: SyncPreferences;
 }
 
@@ -178,8 +179,6 @@ export function normalizeSyncPreferences(raw: unknown): SyncPreferences {
     articlePreviewEnabled: record.articlePreviewEnabled === true,
     mermaidEnabled: record.mermaidEnabled === true,
     bookmarksEnabled: record.bookmarksEnabled === true,
-    // Opt-out preference: older blobs predate the field and mean "show it".
-    digestEnabled: record.digestEnabled !== false,
   };
 }
 
@@ -238,6 +237,10 @@ export function normalizeSyncBlob(raw: unknown): SyncBlob | null {
     removedBookmarks: dedupeTombstones(record.removedBookmarks),
     visited: normalizeUrlList(record.visited, MAX_SYNC_VISITED),
     interests: normalizeText(record.interests, MAX_SYNC_INTERESTS_LENGTH),
+    notificationsSeenAt: normalizeIsoTimestamp(
+      record.notificationsSeenAt,
+      "",
+    ),
     preferences: normalizeSyncPreferences(record.preferences),
   };
   return syncBlobBytes(blob) > MAX_SYNC_BLOB_BYTES ? null : blob;
@@ -262,6 +265,8 @@ export function parseStoredSyncBlob(blobJson: string): SyncBlob | null {
  * - visited: union, keeping the newest MAX_SYNC_VISITED.
  * - interests/preferences: whichever blob has the newer
  *   `preferencesUpdatedAt` wins as a whole (last write wins).
+ * - notificationsSeenAt: the later timestamp wins, so read state can only
+ *   move forward.
  */
 export function mergeSyncBlobs(
   stored: SyncBlob | null,
@@ -326,8 +331,20 @@ export function mergeSyncBlobs(
       .slice(-MAX_SYNC_TOMBSTONES),
     visited,
     interests: scalarSource.interests,
+    notificationsSeenAt: laterIsoTimestamp(
+      stored.notificationsSeenAt,
+      incoming.notificationsSeenAt,
+    ),
     preferences: scalarSource.preferences,
   };
+}
+
+function laterIsoTimestamp(a: string, b: string): string {
+  const aMs = Date.parse(a);
+  const bMs = Date.parse(b);
+  if (Number.isNaN(aMs)) return b;
+  if (Number.isNaN(bMs)) return a;
+  return aMs >= bMs ? a : b;
 }
 
 export function isValidSyncKey(value: string): boolean {
