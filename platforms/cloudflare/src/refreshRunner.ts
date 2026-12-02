@@ -4,13 +4,19 @@
 // source can never run concurrently and interleave their sync_state writes.
 // The lock expires on its own, so a crashed invocation cannot block a source
 // forever.
+//
+// User feeds additionally write their own row state (validators, title,
+// last_error) here, because that is where the source instance and the
+// repository meet after a refresh.
 
+import type { RefreshOutcome } from "../../../core/domain.ts";
 import type { Embedder } from "../../../core/ports.ts";
 import {
   refreshOne,
   type RefreshClusterConfig,
 } from "../../../core/service.ts";
 import type { Source } from "../../../core/sources/index.ts";
+import { RssSource } from "../../../core/sources/rss.ts";
 import type { RefreshAttempt } from "./refreshQueue.ts";
 import type { D1Repository } from "./repository.ts";
 
@@ -30,8 +36,10 @@ export async function refreshSourceGuarded(
   );
   if (!lockToken) return { status: "busy" };
 
+  const attemptedAtIso = new Date().toISOString();
   try {
     const outcome = await refreshOne(source, repo, embedder, clusterConfig);
+    await saveFeedRefreshState(repo, source, attemptedAtIso, outcome);
     return { status: "refreshed", outcome };
   } finally {
     try {
@@ -47,5 +55,39 @@ export async function refreshSourceGuarded(
         }),
       );
     }
+  }
+}
+
+/** Copies a feed refresh's outcome and captured validators onto its row.
+ * Best effort: the snapshot is already saved, so failing to update the feed
+ * metadata must not fail (or retry) the refresh itself. */
+async function saveFeedRefreshState(
+  repo: D1Repository,
+  source: Source,
+  attemptedAtIso: string,
+  outcome: RefreshOutcome,
+): Promise<void> {
+  if (!(source instanceof RssSource)) return;
+  const fetched = source.lastFetchState();
+  try {
+    await repo.saveFeedRefresh(source.feed.id, {
+      attemptedAtIso,
+      ok: outcome.ok,
+      ...(outcome.error ? { error: outcome.error } : {}),
+      ...(fetched?.etag ? { etag: fetched.etag } : {}),
+      ...(fetched?.lastModified
+        ? { lastModified: fetched.lastModified }
+        : {}),
+      ...(fetched?.title ? { title: fetched.title } : {}),
+      ...(fetched?.siteUrl ? { siteUrl: fetched.siteUrl } : {}),
+    });
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "feed_state_save_failed",
+        source: source.key(),
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
   }
 }

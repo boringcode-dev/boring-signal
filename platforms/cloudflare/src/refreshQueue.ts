@@ -115,8 +115,13 @@ export function isRunComplete(
   runId: number,
 ): boolean {
   return sourceKeys.every((key) => {
-    const attemptedAt = states[key]?.lastAttemptAt ?? "";
-    const attemptedMs = Date.parse(attemptedAt);
+    const state = states[key];
+    // A source with no sync_state row at all was added after this run's
+    // messages were published (a user feed), so this run has nothing to
+    // wait for — otherwise one mid-run feed addition would stall that
+    // tick's maintenance Workflow.
+    if (!state) return true;
+    const attemptedMs = Date.parse(state.lastAttemptAt ?? "");
     return Number.isFinite(attemptedMs) && attemptedMs >= runId;
   });
 }

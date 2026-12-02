@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type {
   DigestRecord,
   FeedItem,
+  FeedRecord,
   FeedSort,
   ItemStatObservation,
   SyncState,
@@ -85,6 +86,17 @@ class StubRepository implements FeedRepository {
 
   async saveSnapshot(): Promise<void> {}
   async recordFailure(): Promise<void> {}
+  async recordNotModified(): Promise<void> {}
+  async listFeeds(): Promise<FeedRecord[]> {
+    return [];
+  }
+  async addFeeds(): Promise<FeedRecord[]> {
+    return [];
+  }
+  async removeFeed(): Promise<boolean> {
+    return false;
+  }
+  async saveFeedRefresh(): Promise<void> {}
 
   async listSourceStates(): Promise<Record<string, SyncState>> {
     return {

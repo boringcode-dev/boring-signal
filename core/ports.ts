@@ -8,6 +8,8 @@
 import type {
   DigestRecord,
   FeedItem,
+  FeedRecord,
+  FeedRefreshState,
   FeedSort,
   ItemStatObservation,
   SourceErrorKind,
@@ -180,6 +182,40 @@ export interface FeedRepository {
    * from the result, never an error.
    */
   findItemsByKeys(keys: string[]): Promise<FeedItem[]>;
+  /**
+   * Every configured user feed (issue #39), disabled rows included, oldest
+   * first. The registry (core/sources/index.ts build()) turns enabled rows
+   * into RssSource adapters; disabled ones stay stored but are not fetched.
+   */
+  listFeeds(): Promise<FeedRecord[]>;
+  /**
+   * Inserts feed rows for URLs that are not configured yet, in one batch;
+   * already-configured URLs are left untouched, so re-importing an OPML file
+   * never duplicates feeds. Returns the rows that were actually created. The
+   * caller enforces the per-instance cap.
+   */
+  addFeeds(
+    feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
+  ): Promise<FeedRecord[]>;
+  /**
+   * Deletes the feed row together with its stored items, sync_state row, and
+   * refresh lock, so a removed feed disappears from every surface. Returns
+   * false when no row matched.
+   */
+  removeFeed(id: number): Promise<boolean>;
+  /**
+   * Persists the outcome of one feed refresh attempt. Success stores the new
+   * validators, refreshes the feed's self-description, and clears
+   * last_error; failure stores the truncated error and keeps the previous
+   * validators.
+   */
+  saveFeedRefresh(feedId: number, state: FeedRefreshState): Promise<void>;
+  /**
+   * Records a conditional-GET 304 as a successful refresh: last_success_at
+   * advances and consecutive failures reset, but stored items and item_count
+   * are left untouched (unlike saveSnapshot, which would zero the count).
+   */
+  recordNotModified(source: string, fetchedAtIso: string): Promise<void>;
 }
 
 /**

@@ -29,7 +29,7 @@ already stored in the feed.
 Returns feed items for incremental loading.
 
 Query parameters:
-- source (optional): hackernews | github | huggingface
+- source (optional): hackernews | github | huggingface | feed:<id> (user feeds; see /api/feeds)
 - sources (optional): comma-separated aggregate set, e.g. hackernews,github
 - q (optional): case-insensitive multi-term search across title, summary, author, URL, and stored metadata
 - sort (optional): date (default) | momentum (GitHub star / Hacker News point velocity from stored snapshots)
@@ -139,7 +139,7 @@ Input:
     {"query": "rust async", "source": "all", "limit": 10}
 
 - query (optional): string, at most 200 characters
-- source (optional): all | hackernews | github | huggingface; default all
+- source (optional): all | hackernews | github | huggingface | feed:<id>; default all
 - limit (optional): integer 1-50; default 10
 
 Output: the same envelope as GET /api/items (generated_at, source, query,
@@ -156,7 +156,8 @@ Unknown or pruned items return a tool error (isError: true); arbitrary URLs
 are never fetched.
 
 #### list_sources
-Input: {}.
+Input: {}. User-managed feeds (added in Settings or via /api/feeds) appear
+alongside the built-ins with a feed:<id> key.
 
 Output:
 

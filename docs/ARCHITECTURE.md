@@ -12,6 +12,8 @@
 | [`core/render.ts`](../core/render.ts)                                                 | Server-side HTML rendering for the feed UI.                                                   |
 | [`core/feed.ts`](../core/feed.ts)                                                     | Pure RSS 2.0, Atom, and JSON Feed 1.1 serializers, permalink/GUID building, and feed ETag/304 helpers. |
 | [`core/feedRoutes.ts`](../core/feedRoutes.ts)                                         | Pure route parsing and validation for `/feed*` and `/item/*` paths.                          |
+| [`core/feeds.ts`](../core/feeds.ts)                                                   | User-feed helpers (issue #39): URL/SSRF policy, redirect-validated fetch, OPML parsing, and `<link rel="alternate">` discovery. |
+| [`core/sources/rss.ts`](../core/sources/rss.ts)                                       | RSS 2.0/Atom adapter for user feeds, including conditional requests and stable item ids.      |
 | [`core/itemPage.ts`](../core/itemPage.ts)                                             | Server-rendered item permalink page and schema.org JSON-LD.                                   |
 | [`core/preview.ts`](../core/preview.ts)                                               | Reader-view URL validation, guarded article fetch, and rich text/image/table extraction.      |
 | [`core/previewMarkdown.ts`](../core/previewMarkdown.ts)                               | Validated Markdown-to-`PreviewBlock` mapping for the optional platform fallback.              |
@@ -41,8 +43,8 @@
 
 ## Runtime flow
 
-1. The Worker handles `/`, `/notifications`, `/notifications/list`, `/status`, `/api/items`, `/api/notifications`, `/api/state`, `/api/preview`, `/api/related`, `/api/refresh`, `/feed.xml`, `/feed.atom`, `/feed.json`, `/feed/:source.:format`, `/item/:source/:externalId`, `/healthz`, `/mcp`, and `/llms.txt`. Old `/briefings` URLs redirect to `/notifications`.
-2. Source adapters fetch upstream content and normalize it into `FeedItem` values.
+1. The Worker handles `/`, `/notifications`, `/notifications/list`, `/status`, `/api/items`, `/api/notifications`, `/api/state`, `/api/preview`, `/api/related`, `/api/refresh`, `/api/feeds` (plus `/discover`, `/opml`, and `/:id`), `/feed.xml`, `/feed.atom`, `/feed.json`, `/feed/:source.:format`, `/item/:source/:externalId`, `/healthz`, `/mcp`, and `/llms.txt`. Old `/briefings` URLs redirect to `/notifications`.
+2. Source adapters fetch upstream content and normalize it into `FeedItem` values. The registry (`core/sources/index.ts` `build(feeds)`) contains the three built-ins plus one `RssSource` per enabled user feed, so a custom feed is refreshed by exactly the same pipeline.
 3. Snapshots are upserted into D1 by `(source, external_id)`.
 4. The service layer turns stored items into card summaries and HTML/JSON responses.
 5. The hourly cron trigger publishes one Queue message per source. The consumer runs each message in its own invocation behind a per-source refresh lock, retries failures, and dead-letters repeated ones.
@@ -58,7 +60,7 @@
 
 Browser-only preferences and reading state live in `localStorage`: theme preference (including Auto, which follows the device), density, visible sources, the article-preview and bookmark-visibility settings, visited links, and saved articles. Bookmarks store a display snapshot, so they survive source pruning and offline use.
 
-`localStorage` stays the offline-first source of truth with no account involved. Settings → Sync can generate a random sync key that enables anonymous multi-device sync through `GET`/`PUT /api/state`; the key travels only in the `X-Sync-Key` header (never a URL) and D1 stores just its SHA-256 hash, so an unknown key returns no data and nothing is enumerable. Each PUT sends the local blob and the Worker merges it with the stored copy via `core/sync.ts` — bookmarks union by URL (with removal tombstones so deletions propagate), visited links union, and interests/preferences last-write-wins on `preferencesUpdatedAt` — then returns the merged blob for the client to apply. Without a key, or while offline, the app works entirely on-device. Settings → Sync also exports and imports that state as JSON; OPML export is deferred until custom feeds exist.
+`localStorage` stays the offline-first source of truth with no account involved. Settings → Sync can generate a random sync key that enables anonymous multi-device sync through `GET`/`PUT /api/state`; the key travels only in the `X-Sync-Key` header (never a URL) and D1 stores just its SHA-256 hash, so an unknown key returns no data and nothing is enumerable. Each PUT sends the local blob and the Worker merges it with the stored copy via `core/sync.ts` — bookmarks union by URL (with removal tombstones so deletions propagate), visited links union, and interests/preferences last-write-wins on `preferencesUpdatedAt` — then returns the merged blob for the client to apply. Without a key, or while offline, the app works entirely on-device. Settings → Sync also exports and imports that state as JSON; OPML export is not implemented yet. The server embeds the current source registry (built-ins plus user feeds) on `body[data-source-registry]`, so the client's filter bar and Settings source toggles include custom feeds without a second request.
 
 ## Loading and launch states
 
@@ -79,6 +81,7 @@ Browser-only preferences and reading state live in `localStorage`: theme prefere
 - Star/point velocity comes from signal's own refresh snapshots (`item_stats`, migration `0009_add_item_stats.sql`) rather than GitHub's per-repository API or the retired "stars today" HTML. `saveSnapshot` records one observation per tracked item (GitHub `total_stars`, HN `score`) at each successful refresh and prunes rows older than eight days. Before saving, `core/service.ts` reads the observations around the 24h/7d cutoffs through `listItemStatHistory` and `core/momentum.ts` writes `stars_24h`/`stars_7d`/`star_velocity` or `points_24h`/`points_7d`/`points_velocity` into item metadata. A baseline must sit within three hours of its cutoff, so a sparse or post-deploy history omits the delta instead of mislabeling a wider window. The history read is best-effort: a failure leaves the metadata untouched and the refresh still saves, and a failed upstream fetch leaves the previous snapshot (and its deltas) in place for cached rendering.
 - Cross-source story clusters live in `items.cluster_id`/`cluster_size` (migration `0005_add_item_clusters.sql`). Each successful refresh compares its snapshot against the most recently seen items using title-token Jaccard overlap plus stored-embedding cosine similarity (`core/personalize/cluster.ts`; defaults 0.5 overlap and 0.86 cosine, both required). A cluster id derives from its earliest-published member the first time the cluster forms and is never rewritten — the snapshot upsert and `updateItemClusters` only fill a NULL id — so repeated refreshes and backfills stay idempotent. The All view collapses to one card per cluster with the hidden members attached as duplicates; explicit source views keep every row.
 - Search is hybrid behind `GET /api/items?q=…&mode=hybrid|semantic|lexical` (the web client asks for `hybrid`; the default stays `lexical`). Hybrid fuses two retrievers over bounded candidate lists — FTS5 BM25 over `items_fts` (migration `0010_issue44_fts.sql`: an external-content index over title, summary, author, and URL, with the update trigger deleting the old row before inserting the new one to avoid `SQLITE_CORRUPT_VTAB`) and cosine similarity over the newest 500 stored embeddings (`core/personalize/similarity.ts`) — using reciprocal rank fusion plus a faint half-life recency boost (`core/search.ts`). `semantic` uses only the embeddings; `lexical` is the original LIKE scan in `D1Repository.listFeedItems`, which still honors the `sort` parameter. `core/service.ts` degrades path by path: a failed embedder leaves the FTS ranking, a missing FTS index leaves the semantic ranking, and nothing being retrieved falls back to LIKE. The response's `ranking` field names the retriever(s) that actually contributed candidates — so an empty embedding pool reports `lexical`, not `hybrid` — and `searchFeedItems` also returns per-retriever status plus failure kinds (`fts`/`ai`/`d1`) that never reach the client; the platform logs one `search_degraded` event per degraded cache miss. The All view still collapses story clusters before paging.
+- User feeds (issue #39) are rows in `feeds` (migration `0009_issue39_feeds.sql`): `id`, `url` (unique), `title`, `site_url`, `etag`, `last_modified`, `enabled`, `last_fetched_at`, `last_error`. The registry maps each enabled row to a `feed:<id>` source. `RssSource.fetchResult` sends the stored `If-None-Match`/`If-Modified-Since` validators; a `304` is reported as `notModified`, so `refreshOne` records a success through `recordNotModified` without touching items, while a `200` stores the new validators and the feed's self-described title/site URL on the row (`platforms/cloudflare/src/refreshRunner.ts`). A feed failure writes only that feed's `sync_state` row and `feeds.last_error`; built-in sources are untouched. Feed URLs are fetched server-side, so they pass the preview path's public-http(s) policy and each redirect hop is re-validated (`core/feeds.ts`). `/healthz`, `/status`, and digest generation stay scoped to the built-in sources; `/api/feeds` is a feed's status surface. Each refresh keeps at most 50 items per feed, and the instance accepts at most 20 feeds.
 - Source health is derived, not stored as the source of truth. `core/health.ts` maps `sync_state.last_success_at`/`last_attempt_at`/`last_error` plus per-source freshness SLOs (2h Hacker News and GitHub, 26h Hugging Face daily papers; `SIGNAL_MAX_STALENESS_HOURS` overrides in `wrangler.toml`) to `ok`/`degraded`/`stalled`. A failed or zero-item refresh records a failure, so it can never read as healthy; a success inside the SLO with no newer failed attempt is `ok` even when the source has no new items. `GET /status` renders the derivation server-side, and the feed's source filters show a stale dot for `stalled` sources. Raw failure messages are classified (`rate_limited`, `http_error`, `parse_error`, `unreachable`) in `core/service.ts` before `recordFailure` caps them, and the kind is stored in `sync_state.last_error_kind` (migration `0007_sync_state_health.sql`). After each queue delivery the consumer compares the derived state with `sync_state.health_state` and persists/logs only actual transitions, so a stable source costs no extra D1 write and no log line per tick; `consecutive_failures` feeds the alert threshold. `/healthz` keeps its existing JSON shape.
 
 ## Published feeds and permalinks
@@ -95,6 +98,7 @@ Browser-only preferences and reading state live in `localStorage`: theme prefere
 interface FeedRepository {
   saveSnapshot(source, fetchedAtIso, items): Promise<void>;
   recordFailure(source, attemptedAtIso, message, errorKind?): Promise<void>;
+  recordNotModified(source, fetchedAtIso): Promise<void>;
   listSourceStates(): Promise<Record<string, SyncState>>;
   getCurrentItems(source, limit): Promise<FeedItem[]>;
   findItemByUrl(url): Promise<FeedItem | null>;
@@ -112,6 +116,10 @@ interface FeedRepository {
     sinceIso,
   ): Promise<Map<string, ItemStatObservation[]>>;
   countTotalItems(): Promise<number>;
+  listFeeds(): Promise<FeedRecord[]>;
+  addFeeds(feeds): Promise<FeedRecord[]>;
+  removeFeed(id): Promise<boolean>;
+  saveFeedRefresh(feedId, state): Promise<void>;
 }
 ```
 
@@ -132,7 +140,7 @@ Cloudflare Workers Free has a tight per-invocation CPU budget. Fetching and pars
 
 The automatic (cron) path uses Cloudflare Queues:
 
-- `scheduled()` publishes one message per source to `REFRESH_QUEUE`
+- `scheduled()` publishes one message per source — built-ins and enabled user feeds alike — to `REFRESH_QUEUE`; adding a feed enqueues a one-off message for it too, so its first fetch does not wait for the next cron tick
 - the consumer is configured with `max_batch_size = 1`, so every source refresh is a fresh invocation with its own CPU budget
 - a failed source is retried up to 3 deliveries, independently of the other sources; the final failure is written to `REFRESH_DLQ` with the original message and error
 - malformed messages are dead-lettered immediately
@@ -140,7 +148,7 @@ The automatic (cron) path uses Cloudflare Queues:
 
 The manual path (`POST /api/refresh`) stays synchronous and still fans out through the `SELF` binding:
 
-- each source refresh runs as a fresh invocation at `POST /internal/refresh/:source`
+- each source refresh runs as a fresh invocation at `POST /internal/refresh/:source` (`feed/:id` for a user feed)
 - `REFRESH_SECRET` gates those internal routes
 - the internal route takes the same per-source lock, so a manual refresh and the cron consumer cannot race; a locked source returns `ok: false` with `refresh already in progress`
 

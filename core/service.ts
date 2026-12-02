@@ -69,8 +69,15 @@ export async function refreshOne(
 ): Promise<RefreshOutcome> {
   const attemptedAtIso = new Date().toISOString();
   let items: FeedItem[];
+  let notModified = false;
   try {
-    items = await source.fetch();
+    if (source.fetchResult) {
+      const result = await source.fetchResult();
+      items = result.items;
+      notModified = result.notModified === true;
+    } else {
+      items = await source.fetch();
+    }
   } catch (error) {
     const message = errorMessage(error);
     // Classify the raw message here: recordFailure caps it at 500 characters,
@@ -82,6 +89,12 @@ export async function refreshOne(
       classifySourceError(message),
     );
     return { source: source.key(), ok: false, itemCount: 0, error: message };
+  }
+  if (notModified) {
+    // Conditional-GET hit: the upstream snapshot is unchanged, so stored
+    // items must stay exactly as they are — only the success stamp moves.
+    await repo.recordNotModified(source.key(), attemptedAtIso);
+    return { source: source.key(), ok: true, itemCount: 0, notModified: true };
   }
   if (items.length === 0) {
     const message = "source returned zero items";

@@ -15,6 +15,22 @@ import {
 } from "../../../core/service.ts";
 import type { SearchMode } from "../../../core/search.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
+import type { FeedRecord } from "../../../core/domain.ts";
+import {
+  discoverFeedLinks,
+  feedSiteUrlFromUrl,
+  feedTitleFromUrl,
+  fetchFeedUrl,
+  looksLikeFeedDocument,
+  MAX_DISCOVERY_BYTES,
+  MAX_FEEDS_PER_INSTANCE,
+  MAX_OPML_BYTES,
+  normalizeFeedTitle,
+  normalizeFeedUrl,
+  parseOpmlFeeds,
+  type FeedFetchOutcome,
+} from "../../../core/feeds.ts";
+import { readLimitedText } from "../../../core/sources/util.ts";
 import {
   renderIndexPage,
   renderNotificationEntries,
@@ -101,7 +117,7 @@ import {
 } from "../../../core/feedRoutes.ts";
 import { buildSourceHealthReport } from "../../../core/health.ts";
 import { digestEnabled, loadConfig } from "./config.ts";
-import { KNOWN_SOURCES, latestSuccessAt } from "./freshness.ts";
+import { isKnownSourceKey, latestSuccessAt } from "./freshness.ts";
 import { handleMcpRequest } from "./mcp.ts";
 import {
   REFRESH_MESSAGE_VERSION,
@@ -227,7 +243,7 @@ export default {
     env: Env,
   ): Promise<void> {
     const repo = new D1Repository(env.DB);
-    const sources = build();
+    const sources = await loadSources(repo);
     const config = loadConfig(env);
     const clusterConfig = {
       poolSize: config.clusterPoolSize,
@@ -340,13 +356,24 @@ async function routeRequest(
 ): Promise<Response> {
   const url = new URL(request.url);
   const repo = new D1Repository(env.DB);
-  const sources = build();
+  // User feeds live in D1, so the registry costs one small read. It is
+  // memoized per request and only loaded by routes that render or refresh
+  // sources; JSON endpoints that never touch sources skip it.
+  let sourcesPromise: Promise<Source[]> | null = null;
+  const getSources = (): Promise<Source[]> =>
+    (sourcesPromise ??= loadSources(repo));
 
-  if (url.pathname === "/") return handleHome(url, env, repo, sources);
+  if (url.pathname === "/") {
+    return handleHome(url, env, repo, await getSources());
+  }
   const feedRoute = parseFeedPath(url.pathname);
-  if (feedRoute) return handleFeed(request, env, repo, sources, feedRoute);
+  if (feedRoute) {
+    return handleFeed(request, env, repo, await getSources(), feedRoute);
+  }
   const itemRoute = parseItemPath(url.pathname);
-  if (itemRoute) return handleItemPage(url, env, repo, sources, itemRoute);
+  if (itemRoute) {
+    return handleItemPage(url, env, repo, await getSources(), itemRoute);
+  }
   if (url.pathname === "/notifications") {
     return handleNotifications(url, env, repo);
   }
@@ -362,13 +389,16 @@ async function routeRequest(
       308,
     );
   }
-  if (url.pathname === "/healthz") return handleHealthz(sources, repo);
+  // Operational health stays scoped to the built-in sources: user feeds are
+  // per-instance configuration, and their fetch status is exposed only
+  // through GET /api/feeds.
+  if (url.pathname === "/healthz") return handleHealthz(build(), repo);
   if (url.pathname === "/status") {
     return handleStatusPage({
       url,
       env,
       repo,
-      sources,
+      sources: build(),
       loadAsset: (path) => loadInlineAsset(env, path),
     });
   }
@@ -388,9 +418,29 @@ async function routeRequest(
   if (url.pathname === "/mcp") {
     return handleMcpRequest(request, {
       repo,
-      sources,
+      sources: await getSources(),
       version: currentAppVersion(env),
     });
+  }
+  if (url.pathname === "/api/feeds") {
+    if (request.method === "GET") return handleListFeeds(repo);
+    if (request.method === "POST") {
+      return handleAddFeed(request, env, repo);
+    }
+    return methodNotAllowed("GET, POST");
+  }
+  if (url.pathname === "/api/feeds/opml") {
+    if (request.method !== "POST") return methodNotAllowed("POST");
+    return handleImportOpml(request, env, repo);
+  }
+  if (url.pathname === "/api/feeds/discover") {
+    if (request.method !== "POST") return methodNotAllowed("POST");
+    return handleDiscoverFeed(request, env);
+  }
+  const feedIdMatch = /^\/api\/feeds\/(\d+)$/.exec(url.pathname);
+  if (feedIdMatch) {
+    if (request.method !== "DELETE") return methodNotAllowed("DELETE");
+    return handleRemoveFeed(request, repo, Number(feedIdMatch[1]));
   }
   if (url.pathname === "/api/personalize") {
     if (request.method !== "POST") {
@@ -408,12 +458,37 @@ async function routeRequest(
         headers: { Allow: "POST" },
       });
     }
-    return handleRefresh(env, repo, sources);
+    return handleRefresh(env, repo, await getSources());
   }
   if (url.pathname.startsWith("/internal/refresh/")) {
-    return handleInternalRefresh(request, env, repo, sources, url, ctx);
+    return handleInternalRefresh(
+      request,
+      env,
+      repo,
+      await getSources(),
+      url,
+      ctx,
+    );
   }
   return new Response("not found", { status: 404 });
+}
+
+/** Loads the registry with the user feeds from D1. Feed configuration is
+ * non-critical: a failing read (for example before migration 0009 has been
+ * applied locally) falls back to the built-in sources instead of taking the
+ * whole site down. */
+async function loadSources(repo: D1Repository): Promise<Source[]> {
+  try {
+    return build(await repo.listFeeds());
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "feeds_load_failed",
+        error: errorMessage(error),
+      }),
+    );
+    return build();
+  }
 }
 
 async function handleScheduled(
@@ -421,7 +496,9 @@ async function handleScheduled(
   env: Env,
 ): Promise<void> {
   const weekly = isWeeklyPruneWindow(event.scheduledTime);
-  await enqueueRefresh(env, build(), event.scheduledTime, weekly);
+  const repo = new D1Repository(env.DB);
+  const sources = await loadSources(repo);
+  await enqueueRefresh(env, sources, event.scheduledTime, weekly);
 }
 
 async function handleHome(
@@ -460,8 +537,10 @@ async function handleHome(
       loadInlineAsset(env, "/static/style.css"),
       loadInlineAsset(env, "/static/theme-init.js"),
     ]);
+  // The banner carries built-in source failures only; a user feed's error is
+  // configuration/fetch detail for its owner and lives in /api/feeds.
   const errors = buildErrors(
-    sources.map((item) => ({
+    build().map((item) => ({
       source: item.key(),
       label: item.label(),
       lastError: states[item.key()]?.lastError ?? "",
@@ -483,12 +562,13 @@ async function handleHome(
   const html = renderIndexPage({
     cards: buildCards(items, 0),
     errors,
-    sourceFilters: buildSourceFilters(source, staleSources),
+    sourceFilters: buildSourceFilters(source, sources, staleSources),
     currentSource: source,
     searchQuery,
     searchOpen: searchQuery !== "",
     sort,
-    emptyMessage: buildEmptyMessage(source, searchQuery),
+    emptyMessage: buildEmptyMessage(source, searchQuery, sources),
+    sourceRegistry: sourceRegistry(sources),
     pageSize: PAGE_SIZE,
     hasNext,
     currentYear: new Date().getUTCFullYear(),
@@ -1961,7 +2041,9 @@ async function handleInternalRefresh(
   if (request.headers.get("X-Refresh-Secret") !== env.REFRESH_SECRET) {
     return new Response("forbidden", { status: 403 });
   }
-  const sourceKey = url.pathname.slice("/internal/refresh/".length);
+  const sourceKey = resolveInternalRefreshKey(
+    url.pathname.slice("/internal/refresh/".length),
+  );
   const source = sources.find((s) => s.key() === sourceKey);
   if (!source) return new Response("unknown source", { status: 404 });
   const config = loadConfig(env);
@@ -2040,10 +2122,350 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Maps the internal refresh path to a source key: both the issue's
+ * `/internal/refresh/feed/:id` form and the raw `feed:<id>` key form used by
+ * the manual fan-out resolve to `feed:<id>`; built-in keys pass through. */
+function resolveInternalRefreshKey(raw: string): string {
+  const feedPath = /^feed\/(\d+)$/.exec(raw);
+  return feedPath ? `feed:${feedPath[1]}` : raw;
+}
+
+// ---------------------------------------------------------------------------
+// User feeds API (issue #39). Feed management is instance configuration:
+// the routes are same-origin and unauthenticated like /api/refresh, but URL
+// handling shares the preview path's SSRF policy and mutations carry a
+// per-IP Cache API rate limit so an exposed instance cannot be used as a
+// fetcher or a feed-flood target.
+// ---------------------------------------------------------------------------
+
+const FEEDS_WRITE_RATE_LIMIT_PER_MINUTE = 30;
+const FEEDS_DISCOVERY_RATE_LIMIT_PER_MINUTE = 20;
+const FEEDS_BODY_LIMIT_BYTES = 16_384;
+const DISCOVERY_TIMEOUT_MS = 10_000;
+
+function feedsJson(payload: unknown, status = 200): Response {
+  return Response.json(payload, {
+    status,
+    headers: { "Cache-Control": PRIVATE_NO_STORE },
+  });
+}
+
+function methodNotAllowed(allow: string): Response {
+  return new Response("method not allowed", {
+    status: 405,
+    headers: { Allow: allow },
+  });
+}
+
+/** Feed management is unauthenticated instance configuration, so browser
+ * writes must come from this origin. Browsers send Origin on cross-origin
+ * requests; a third-party page must not be able to add, import, discover, or
+ * delete feeds. Non-browser clients (curl, scripts) omit Origin. */
+function isSameOriginWrite(request: Request): boolean {
+  const origin = request.headers.get("origin");
+  if (origin === null) return true;
+  try {
+    return new URL(origin).origin === new URL(request.url).origin;
+  } catch {
+    return false;
+  }
+}
+
+function feedToJson(feed: FeedRecord) {
+  return {
+    id: feed.id,
+    source: `feed:${feed.id}`,
+    url: feed.url,
+    title: feed.title,
+    site_url: feed.siteUrl,
+    enabled: feed.enabled,
+    last_fetched_at: feed.lastFetchedAt ?? null,
+    last_error: feed.lastError ?? null,
+  };
+}
+
+async function handleListFeeds(repo: D1Repository): Promise<Response> {
+  const feeds = await repo.listFeeds();
+  return feedsJson({
+    cap: MAX_FEEDS_PER_INSTANCE,
+    feeds: feeds.map(feedToJson),
+  });
+}
+
+async function handleAddFeed(
+  request: Request,
+  env: Env,
+  repo: D1Repository,
+): Promise<Response> {
+  const allowed = await takeRateLimit(
+    caches.default,
+    requestClientIp(request),
+    {
+      namespace: "feeds-write",
+      limit: FEEDS_WRITE_RATE_LIMIT_PER_MINUTE,
+    },
+  );
+  if (!allowed) {
+    return feedsJson({ error: "too many feed changes" }, 429);
+  }
+  if (!isSameOriginWrite(request)) {
+    return feedsJson({ error: "cross-origin request rejected" }, 403);
+  }
+  const body = await readLimitedJsonBody(request);
+  if (!body) return feedsJson({ error: "invalid JSON body" }, 400);
+
+  const url = normalizeFeedUrl(typeof body.url === "string" ? body.url : "");
+  if (!url) {
+    return feedsJson({ error: "invalid feed URL", reason: "invalid_url" }, 400);
+  }
+  const existingFeeds = await repo.listFeeds();
+  if (
+    existingFeeds.length >= MAX_FEEDS_PER_INSTANCE &&
+    !existingFeeds.some((feed) => feed.url === url)
+  ) {
+    return feedsJson(
+      {
+        error: "feed limit reached",
+        reason: "feed_limit",
+        cap: MAX_FEEDS_PER_INSTANCE,
+      },
+      409,
+    );
+  }
+
+  const title =
+    normalizeFeedTitle(body.title) || feedTitleFromUrl(url);
+  const created = await repo.addFeeds([
+    { url, title, siteUrl: feedSiteUrlFromUrl(url) },
+  ]);
+  const feed =
+    created[0] ?? existingFeeds.find((candidate) => candidate.url === url);
+  if (!feed) return feedsJson({ error: "could not add feed" }, 500);
+  if (created.length > 0) {
+    // New feeds refresh promptly through the same one-message-per-source
+    // queue the cron path uses; a send failure only delays it to the next
+    // hourly run.
+    await enqueueFeedRefresh(env, feed.id);
+  }
+  return feedsJson({ feed: feedToJson(feed) }, created.length > 0 ? 201 : 200);
+}
+
+async function handleImportOpml(
+  request: Request,
+  env: Env,
+  repo: D1Repository,
+): Promise<Response> {
+  const allowed = await takeRateLimit(
+    caches.default,
+    requestClientIp(request),
+    {
+      namespace: "feeds-write",
+      limit: FEEDS_WRITE_RATE_LIMIT_PER_MINUTE,
+    },
+  );
+  if (!allowed) {
+    return feedsJson({ error: "too many feed changes" }, 429);
+  }
+  if (!isSameOriginWrite(request)) {
+    return feedsJson({ error: "cross-origin request rejected" }, 403);
+  }
+
+  const declaredLength = Number(request.headers.get("content-length") ?? "");
+  if (
+    Number.isFinite(declaredLength) &&
+    declaredLength > MAX_OPML_BYTES + 1024
+  ) {
+    return feedsJson({ error: "OPML file too large" }, 413);
+  }
+  const text = await request.text();
+  if (new TextEncoder().encode(text).length > MAX_OPML_BYTES) {
+    return feedsJson({ error: "OPML file too large" }, 413);
+  }
+
+  let entries: Array<{ url: string; title: string }>;
+  try {
+    entries = parseOpmlFeeds(text);
+  } catch (error) {
+    return feedsJson(
+      { error: errorMessage(error), reason: "invalid_opml" },
+      400,
+    );
+  }
+
+  const existing = await repo.listFeeds();
+  const known = new Set(existing.map((feed) => feed.url));
+  const toAdd: Array<{ url: string; title: string; siteUrl: string }> = [];
+  let duplicates = 0;
+  let skipped = 0;
+  for (const entry of entries) {
+    if (known.has(entry.url)) {
+      duplicates += 1;
+      continue;
+    }
+    if (existing.length + toAdd.length >= MAX_FEEDS_PER_INSTANCE) {
+      skipped += 1;
+      continue;
+    }
+    toAdd.push({
+      url: entry.url,
+      title: entry.title,
+      siteUrl: feedSiteUrlFromUrl(entry.url),
+    });
+  }
+
+  const created = await repo.addFeeds(toAdd);
+  for (const feed of created) {
+    await enqueueFeedRefresh(env, feed.id);
+  }
+  return feedsJson({
+    added: created.length,
+    duplicates,
+    skipped,
+    cap: MAX_FEEDS_PER_INSTANCE,
+    feeds: [...existing, ...created].map(feedToJson),
+  });
+}
+
+async function handleDiscoverFeed(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const allowed = await takeRateLimit(
+    caches.default,
+    requestClientIp(request),
+    {
+      namespace: "feeds-discover",
+      limit: FEEDS_DISCOVERY_RATE_LIMIT_PER_MINUTE,
+    },
+  );
+  if (!allowed) {
+    return feedsJson({ error: "too many discovery requests" }, 429);
+  }
+  if (!isSameOriginWrite(request)) {
+    return feedsJson({ error: "cross-origin request rejected" }, 403);
+  }
+  const body = await readLimitedJsonBody(request);
+  if (!body) return feedsJson({ error: "invalid JSON body" }, 400);
+  const url = normalizeFeedUrl(typeof body.url === "string" ? body.url : "");
+  if (!url) {
+    return feedsJson({ error: "invalid URL", reason: "invalid_url" }, 400);
+  }
+
+  let fetched: FeedFetchOutcome;
+  try {
+    fetched = await fetchFeedUrl(url, {
+      headers: {
+        Accept:
+          "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/html;q=0.9, */*;q=0.5",
+        "User-Agent": loadConfig(env).userAgent,
+      },
+      signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
+    });
+  } catch {
+    return feedsJson(
+      { error: "could not fetch the URL", reason: "fetch_failed" },
+      502,
+    );
+  }
+  const { response, finalUrl } = fetched;
+  if (!response.ok) {
+    return feedsJson(
+      { error: `upstream returned ${response.status}`, reason: "upstream_error" },
+      502,
+    );
+  }
+  const contentType = response.headers.get("content-type") ?? "";
+  const document = await readLimitedText(response, MAX_DISCOVERY_BYTES);
+  if (looksLikeFeedDocument(contentType, document)) {
+    return feedsJson({
+      feeds: [{ url: finalUrl, title: "", type: "feed" }],
+    });
+  }
+  if (
+    contentType.toLowerCase().includes("html") ||
+    /<!doctype html|<html[\s>]/i.test(document.slice(0, 2048))
+  ) {
+    return feedsJson({ feeds: discoverFeedLinks(document, finalUrl) });
+  }
+  return feedsJson({ feeds: [] });
+}
+
+async function handleRemoveFeed(
+  request: Request,
+  repo: D1Repository,
+  feedId: number,
+): Promise<Response> {
+  const allowed = await takeRateLimit(
+    caches.default,
+    requestClientIp(request),
+    {
+      namespace: "feeds-write",
+      limit: FEEDS_WRITE_RATE_LIMIT_PER_MINUTE,
+    },
+  );
+  if (!allowed) {
+    return feedsJson({ error: "too many feed changes" }, 429);
+  }
+  if (!isSameOriginWrite(request)) {
+    return feedsJson({ error: "cross-origin request rejected" }, 403);
+  }
+  const removed = await repo.removeFeed(feedId);
+  if (!removed) return new Response("not found", { status: 404 });
+  return feedsJson({ ok: true, id: feedId });
+}
+
+async function readLimitedJsonBody(
+  request: Request,
+): Promise<Record<string, unknown> | null> {
+  const declaredLength = Number(request.headers.get("content-length") ?? "");
+  if (
+    Number.isFinite(declaredLength) &&
+    declaredLength > FEEDS_BODY_LIMIT_BYTES
+  ) {
+    return null;
+  }
+  const text = await request.text();
+  if (new TextEncoder().encode(text).length > FEEDS_BODY_LIMIT_BYTES) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Enqueues a one-off refresh for a freshly added feed. The queue consumer
+ * keeps the one-source-per-invocation CPU budget and retry semantics; a
+ * send failure only delays the feed's first fetch to the next cron run. */
+async function enqueueFeedRefresh(env: Env, feedId: number): Promise<void> {
+  try {
+    await env.REFRESH_QUEUE.send({
+      version: REFRESH_MESSAGE_VERSION,
+      source: `feed:${feedId}`,
+      runId: Date.now(),
+      weekly: false,
+    });
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "feed_refresh_enqueue_failed",
+        feed_id: feedId,
+        error: errorMessage(error),
+      }),
+    );
+  }
+}
+
 function normalizeSource(raw: string): string {
   const trimmed = raw.trim();
   if (trimmed === "" || trimmed === "all") return "all";
-  return KNOWN_SOURCES.has(trimmed) ? trimmed : "all";
+  return isKnownSourceKey(trimmed) ? trimmed : "all";
 }
 
 function normalizeSourceList(raw: string): string[] {
@@ -2114,6 +2536,7 @@ function normalizeProtocolAction(raw: string | null): {
 
 function buildSourceFilters(
   current: string,
+  sources: Source[],
   staleSources: ReadonlySet<string> = new Set(),
 ) {
   const defs = [
@@ -2122,21 +2545,11 @@ function buildSourceFilters(
       label: "For You",
       iconPath: undefined as string | undefined,
     },
-    {
-      key: "hackernews",
-      label: "Hacker News",
-      iconPath: "/static/source-icons/hackernews.svg",
-    },
-    {
-      key: "github",
-      label: "GitHub Trending",
-      iconPath: "/static/source-icons/github.svg",
-    },
-    {
-      key: "huggingface",
-      label: "Hugging Face Trending Papers",
-      iconPath: "/static/source-icons/huggingface.svg",
-    },
+    ...sources.map((source) => ({
+      key: source.key(),
+      label: source.label(),
+      iconPath: sourceIconPath(source.key()),
+    })),
   ];
   return defs.map((item) => ({
     ...item,
@@ -2145,28 +2558,53 @@ function buildSourceFilters(
   }));
 }
 
-function buildEmptyMessage(source: string, searchQuery: string): string {
+/** Filter-bar icon per source; user feeds share a generic feed glyph. */
+function sourceIconPath(key: string): string | undefined {
+  switch (key) {
+    case "hackernews":
+      return "/static/source-icons/hackernews.svg";
+    case "github":
+      return "/static/source-icons/github.svg";
+    case "huggingface":
+      return "/static/source-icons/huggingface.svg";
+    default:
+      return key.startsWith("feed:")
+        ? "/static/source-icons/rss.svg"
+        : undefined;
+  }
+}
+
+/** The registry handed to the client so it can rebuild the filter bar and
+ * Settings source toggles without a second request (app.js reads it from
+ * body[data-source-registry]). */
+function sourceRegistry(sources: Source[]) {
+  return sources.map((source) => ({
+    key: source.key(),
+    label: source.label(),
+    iconPath: sourceIconPath(source.key()),
+  }));
+}
+
+function buildEmptyMessage(
+  source: string,
+  searchQuery: string,
+  sources: Source[],
+): string {
   if (searchQuery !== "") {
     return source !== "" && source !== "all"
-      ? `No matches found in ${sourceLabel(source)}. Try a different query.`
+      ? `No matches found in ${sourceLabel(source, sources)}. Try a different query.`
       : "No matches found. Try a different query.";
   }
   return source !== "" && source !== "all"
-    ? `No items found in ${sourceLabel(source)} right now.`
+    ? `No items found in ${sourceLabel(source, sources)} right now.`
     : "No items yet. The scheduler will populate the feed automatically.";
 }
 
-function sourceLabel(source: string): string {
-  switch (source) {
-    case "hackernews":
-      return "Hacker News";
-    case "github":
-      return "GitHub Trending";
-    case "huggingface":
-      return "Hugging Face Trending Papers";
-    default:
-      return "this source";
-  }
+function sourceLabel(source: string, sources: Source[]): string {
+  return (
+    sources.find((candidate) => candidate.key() === source)?.label() ??
+    "this source"
+  );
 }
 
 function parsePositiveInt(raw: string | null, fallback: number): number {

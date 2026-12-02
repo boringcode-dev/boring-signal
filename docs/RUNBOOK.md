@@ -6,14 +6,14 @@ Cloudflare Workers Free caps CPU time per invocation tightly enough that fetchin
 
 ```
 scheduled()
-        │  env.REFRESH_QUEUE.send() × 3
+        │  env.REFRESH_QUEUE.send() × (3 built-ins + enabled user feeds)
         ▼
 boring-signal-refresh (Queue, max_batch_size = 1)
         │  one consumer invocation per source
         ▼
-refreshOne(hackernews | github | huggingface)
+refreshOne(hackernews | github | huggingface | feed:<id>)
         │
-        ├─ success ──────────────► sync_state updated
+        ├─ success (or 304) ────► sync_state updated
         └─ failure ── retry (30s) ─► attempt 3 ─► boring-signal-refresh-dlq
 ```
 
@@ -26,11 +26,12 @@ The manual `POST /api/refresh` path is still synchronous and still uses the `X-R
 
 ```
 POST /api/refresh
-        │  env.SELF.fetch() × 3, one per source, via the service binding
+        │  env.SELF.fetch() × (3 + enabled user feeds), one per source
         ▼
 POST /internal/refresh/hackernews    ─┐
 POST /internal/refresh/github         │  each gated by X-Refresh-Secret,
-POST /internal/refresh/huggingface    ─┘  then the per-source refresh lock
+POST /internal/refresh/huggingface    ├  then the per-source refresh lock
+POST /internal/refresh/feed/2         ─┘  (built-in keys or feed/:id)
 ```
 
 This preserves per-source fault isolation: one source's failure updates only that source's `sync_state` row and never wipes its existing `items` rows.
@@ -92,9 +93,69 @@ New migrations go in `platforms/cloudflare/migrations/` as `NNNN_description.sql
 - Triggers keep the index in sync through normal refreshes and prunes. If the index is ever suspected of drift, `INSERT INTO items_fts(items_fts) VALUES ('integrity-check')` reports corruption; the rebuild command above repairs it. Never update an external-content FTS row in place — the update trigger deliberately deletes the old row first (`SQLITE_CORRUPT_VTAB` otherwise).
 - A hybrid/semantic search that degraded logs `search_degraded` once per cache miss with `mode`, the served `ranking`, each retriever's status (`ok`/`empty`/`unavailable`/`skipped`), and any `failures` classified as `fts` (FTS5/D1 lexical), `ai` (embedder), or `d1` (ranking-pool read). Queries themselves are not logged. `search_rate_limited` means the embedding bucket was empty and the request degraded to lexical rather than failing.
 
+## Custom RSS/Atom feeds
+
+User feeds are rows in `feeds` (migration `0009_issue39_feeds.sql`). Each
+enabled row is a `feed:<id>` source in the registry; built-in health surfaces
+(`/healthz`, `/status`) deliberately exclude them, so a broken user feed never
+shows up as a built-in incident. The cap is 20 feeds per instance.
+
+```bash
+# List feeds with per-feed status (no caching)
+curl -s https://signal.boringcode.dev/api/feeds
+
+# Add a feed (site URLs work after discovery; see /api/feeds/discover)
+curl -s -X POST https://signal.boringcode.dev/api/feeds \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://blog.cloudflare.com/rss/"}'
+
+# Import an OPML file
+curl -s -X POST https://signal.boringcode.dev/api/feeds/opml \
+  --data-binary @subscriptions.opml
+
+# Force one feed's refresh (internal route; requires the refresh secret)
+curl -s -X POST https://signal.boringcode.dev/internal/refresh/feed/2 \
+  -H "X-Refresh-Secret: $REFRESH_SECRET"
+```
+
+Interpreting `GET /api/feeds`:
+
+- `last_fetched_at` — last successful fetch, including a `304` (snapshot
+  unchanged). `etag`/`last_modified` on the row are what the next conditional
+  request sends.
+- `last_error` — the latest refresh failure (truncated to 500 characters and
+  classified in `sync_state.last_error_kind` like a built-in source). A feed
+  with `last_error` keeps its previous items; nothing is deleted.
+- `enabled` — disabled feeds stay stored but are not enqueued, fetched, or
+  listed as source filters. Flip it directly when a feed should stop:
+  `UPDATE feeds SET enabled = 0 WHERE id = ?`.
+
+Deleting a feed (`DELETE /api/feeds/:id`) removes its `items`, `sync_state`,
+and refresh-lock rows in the same D1 batch as the feed row. A queued refresh
+message for a just-deleted feed is dead-lettered as `invalid_message` on the
+next delivery; that is expected.
+
+Common failures:
+
+- `invalid feed URL` (400) — the URL failed the public-http(s) policy (private
+  host, credentials, or non-standard port). Feed and discovery URLs are
+  fetched server-side, so they deliberately share the article-preview SSRF
+  rules.
+- `upstream returned <status>` / timeouts — check the feed URL in a browser;
+  a message dead-letters after 3 deliveries, and the next hourly run retries.
+  hnrss.org, for example, occasionally needs more than one attempt from
+  Cloudflare's egress.
+- `could not parse feed…` in `last_error` — the URL returned HTML or a
+  non-feed XML document. Re-run discovery against the site URL to find the
+  actual `application/rss+xml`/`application/atom+xml` link.
+- Duplicate items across refreshes should not happen: each item's
+  `external_id` is a stable hash of its guid (or link), so upserts hit the
+  same row even when a long guid exceeds the permalink route's 200-character
+  limit.
+
 ## Published feeds, permalinks, and WebSub
 
-`GET /feed.xml` (RSS 2.0), `GET /feed.atom` (Atom 1.0), and `GET /feed.json` (JSON Feed 1.1) publish the stored feed; `/feed/<source>.xml|.atom|.json` scopes a single source (`hackernews`, `github`, `huggingface`). Each item's GUID is its server-rendered permalink at `/item/<source>/<external_id>`, which returns canonical, Open Graph, and schema.org JSON-LD metadata. Feeds and permalinks serve only stored D1 rows.
+`GET /feed.xml` (RSS 2.0), `GET /feed.atom` (Atom 1.0), and `GET /feed.json` (JSON Feed 1.1) publish the stored feed; `/feed/<source>.xml|.atom|.json` scopes a single source (`hackernews`, `github`, `huggingface`, or `feed:<id>` for a user feed). Each item's GUID is its server-rendered permalink at `/item/<source>/<external_id>`, which returns canonical, Open Graph, and schema.org JSON-LD metadata. Feeds and permalinks serve only stored D1 rows.
 
 **Conditional requests and caching.** `ETag` and `Last-Modified` come from `sync_state.last_success_at` for the feed's scope (the latest success across sources for the combined feeds). A conditional request that matches returns `304` before any item query runs. The Cache API copy is keyed on the same refresh stamp plus origin, format, scope, `APP_VERSION`, and hub flag, so a successful refresh invalidates it; the 300-second TTL is only a backstop. Local `wrangler dev` pins `APP_VERSION` to `dev` and skips the feed cache (the Cache API is a no-op locally anyway), but ETag/304 still work.
 

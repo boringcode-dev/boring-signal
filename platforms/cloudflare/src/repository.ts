@@ -9,6 +9,8 @@
 import type {
   DigestRecord,
   FeedItem,
+  FeedRecord,
+  FeedRefreshState,
   FeedSort,
   ItemStatObservation,
   SourceErrorKind,
@@ -82,6 +84,21 @@ interface ClientStateRow {
   updated_at: string;
   created_at: string;
 }
+
+interface FeedRow {
+  id: number;
+  url: string;
+  title: string;
+  site_url: string;
+  etag: string | null;
+  last_modified: string | null;
+  enabled: number;
+  last_fetched_at: string | null;
+  last_error: string | null;
+}
+
+const FEED_COLUMNS =
+  "id, url, title, site_url, etag, last_modified, enabled, last_fetched_at, last_error";
 
 export interface ClientStateRecord {
   keyHash: string;
@@ -229,6 +246,29 @@ export class D1Repository implements FeedRepository {
       );
     }
     return statements;
+  }
+
+  /** A 304 advances the success stamp and resets the failure streak without
+   * touching items or item_count (see core/service.ts refreshOne). */
+  async recordNotModified(
+    source: string,
+    fetchedAtIso: string,
+  ): Promise<void> {
+    await this.db
+      .prepare(
+        `
+      INSERT INTO sync_state (source, last_attempt_at, last_success_at, last_error, last_error_kind, consecutive_failures, item_count)
+      VALUES (?, ?, ?, NULL, NULL, 0, 0)
+      ON CONFLICT(source) DO UPDATE SET
+        last_attempt_at = excluded.last_attempt_at,
+        last_success_at = excluded.last_success_at,
+        last_error = NULL,
+        last_error_kind = NULL,
+        consecutive_failures = 0
+    `,
+      )
+      .bind(source, fetchedAtIso, fetchedAtIso)
+      .run();
   }
 
   async recordFailure(
@@ -1003,6 +1043,107 @@ export class D1Repository implements FeedRepository {
     }
     return out;
   }
+
+  async listFeeds(): Promise<FeedRecord[]> {
+    const { results } = await this.db
+      .prepare(`SELECT ${FEED_COLUMNS} FROM feeds ORDER BY id ASC`)
+      .all<FeedRow>();
+    return results.map(rowToFeedRecord);
+  }
+
+  async addFeeds(
+    feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
+  ): Promise<FeedRecord[]> {
+    if (feeds.length === 0) return [];
+    const existing = await this.db
+      .prepare(`SELECT ${FEED_COLUMNS} FROM feeds`)
+      .all<FeedRow>();
+    const known = new Set(existing.results.map((row) => row.url));
+    const toInsert = feeds.filter((feed) => !known.has(feed.url));
+    if (toInsert.length === 0) return [];
+
+    // One batch keeps an OPML import to a single D1 round trip; OR IGNORE
+    // absorbs a concurrent insert of the same URL.
+    await this.db.batch(
+      toInsert.map((feed) =>
+        this.db
+          .prepare(
+            `INSERT OR IGNORE INTO feeds (url, title, site_url) VALUES (?, ?, ?)`,
+          )
+          .bind(feed.url, feed.title, feed.siteUrl),
+      ),
+    );
+    const createdUrls = new Set(toInsert.map((feed) => feed.url));
+    const after = await this.db
+      .prepare(`SELECT ${FEED_COLUMNS} FROM feeds`)
+      .all<FeedRow>();
+    return after.results
+      .filter((row) => createdUrls.has(row.url))
+      .map(rowToFeedRecord);
+  }
+
+  async removeFeed(id: number): Promise<boolean> {
+    const source = `feed:${id}`;
+    const results = await this.db.batch([
+      this.db.prepare(`DELETE FROM items WHERE source = ?`).bind(source),
+      this.db.prepare(`DELETE FROM sync_state WHERE source = ?`).bind(source),
+      this.db.prepare(`DELETE FROM refresh_locks WHERE source = ?`).bind(source),
+      this.db.prepare(`DELETE FROM feeds WHERE id = ?`).bind(id),
+    ]);
+    // meta.changes of the feeds delete: 0 when the id never existed.
+    return ((results[3]?.meta.changes as number | undefined) ?? 0) > 0;
+  }
+
+  async saveFeedRefresh(
+    feedId: number,
+    state: FeedRefreshState,
+  ): Promise<void> {
+    if (!state.ok) {
+      await this.db
+        .prepare(`UPDATE feeds SET last_error = ? WHERE id = ?`)
+        .bind((state.error ?? "refresh failed").slice(0, 500), feedId)
+        .run();
+      return;
+    }
+    await this.db
+      .prepare(
+        `
+      UPDATE feeds SET
+        last_fetched_at = ?,
+        last_error = NULL,
+        etag = coalesce(?, etag),
+        last_modified = coalesce(?, last_modified),
+        title = CASE WHEN ? <> '' THEN ? ELSE title END,
+        site_url = CASE WHEN ? <> '' THEN ? ELSE site_url END
+      WHERE id = ?
+    `,
+      )
+      .bind(
+        state.attemptedAtIso,
+        state.etag ?? null,
+        state.lastModified ?? null,
+        state.title ?? "",
+        state.title ?? "",
+        state.siteUrl ?? "",
+        state.siteUrl ?? "",
+        feedId,
+      )
+      .run();
+  }
+}
+
+function rowToFeedRecord(row: FeedRow): FeedRecord {
+  return {
+    id: row.id,
+    url: row.url,
+    title: row.title,
+    siteUrl: row.site_url,
+    etag: row.etag ?? undefined,
+    lastModified: row.last_modified ?? undefined,
+    enabled: row.enabled !== 0,
+    lastFetchedAt: row.last_fetched_at ?? undefined,
+    lastError: row.last_error ?? undefined,
+  };
 }
 
 /** Shared row mapping for the digest reads. Returns null for a row whose

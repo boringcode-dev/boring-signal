@@ -37,7 +37,8 @@ export function parseFeedPath(pathname: string): FeedRoute | null {
   } catch {
     return null;
   }
-  if (!/^[a-z0-9_-]+$/i.test(source)) return null;
+  // Colons allow user-feed keys ("feed:12") in /feed/feed:12.xml.
+  if (!/^[a-z0-9_:-]+$/i.test(source)) return null;
   return { format, source };
 }
 
@@ -72,7 +73,8 @@ export function parseItemPath(pathname: string): ItemRoute | null {
   } catch {
     return null;
   }
-  if (!/^[a-z0-9_-]+$/i.test(source)) return null;
+  // Colons allow user-feed keys ("feed:12") in /item/feed:12/:id.
+  if (!/^[a-z0-9_:-]+$/i.test(source)) return null;
   if (externalId.length === 0 || externalId.length > 200) return null;
   if (/[\u0000-\u001f\u007f]/.test(externalId)) return null;
   if (externalId === "." || externalId === "..") return null;
