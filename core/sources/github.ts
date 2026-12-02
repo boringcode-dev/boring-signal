@@ -7,7 +7,6 @@ import { parseHtmlDocument, type HtmlElement } from "./dom.ts";
 import type { Source } from "./index.ts";
 import {
   cleanString,
-  extractInt,
   getWithRetry,
   HttpError,
   parseDigits,
@@ -15,7 +14,6 @@ import {
 } from "./util.ts";
 
 const HOMEPAGE_URL = "https://github.com/trending";
-const STARS_TODAY_PATTERN = /(\d[\d,]*)\s+stars today/;
 
 export const gitHubTrendingSource: Source = {
   key: () => "github",
@@ -62,14 +60,11 @@ export function parseGitHubTrending(html: string): FeedItem[] {
     const forks = parseDigits(
       textOf(article.querySelector('a[href$="/forks"]')),
     );
-    const articleText = textOf(article).split(/\s+/).filter(Boolean).join(" ");
-    const starsToday = extractInt(articleText, STARS_TODAY_PATTERN);
 
     const metadata: Record<string, unknown> = {};
     if (language !== undefined) metadata.language = language;
     if (stars !== undefined) metadata.total_stars = stars;
     if (forks !== undefined) metadata.forks = forks;
-    if (starsToday !== undefined) metadata.stars_today = starsToday;
 
     items.push({
       source: "github",
@@ -77,7 +72,7 @@ export function parseGitHubTrending(html: string): FeedItem[] {
       title: repoPath,
       url: resolveGitHubUrl(href),
       summary: description,
-      score: starsToday,
+      score: stars,
       sourceRank: i + 1,
       metadata,
     });

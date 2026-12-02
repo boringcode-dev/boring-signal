@@ -37,6 +37,7 @@
     huggingface: "/static/source-icons/huggingface.svg",
   };
   const filterNav = document.querySelector("[data-filter-nav]");
+  const sortToggle = document.querySelector("[data-sort-toggle]");
   const controlsRow = document.querySelector("[data-controls-row]");
   const configOpenButton = document.querySelector("[data-source-config-open]");
   const configDialog = document.querySelector("[data-source-config-dialog]");
@@ -251,6 +252,7 @@
     initialView === "saved"
       ? "saved"
       : cardsGrid?.dataset.currentSource || "all";
+  let activeSort = cardsGrid?.dataset.sort === "momentum" ? "momentum" : "date";
   let selectedSources = loadSelectedSources();
   let uiDensity = loadUIDensity();
   let themePreference = loadThemePreference();
@@ -373,9 +375,29 @@
             </li>`;
   };
 
+  const signedCount = (value) => (value > 0 ? `+${value}` : String(value));
+
+  const momentumBadgeTemplate = (momentum) => {
+    if (!momentum) return "";
+    const visible = [];
+    const titleParts = [];
+    if (momentum.d24 != null) {
+      visible.push(`${signedCount(momentum.d24)}/24h`);
+      titleParts.push(`${signedCount(momentum.d24)} in 24h`);
+    }
+    if (momentum.d7d != null) {
+      visible.push(`${signedCount(momentum.d7d)}/7d`);
+      titleParts.push(`${signedCount(momentum.d7d)} in 7d`);
+    }
+    if (visible.length === 0) return "";
+    const title = `Star momentum: ${titleParts.join(", ")}`;
+    return `<span class="item-momentum" title="${escapeAttr(title)}">Δ ${escapeAttr(visible.join(" · "))}</span>`;
+  };
+
   const cardTemplate = (item) => {
     const duplicates = Array.isArray(item.duplicates) ? item.duplicates : [];
     const alsoOn = Array.isArray(item.also_on) ? item.also_on : [];
+    const momentumBadge = momentumBadgeTemplate(item.momentum);
     const clusterTitle = clusterToggleTitle(alsoOn, duplicates.length);
     const clusterToggle =
       duplicates.length > 0
@@ -395,7 +417,7 @@
         <a href="${escapeAttr(item.url || "#")}" target="_blank" rel="noreferrer">${escapeHtml(item.title || "")}</a>
       </h2>
       ${item.brief ? `<p class="item-brief"${item.brief_prefix ? ` data-brief-prefix="${escapeAttr(item.brief_prefix)}"` : ""}${item.brief_suffix ? ` data-brief-suffix="${escapeAttr(item.brief_suffix)}"` : ""}${item.brief_date_iso ? ` data-brief-date-iso="${escapeAttr(item.brief_date_iso)}" data-brief-date-kind="${escapeAttr(item.brief_date_kind || "")}"` : ""}><span class="item-brief-text">${escapeHtml(item.brief)}</span></p>` : ""}
-      <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeAttr(item.source || "")}" src="${escapeAttr(sourceIconPaths[item.source] || "")}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(item.host || hostLabel(item.url || ""))}</span>${clusterToggle}<span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false">${bookmarkIcons}</button><button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog">${moreIcon}</button></span></p>${clusterPanel}
+      <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeAttr(item.source || "")}" src="${escapeAttr(sourceIconPaths[item.source] || "")}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(item.host || hostLabel(item.url || ""))}</span>${momentumBadge}${clusterToggle}<span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false">${bookmarkIcons}</button><button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog">${moreIcon}</button></span></p>${clusterPanel}
     </article>
   `;
   };
@@ -1094,6 +1116,18 @@
     );
   }
 
+  function renderSortToggle() {
+    if (!sortToggle) return;
+    const active = activeSort === "momentum";
+    sortToggle.classList.toggle("is-active", active);
+    sortToggle.setAttribute("aria-pressed", String(active));
+    const label = active
+      ? "Sorted by momentum — switch to latest"
+      : "Sort by momentum";
+    sortToggle.setAttribute("aria-label", label);
+    sortToggle.setAttribute("title", label);
+  }
+
   function renderFilters() {
     if (!filterNav) return;
     const keys = visibleFilterKeys();
@@ -1672,6 +1706,11 @@
       url.searchParams.set("q", activeQuery);
     } else {
       url.searchParams.delete("q");
+    }
+    if (activeSort === "momentum") {
+      url.searchParams.set("sort", "momentum");
+    } else {
+      url.searchParams.delete("sort");
     }
     history.replaceState({}, "", `${url.pathname}${url.search}`);
   };
@@ -3720,7 +3759,7 @@
       setFeedLoading(false);
       return;
     }
-    const personalize = shouldShowPersonalized();
+    const personalize = activeSort !== "momentum" && shouldShowPersonalized();
     const requestId = ++requestSequence;
     setFeedLoading(true, {
       mode: append ? "append" : "replace",
@@ -3760,6 +3799,9 @@
         }
         if (query) {
           url.searchParams.set("q", query);
+        }
+        if (activeSort === "momentum") {
+          url.searchParams.set("sort", "momentum");
         }
         response = await fetch(url.toString(), {
           headers: { Accept: "application/json" },
@@ -4693,6 +4735,20 @@
     });
   }
 
+  if (sortToggle) {
+    sortToggle.addEventListener("click", async () => {
+      if (activeFilter === "saved") return;
+      activeSort = activeSort === "momentum" ? "date" : "momentum";
+      renderSortToggle();
+      updateURL();
+      try {
+        await refetchCurrentView({ loadingMessage: "Sorting feed…" });
+      } catch (error) {
+        showToast("Failed to load feed", "error");
+      }
+    });
+  }
+
   if (configOpenButton) {
     configOpenButton.addEventListener("click", () => {
       openConfigDialog();
@@ -5160,7 +5216,7 @@
   localizeBriefDates();
   const shouldBootstrapRefetch =
     activeFilter === "saved" ||
-    shouldShowPersonalized() ||
+    (shouldShowPersonalized() && activeSort !== "momentum") ||
     (activeFilter === "all"
       ? selectedSources.length !== availableSources.length
       : !selectedSources.includes(activeFilter));
@@ -5170,6 +5226,7 @@
     updateURL();
   }
   renderFilters();
+  renderSortToggle();
   renderSearch();
   renderFeedBody();
   if (notificationsRoot) {

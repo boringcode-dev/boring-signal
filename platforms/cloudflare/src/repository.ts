@@ -9,6 +9,8 @@
 import type {
   DigestRecord,
   FeedItem,
+  FeedSort,
+  ItemStatObservation,
   SourceErrorKind,
   SourceHealthState,
   SyncState,
@@ -19,6 +21,10 @@ import {
   isSourceErrorKind,
   isSourceHealthState,
 } from "../../../core/health.ts";
+import {
+  MOMENTUM_HISTORY_WINDOW_MS,
+  momentumValue,
+} from "../../../core/momentum.ts";
 import { itemKey } from "../../../core/personalize/rank.ts";
 import {
   fetchedAtForView,
@@ -145,6 +151,14 @@ export class D1Repository implements FeedRepository {
       );
     });
     const clusterIds = distinctClusterIds(items);
+    const statStatements = this.statObservationStatements(
+      source,
+      fetchedAtIso,
+      items,
+    );
+    const pruneStats = this.db
+      .prepare(`DELETE FROM item_stats WHERE source = ? AND observed_at < ?`)
+      .bind(source, statsCutoffIso(fetchedAtIso));
 
     const upsertSyncState = this.db
       .prepare(
@@ -166,7 +180,34 @@ export class D1Repository implements FeedRepository {
       ...statements,
       upsertSyncState,
       ...(clusterIds.length > 0 ? [this.clusterSizeStatement(clusterIds)] : []),
+      ...statStatements,
+      pruneStats,
     ]);
+  }
+
+  /** One observation per tracked item for this refresh. The service derives
+   * deltas from earlier rows before saveSnapshot runs, so the row written
+   * here is the baseline future refreshes compare against. */
+  private statObservationStatements(
+    source: string,
+    observedAtIso: string,
+    items: FeedItem[],
+  ): D1PreparedStatement[] {
+    const insert = this.db.prepare(`
+      INSERT INTO item_stats (source, external_id, observed_at, value)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(source, external_id, observed_at) DO UPDATE SET
+        value = excluded.value
+    `);
+    const statements: D1PreparedStatement[] = [];
+    for (const item of items) {
+      const value = momentumValue(item);
+      if (value === undefined) continue;
+      statements.push(
+        insert.bind(source, item.externalId, observedAtIso, value),
+      );
+    }
+    return statements;
   }
 
   async recordFailure(
@@ -280,6 +321,7 @@ export class D1Repository implements FeedRepository {
     source: string,
     sources: string[],
     searchQuery: string,
+    sort: FeedSort = "date",
   ): Promise<FeedItem[]> {
     const { conditions, args } = sourceFilterClause(source, sources);
 
@@ -298,7 +340,7 @@ export class D1Repository implements FeedRepository {
     // paginate() treats a non-positive limit as "everything from offset";
     // SQLite's -1 LIMIT has the same meaning.
     const pageArgs = [limit > 0 ? limit : -1, Math.max(offset, 0)];
-    const orderBy = feedOrderBySql(source);
+    const orderBy = feedOrderBySql(source, sort);
 
     // Explicit source views keep every item, so the index-backed page query
     // reads only the requested rows.
@@ -337,7 +379,13 @@ export class D1Repository implements FeedRepository {
       .bind(...args, ...pageArgs)
       .all<ItemRow>();
     const survivors = results.map((row) => rowToFeedItem(row, source));
-    return this.attachClusterDuplicates(survivors, conditions, args, source);
+    return this.attachClusterDuplicates(
+      survivors,
+      conditions,
+      args,
+      source,
+      sort,
+    );
   }
 
   /** Attaches the hidden members of the page's clusters to their survivors,
@@ -348,6 +396,7 @@ export class D1Repository implements FeedRepository {
     conditions: string[],
     args: unknown[],
     viewSource: string,
+    sort: FeedSort,
   ): Promise<FeedItem[]> {
     const clusterIds = distinctClusterIds(survivors);
     if (clusterIds.length === 0) return survivors;
@@ -363,7 +412,7 @@ export class D1Repository implements FeedRepository {
           `
         SELECT ${ITEM_COLUMNS} FROM items
         WHERE cluster_id IN (${chunk.map(() => "?").join(",")})${filterSql}
-        ORDER BY ${feedOrderBySql(viewSource)}
+        ORDER BY ${feedOrderBySql(viewSource, sort)}
       `,
         )
         .bind(...chunk, ...args)
@@ -726,6 +775,41 @@ export class D1Repository implements FeedRepository {
     return out;
   }
 
+  async listItemStatHistory(
+    source: string,
+    externalIds: string[],
+    sinceIso: string,
+  ): Promise<Map<string, ItemStatObservation[]>> {
+    const out = new Map<string, ItemStatObservation[]>();
+    if (externalIds.length === 0) return out;
+    // D1 caps bound parameters per query; chunk the requested keys.
+    const chunkSize = 40;
+    for (let offset = 0; offset < externalIds.length; offset += chunkSize) {
+      const chunk = externalIds.slice(offset, offset + chunkSize);
+      const { results } = await this.db
+        .prepare(
+          `
+        SELECT external_id, observed_at, value FROM item_stats
+        WHERE source = ? AND observed_at >= ?
+          AND external_id IN (${chunk.map(() => "?").join(",")})
+        ORDER BY observed_at ASC
+      `,
+        )
+        .bind(source, sinceIso, ...chunk)
+        .all<{ external_id: string; observed_at: string; value: number }>();
+      for (const row of results) {
+        const history = out.get(row.external_id);
+        const observation = { observedAt: row.observed_at, value: row.value };
+        if (history) {
+          history.push(observation);
+        } else {
+          out.set(row.external_id, [observation]);
+        }
+      }
+    }
+    return out;
+  }
+
   async updateItemClusters(
     assignments: ReadonlyArray<{
       source: string;
@@ -889,17 +973,40 @@ function rowToDigestRecord(row: DigestRow): DigestRecord | null {
 }
 
 /**
- * SQL equivalent of core/sources/listInMemory.ts's sortFeedItems, for the
- * view `viewSource` selects: the explicit GitHub view dates a card by
- * last_seen_at, every other view by first_seen_at. The non-GitHub clause is
- * byte-for-byte the expression order of idx_items_feed_order
- * (migrations/0001_init.sql), so the planner can satisfy ORDER BY with that
- * index; keep the two in sync.
+ * SQL equivalent of core/sources/listInMemory.ts's sortFeedItems. The date
+ * order dates a card by last_seen_at in the explicit GitHub view and by
+ * first_seen_at everywhere else; its non-GitHub clause is byte-for-byte the
+ * expression order of idx_items_feed_order (migrations/0001_init.sql), so the
+ * planner can satisfy ORDER BY with that index; keep the two in sync.
+ * Momentum prepends the velocity expression (see momentumRankValue) and then
+ * falls back to the same date order.
  */
-export function feedOrderBySql(viewSource: string): string {
-  return viewSource.trim().toLowerCase() === "github"
-    ? "coalesce(published_at, last_seen_at) DESC, last_seen_at DESC, source_rank ASC, source ASC, external_id ASC"
-    : "coalesce(published_at, first_seen_at) DESC, first_seen_at DESC, source_rank ASC, source ASC, external_id ASC";
+export function feedOrderBySql(
+  viewSource: string,
+  sort: FeedSort = "date",
+): string {
+  const dateOrder =
+    viewSource.trim().toLowerCase() === "github"
+      ? "coalesce(published_at, last_seen_at) DESC, last_seen_at DESC, source_rank ASC, source ASC, external_id ASC"
+      : "coalesce(published_at, first_seen_at) DESC, first_seen_at DESC, source_rank ASC, source ASC, external_id ASC";
+  if (sort !== "momentum") return dateOrder;
+  // Must stay in sync with momentumRankValue() in core/momentum.ts: velocity
+  // desc, then the same date tiebreak. The JSON1 expression is evaluated per
+  // row, so the momentum view intentionally gives up an index-only scan.
+  return `coalesce(CASE
+      WHEN source = 'github' THEN json_extract(metadata_json, '$.star_velocity')
+      WHEN source = 'hackernews' THEN json_extract(metadata_json, '$.points_velocity')
+    END, 0) DESC, ${dateOrder}`;
+}
+
+/** Oldest observation kept after each save. The extra day past the 7-day
+ * window absorbs hourly refresh jitter so the 7d baseline always exists. */
+function statsCutoffIso(observedAtIso: string): string {
+  const observedAt = Date.parse(observedAtIso);
+  const cutoff = Number.isNaN(observedAt)
+    ? Date.now() - MOMENTUM_HISTORY_WINDOW_MS
+    : observedAt - MOMENTUM_HISTORY_WINDOW_MS;
+  return new Date(cutoff).toISOString();
 }
 
 /** Splits an `itemKey()` ("source externalId") back into its parts. */

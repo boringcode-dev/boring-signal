@@ -9,6 +9,7 @@ import type {
   DigestBulletView,
   DuplicateView,
   ErrorView,
+  FeedSort,
 } from "./domain.ts";
 
 export interface SourceFilterView {
@@ -28,6 +29,7 @@ export interface PageData {
   currentSource: string;
   searchQuery: string;
   searchOpen: boolean;
+  sort: FeedSort;
   emptyMessage: string;
   pageSize: number;
   hasNext: boolean;
@@ -191,6 +193,28 @@ function renderThemeOption(choice: ThemeChoice, checked: boolean): string {
             </label>`;
 }
 
+function renderMomentumBadge(card: CardView): string {
+  const momentum = card.momentum;
+  if (!momentum) return "";
+  const visible: string[] = [];
+  const titleParts: string[] = [];
+  if (momentum.d24 != null) {
+    visible.push(`${formatSigned(momentum.d24)}/24h`);
+    titleParts.push(`${formatSigned(momentum.d24)} in 24h`);
+  }
+  if (momentum.d7d != null) {
+    visible.push(`${formatSigned(momentum.d7d)}/7d`);
+    titleParts.push(`${formatSigned(momentum.d7d)} in 7d`);
+  }
+  if (visible.length === 0) return "";
+  const title = `Star momentum: ${titleParts.join(", ")}`;
+  return `<span class="item-momentum" title="${escapeHtml(title)}">Δ ${escapeHtml(visible.join(" · "))}</span>`;
+}
+
+function formatSigned(value: number): string {
+  return value > 0 ? `+${value}` : String(value);
+}
+
 function renderCard(card: CardView): string {
   const briefAttrs = [
     card.briefPrefix
@@ -222,17 +246,22 @@ function renderCard(card: CardView): string {
             ${duplicates.map(renderDuplicate).join("\n            ")}
           </ul>`
       : "";
+  const momentumBadge = renderMomentumBadge(card);
   return `
         <article class="item-card" data-source="${escapeHtml(card.source)}" data-comments-url="${escapeHtml(card.commentsUrl ?? "")}">
           <h2 class="item-title">
             <span class="item-index">${card.index}.</span>
             <a href="${escapeHtml(card.url)}" target="_blank" rel="noreferrer">${escapeHtml(card.title)}</a>
           </h2>${briefBlock}
-          <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeHtml(card.source)}" src="${escapeHtml(sourceIconPath(card.source))}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(card.host)}</span>${clusterToggle}<span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false"><svg class="bookmark-icon bookmark-icon--outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="bookmark-icon bookmark-icon--filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="currentColor"/></svg></button>${moreAction}</span></p>${clusterPanel}
+          <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeHtml(card.source)}" src="${escapeHtml(sourceIconPath(card.source))}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(card.host)}</span>${momentumBadge}${clusterToggle}<span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false"><svg class="bookmark-icon bookmark-icon--outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="bookmark-icon bookmark-icon--filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="currentColor"/></svg></button>${moreAction}</span></p>${clusterPanel}
         </article>`;
 }
 
 export function renderIndexPage(data: PageData): string {
+  const sortActive = data.sort === "momentum";
+  const sortToggleLabel = sortActive
+    ? "Sorted by momentum — switch to latest"
+    : "Sort by momentum";
   const searchOpenClass = data.searchOpen ? " is-search-active" : "";
   const searchFormOpenClass = data.searchOpen ? " is-open" : "";
   const searchToggleActiveClass = data.searchOpen ? " is-active" : "";
@@ -373,6 +402,9 @@ export function renderIndexPage(data: PageData): string {
           <nav class="segmented" data-filter-nav aria-label="Source filters">
             ${data.sourceFilters.map(renderFilterButton).join("\n            ")}
           </nav>
+          <button class="filter-button filter-button--sort${sortActive ? " is-active" : ""}" type="button" data-sort-toggle aria-pressed="${sortActive ? "true" : "false"}" aria-label="${escapeHtml(sortToggleLabel)}" title="${escapeHtml(sortToggleLabel)}">
+            <span class="filter-label">Momentum</span>
+          </button>
         </div>
         <div class="search-cluster">
           <form class="search-form${searchFormOpenClass}" data-search-form role="search" method="get" action="/">
@@ -706,7 +738,7 @@ ${errorsBlock}
         Personalized by AI
       </p>
       <p class="sr-only" data-feed-status role="status" aria-live="polite"></p>
-      <section class="cards-grid${cardsHiddenClass}" data-card-grid data-current-source="${escapeHtml(data.currentSource)}" data-page-size="${data.pageSize}" data-has-next="${data.hasNext ? "true" : "false"}" aria-busy="false">
+      <section class="cards-grid${cardsHiddenClass}" data-card-grid data-current-source="${escapeHtml(data.currentSource)}" data-page-size="${data.pageSize}" data-has-next="${data.hasNext ? "true" : "false"}" data-sort="${escapeHtml(data.sort)}" aria-busy="false">
         ${data.cards.map(renderCard).join("\n        ")}
       </section>
 

@@ -3,7 +3,7 @@
 // served by the [assets] binding before any request reaches fetch() below
 // — see wrangler.toml and docs/RUNBOOK.md.
 
-import type { RefreshOutcome } from "../../../core/domain.ts";
+import type { FeedSort, RefreshOutcome } from "../../../core/domain.ts";
 import {
   buildCards,
   buildErrors,
@@ -431,6 +431,7 @@ async function handleHome(
   const searchQuery = normalizeSearchQuery(
     url.searchParams.get("q") ?? protocolAction.query,
   );
+  const sort = normalizeFeedSort(url.searchParams.get("sort"));
   const querySource = source === "all" ? "" : source;
   const canonicalUrl = `${url.origin}${url.pathname}${url.search}`;
   const socialImageUrl = `${url.origin}/og-image.png?v=3`;
@@ -448,7 +449,7 @@ async function handleHome(
 
   const [{ items, hasNext }, states, inlineCss, themeInitScript] =
     await Promise.all([
-      feedItems(repo, PAGE_SIZE, 0, querySource, [], searchQuery),
+      feedItems(repo, PAGE_SIZE, 0, querySource, [], searchQuery, sort),
       repo.listSourceStates(),
       loadInlineAsset(env, "/static/style.css"),
       loadInlineAsset(env, "/static/theme-init.js"),
@@ -480,6 +481,7 @@ async function handleHome(
     currentSource: source,
     searchQuery,
     searchOpen: searchQuery !== "",
+    sort,
     emptyMessage: buildEmptyMessage(source, searchQuery),
     pageSize: PAGE_SIZE,
     hasNext,
@@ -1196,6 +1198,7 @@ function relatedCacheRequest(itemUrl: string, freshness: string): Request {
 async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
   const source = normalizeSource(url.searchParams.get("source") ?? "");
   const searchQuery = normalizeSearchQuery(url.searchParams.get("q") ?? "");
+  const sort = normalizeFeedSort(url.searchParams.get("sort"));
   const selectedSources = normalizeSourceList(
     url.searchParams.get("sources") ?? "",
   );
@@ -1210,6 +1213,7 @@ async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
     querySource,
     selectedSources,
     searchQuery,
+    sort,
     limit,
     offset,
     freshness,
@@ -1225,6 +1229,7 @@ async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
     querySource,
     selectedSources,
     searchQuery,
+    sort,
   );
   const cards = buildCards(items, offset);
 
@@ -1233,6 +1238,7 @@ async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
     source,
     sources: selectedSources,
     query: searchQuery,
+    sort,
     offset,
     limit,
     has_next: hasNext,
@@ -1545,13 +1551,14 @@ function itemsCacheRequest(
   source: string,
   sources: string[],
   query: string,
+  sort: FeedSort,
   limit: number,
   offset: number,
   freshness: string,
 ): Request {
-  // v3 invalidates cached responses produced before card comments URLs were
-  // added.
-  const raw = `items:v3:${source} ${sources.join(",")} ${query} ${limit} ${offset} ${freshness}`;
+  // v4 invalidates cached responses produced before the sort parameter and
+  // card momentum deltas were added.
+  const raw = `items:v4:${source} ${sources.join(",")} ${query} ${sort} ${limit} ${offset} ${freshness}`;
   const url = `https://signal-internal.invalid/items-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
@@ -2013,6 +2020,10 @@ function normalizeSourceList(raw: string): string[] {
 
 function normalizeSearchQuery(raw: string): string {
   return raw.trim().split(/\s+/).filter(Boolean).join(" ");
+}
+
+function normalizeFeedSort(raw: string | null): FeedSort {
+  return raw === "momentum" ? "momentum" : "date";
 }
 
 function normalizeProtocolAction(raw: string | null): {

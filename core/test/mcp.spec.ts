@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { DigestRecord, FeedItem, SyncState } from "../domain.ts";
+import type {
+  DigestRecord,
+  FeedItem,
+  FeedSort,
+  ItemStatObservation,
+  SyncState,
+} from "../domain.ts";
 import {
   MCP_DEFAULT_LEGACY_PROTOCOL_VERSION,
   MCP_MODERN_PROTOCOL_VERSIONS,
@@ -126,12 +132,20 @@ class StubRepository implements FeedRepository {
     source: string,
     sources: string[],
     searchQuery: string,
+    sort: FeedSort = "date",
   ): Promise<FeedItem[]> {
     return paginate(
-      sortFeedItems(filterFeedItems(this.items, source, sources, searchQuery)),
+      sortFeedItems(
+        filterFeedItems(this.items, source, sources, searchQuery),
+        sort,
+      ),
       limit,
       offset,
     );
+  }
+
+  async listItemStatHistory(): Promise<Map<string, ItemStatObservation[]>> {
+    return new Map();
   }
 
   async countTotalItems(): Promise<number> {
