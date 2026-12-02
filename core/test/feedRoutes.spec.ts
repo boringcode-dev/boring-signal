@@ -27,6 +27,17 @@ describe("parseFeedPath", () => {
     });
   });
 
+  it("accepts user-feed keys with a colon", () => {
+    expect(parseFeedPath("/feed/feed:12.xml")).toEqual({
+      format: "rss",
+      source: "feed:12",
+    });
+    expect(parseFeedPath("/feed/feed%3A12.atom")).toEqual({
+      format: "atom",
+      source: "feed:12",
+    });
+  });
+
   it("rejects unknown shapes and malformed source segments", () => {
     expect(parseFeedPath("/feed")).toBeNull();
     expect(parseFeedPath("/feed.rss")).toBeNull();
@@ -69,6 +80,13 @@ describe("parseItemPath", () => {
     expect(parseItemPath("/item/hacker%6Eews/42")).toEqual({
       source: "hackernews",
       externalId: "42",
+    });
+  });
+
+  it("accepts user-feed keys with a colon", () => {
+    expect(parseItemPath("/item/feed:12/01b09c4b680e4718")).toEqual({
+      source: "feed:12",
+      externalId: "01b09c4b680e4718",
     });
   });
 

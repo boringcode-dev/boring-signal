@@ -296,7 +296,7 @@ On-demand refresh is available through:
 
 ### `GET /healthz`
 
-Returns service health and per-source refresh status for the built-in sources. User-feed status is exposed only through `GET /api/feeds`, so operational health keeps its fixed shape.
+Returns service health and per-source refresh status for the built-in sources. User feeds are excluded from `/healthz` and `/status` so operational health keeps its fixed shape; their per-feed status is available from `GET /api/feeds`. MCP `list_sources` (below) still lists every configured source, `feed:<id>` included, with item counts and last success.
 
 ### `GET /status`
 
@@ -356,7 +356,7 @@ Lists the user-managed RSS/Atom feeds: `id`, `source` (`feed:<id>`), `url`, `tit
 
 ### `POST /api/feeds`
 
-Adds a feed from `{"url": "...", "title": "..."}`. The URL must pass the same public-http(s) policy as article previews: no credentials, no non-standard ports, and no loopback/private/link-local hosts. Adding an already-configured URL returns the existing row. A newly created feed is enqueued for an immediate refresh through `REFRESH_QUEUE`; a send failure only delays it to the next hourly run. Returns `201` when created, `200` for an existing URL, `409` when the 20-feed cap is reached, and `400` for an invalid URL. Mutations are limited to 30 per minute per IP, and a browser request from another origin is rejected with `403`, so a third-party page cannot change the instance's feeds.
+Adds a feed from `{"url": "...", "title": "..."}`. The URL must pass the same public-http(s) policy as article previews: no credentials, no non-standard ports, and no loopback/private/link-local hosts. Adding an already-configured URL returns the existing row. A newly created feed is enqueued for an immediate refresh through `REFRESH_QUEUE`; `refresh_enqueued: false` (plus a `warning`) means the send failed and the next hourly run will retry. Returns `201` when created, `200` for an existing URL, `409` when the 20-feed cap is reached, and `400` for an invalid URL. Mutations are limited to 30 per minute per IP, and a browser request from another origin is rejected with `403`, so a third-party page cannot change the instance's feeds. There is no authentication: a non-browser client that can reach the instance can manage feeds, so public deployments should add access control at the edge (see `docs/RUNBOOK.md`).
 
 `DELETE /api/feeds/:id` removes a feed together with its stored items, `sync_state` row, and refresh lock.
 
@@ -404,13 +404,14 @@ Each fetch:
 
 User feeds live in a separate `feeds` table (migration `0009_issue39_feeds.sql`):
 `id`, `url` (unique), `title`, `site_url`, `etag`, `last_modified`, `enabled`,
-`last_fetched_at`, `last_error`. A successful conditional refresh (`304`)
-advances `last_fetched_at` and leaves the stored items untouched; a failure
-stores `last_error` and keeps the previous validators. Removing a feed deletes
-that source's items, sync state, and refresh lock in one batch. Feed rows are
+`last_fetched_at`, `last_error`. A successful conditional refresh (`304`) or a
+valid feed with zero entries advances `last_fetched_at` and leaves the stored
+items untouched; a failure stores `last_error` and keeps the previous
+validators. Removing a feed deletes that source's items, sync state, and
+refresh lock in one batch, under the source's refresh lock. Feed rows are
 configuration: built-in health surfaces (`/healthz`, `/status`, digests) stay
-scoped to the three built-in sources, and feed status is exposed through
-`GET /api/feeds`.
+scoped to the three built-in sources, per-feed status is exposed through
+`GET /api/feeds`, and MCP `list_sources` lists every configured source.
 
 The UI/API render items from the full stored set, ordered by article date descending by default; `?sort=momentum` ranks by star/point velocity from stored snapshot deltas and uses the date order as its tiebreak.
 

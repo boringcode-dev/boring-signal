@@ -191,11 +191,14 @@ export interface FeedRepository {
   /**
    * Inserts feed rows for URLs that are not configured yet, in one batch;
    * already-configured URLs are left untouched, so re-importing an OPML file
-   * never duplicates feeds. Returns the rows that were actually created. The
-   * caller enforces the per-instance cap.
+   * never duplicates feeds. Enforces `cap` at the write path — only as many
+   * rows as fit under the cap are inserted — and returns the rows that were
+   * actually created, so callers can report added/skipped from inserts
+   * rather than a possibly stale pre-read count.
    */
   addFeeds(
     feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
+    cap: number,
   ): Promise<FeedRecord[]>;
   /**
    * Deletes the feed row together with its stored items, sync_state row, and
@@ -211,11 +214,13 @@ export interface FeedRepository {
    */
   saveFeedRefresh(feedId: number, state: FeedRefreshState): Promise<void>;
   /**
-   * Records a conditional-GET 304 as a successful refresh: last_success_at
-   * advances and consecutive failures reset, but stored items and item_count
-   * are left untouched (unlike saveSnapshot, which would zero the count).
+   * Records a successful refresh that produced no snapshot to write — a
+   * conditional-GET 304, or a valid feed document with zero entries:
+   * last_success_at advances and consecutive failures reset, but stored
+   * items and item_count are left untouched (unlike saveSnapshot, which
+   * would zero the count).
    */
-  recordNotModified(source: string, fetchedAtIso: string): Promise<void>;
+  recordUnchangedSnapshot(source: string, fetchedAtIso: string): Promise<void>;
 }
 
 /**

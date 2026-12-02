@@ -84,6 +84,10 @@ export interface RefreshOutcome {
   /** True when the upstream answered 304: the stored snapshot is current and
    * the refresh left it untouched (see RssSource.fetchResult). */
   notModified?: boolean;
+  /** True when the source parsed successfully but had no entries. Recorded
+   * as a success with the stored snapshot untouched — a brand-new feed with
+   * no posts yet is not a failure. */
+  empty?: boolean;
 }
 
 /** One user-managed RSS/Atom feed (feeds table, issue #39). `id` is the

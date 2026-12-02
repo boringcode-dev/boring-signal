@@ -34,6 +34,8 @@ Feed publishing needs no extra bindings. WebSub is opt-in: set `SIGNAL_WEBSUB_HU
 
 User-managed RSS/Atom feeds also need no new binding: migration `0009_issue39_feeds.sql` creates the `feeds` table, and feeds are refreshed through the existing `REFRESH_QUEUE`/`SELF` paths. `npm run db:migrate:remote` (already part of the deploy workflow) applies it. The instance accepts at most 20 feeds; no environment variable controls that cap.
 
+Feed management (`/api/feeds*`) has no authentication: the same-origin guard only constrains browsers, so any non-browser client that can reach the Worker can change feeds, bounded only by per-IP rate limits. If the deployment is public rather than personal, put Cloudflare Access or a WAF rule in front of the app (see [RUNBOOK.md](RUNBOOK.md#custom-rssatom-feeds)).
+
 ## Local development
 
 ```bash
@@ -82,7 +84,7 @@ The checked-in `wrangler.toml` config does not hardcode a route. Domain attachme
 
 - D1: 5GB storage, 5M row reads/day, 100k row writes/day.
 - Workers: 100k requests/day, 10ms CPU time per invocation, 50 subrequests per request.
-- Queues (Free): 10K operations/day. Message retention is fixed at 24 hours and cannot be raised. Each hourly run is one produce + one delivery per source — 3 built-ins plus every enabled user feed (at most 20), so at most 23 + retries per run — a few hundred operations per day, and the dead-letter queue stores failures for at most 24 hours.
+- Queues (Free): 10K operations/day. Message retention is fixed at 24 hours and cannot be raised. Each hourly run produces and delivers one message per source — 3 built-ins plus every enabled user feed (at most 20), so at most 23 produces + 23 deliveries (+ retries) per run, a bit over 1.1K operations per day at full capacity. The dead-letter queue stores failures for at most 24 hours.
 - Workflows (Free): 3,000 steps/day. The maintenance Workflow uses 2 steps on an hourly run and 3 on the weekly run (at most ~72/day), each with a small retry budget.
 - Source refreshes fetch one page per source per hourly fan-out; the Queue consumer runs one source per invocation (`max_batch_size = 1`). Hugging Face reads about 272 KB of JSON from `/api/daily_papers` instead of the ~1.4 MB `/papers/trending` HTML page; source error details are capped at 200 characters, and HTML error pages are reduced to a fixed message before they reach D1 or the UI. GitHub 429s use a concise rate-limit message while cached GitHub items remain available. A source that fails a delivery is retried 30 seconds later, up to 3 deliveries, then dead-lettered. User-feed refreshes add at most 20 fetches per hour; each feed body is capped at 1 MB and each refresh keeps at most 50 items, and an unchanged feed costs a conditional request and a `304` instead of a re-download. Adding feeds and OPML import are rate-limited per IP, and discovery does one outbound fetch with a 512 KB cap. A manual `POST /api/refresh` now fans out one `SELF` invocation per source (3 + feeds), so watch the Free plan's 50-subrequest-per-invocation budget if the feed cap is ever raised.
 - The five-minute home-page cache absorbs most `GET /` traffic, so only cache misses run the feed query and render the HTML. The browser response is `private, no-store`; edge caching is the Worker Cache API, not the CDN, so the zone's Browser Cache TTL setting cannot rewrite the client TTL. Each cold-isolate cache miss also reads `style.css` and `theme-init.js` through the `ASSETS` binding (two local subrequests), then reuses them in memory.

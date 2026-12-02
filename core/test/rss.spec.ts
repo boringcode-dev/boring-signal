@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import type { FeedRecord } from "../domain.ts";
 import {
+  MAX_FEED_BYTES,
   parseFeedDocument,
   RssSource,
   stableItemId,
 } from "../sources/rss.ts";
-import { ATOM_FIXTURE, RSS2_FIXTURE } from "./fixtures/feeds.ts";
+import {
+  ATOM_FIXTURE,
+  DTD_EXTERNAL_RSS_FIXTURE,
+  DTD_INTERNAL_RSS_FIXTURE,
+  EMPTY_ATOM_FIXTURE,
+  EMPTY_RSS_FIXTURE,
+  RSS2_FIXTURE,
+} from "./fixtures/feeds.ts";
 
 function feedRecord(overrides: Partial<FeedRecord> = {}): FeedRecord {
   return {
@@ -91,6 +99,23 @@ describe("parseFeedDocument (RSS 2.0)", () => {
       ),
     ).toThrow(/could not parse feed/);
   });
+
+  it("expands an internal DTD entity but never an external one", () => {
+    const parsed = parseFeedDocument(
+      DTD_INTERNAL_RSS_FIXTURE,
+      "feed:1",
+      "https://dtd.example.com/feed.xml",
+    );
+    expect(parsed.title).toBe("Example feed");
+
+    expect(() =>
+      parseFeedDocument(
+        DTD_EXTERNAL_RSS_FIXTURE,
+        "feed:1",
+        "https://dtd.example.com/feed.xml",
+      ),
+    ).toThrow(/could not parse feed XML/);
+  });
 });
 
 describe("parseFeedDocument (Atom)", () => {
@@ -169,6 +194,51 @@ describe("RssSource.fetchResult", () => {
     });
   });
 
+  it("reports a valid zero-entry feed as empty, not a failure", async () => {
+    for (const body of [EMPTY_RSS_FIXTURE, EMPTY_ATOM_FIXTURE]) {
+      const { fetchImpl } = fakeFetch(
+        () => new Response(body, { status: 200 }),
+      );
+      const source = new RssSource(feedRecord({ title: "Stored title" }), {
+        fetchImpl,
+      });
+      const result = await source.fetchResult();
+      expect(result).toEqual({ items: [], empty: true });
+      // The feed's self-description is still captured so the row can update.
+      expect(source.lastFetchState()).toMatchObject({
+        notModified: false,
+        title: expect.stringMatching(/Brand New Blog|Empty Atom/),
+      });
+    }
+  });
+
+  it("keeps stored validators when a 200 carries none", async () => {
+    const { fetchImpl } = fakeFetch(
+      () => new Response(RSS2_FIXTURE, { status: 200 }),
+    );
+    const source = new RssSource(
+      feedRecord({
+        etag: '"stored"',
+        lastModified: "Tue, 03 Jun 2025 12:00:00 GMT",
+      }),
+      { fetchImpl },
+    );
+    await source.fetchResult();
+    expect(source.lastFetchState()).toMatchObject({
+      etag: '"stored"',
+      lastModified: "Tue, 03 Jun 2025 12:00:00 GMT",
+    });
+  });
+
+  it("fails instead of parsing a body that exceeded the byte cap", async () => {
+    const oversized = `<rss version="2.0"><channel><title>Big</title><description>${"x".repeat(MAX_FEED_BYTES)}</description></channel></rss>`;
+    const { fetchImpl } = fakeFetch(
+      () => new Response(oversized, { status: 200 }),
+    );
+    const source = new RssSource(feedRecord(), { fetchImpl });
+    await expect(source.fetchResult()).rejects.toThrow(/parse cap/);
+  });
+
   it("reports a 304 as not modified without reading a body", async () => {
     const { fetchImpl } = fakeFetch(
       () => new Response(null, { status: 304 }),
@@ -238,6 +308,18 @@ describe("RssSource.fetchResult", () => {
       fetchImpl: blocked.fetchImpl,
     });
     await expect(blockedSource.fetch()).rejects.toThrow(/blocked URL/);
+
+    const malformed = fakeFetch(
+      () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: "http://[" },
+        }),
+    );
+    const malformedSource = new RssSource(feedRecord(), {
+      fetchImpl: malformed.fetchImpl,
+    });
+    await expect(malformedSource.fetch()).rejects.toThrow(/invalid Location/);
   });
 });
 

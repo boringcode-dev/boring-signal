@@ -156,8 +156,8 @@ Unknown or pruned items return a tool error (isError: true); arbitrary URLs
 are never fetched.
 
 #### list_sources
-Input: {}. User-managed feeds (added in Settings or via /api/feeds) appear
-alongside the built-ins with a feed:<id> key.
+Input: {}. User-managed feeds appear alongside the built-ins with a
+feed:<id> key.
 
 Output:
 

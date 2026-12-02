@@ -54,6 +54,44 @@ export const ATOM_FIXTURE = `<?xml version="1.0" encoding="utf-8"?>
   </entry>
 </feed>`;
 
+export const EMPTY_RSS_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Brand New Blog</title>
+    <link>https://new.example.com/</link>
+    <description>No posts yet.</description>
+  </channel>
+</rss>`;
+
+export const EMPTY_ATOM_FIXTURE = `<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Empty Atom</title>
+  <link rel="alternate" href="https://empty.example.com/"/>
+</feed>`;
+
+// Internal DTD entity declaration. The parser expands it once; nested
+// entity references are not recursively expanded, so this is not a
+// billion-laughs vector.
+export const DTD_INTERNAL_RSS_FIXTURE = `<?xml version="1.0"?>
+<!DOCTYPE rss [<!ENTITY site "Example">]>
+<rss version="2.0">
+  <channel>
+    <title>&site; feed</title>
+    <link>https://dtd.example.com/</link>
+  </channel>
+</rss>`;
+
+// External entities must never be resolved (no file/URL access); the parser
+// is expected to reject the document.
+export const DTD_EXTERNAL_RSS_FIXTURE = `<?xml version="1.0"?>
+<!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+<rss version="2.0">
+  <channel>
+    <title>&xxe;</title>
+    <link>https://dtd.example.com/</link>
+  </channel>
+</rss>`;
+
 export const OPML_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
 <opml version="2.0">
   <head><title>Subscriptions</title></head>

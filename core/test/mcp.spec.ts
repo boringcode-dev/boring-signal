@@ -86,7 +86,7 @@ class StubRepository implements FeedRepository {
 
   async saveSnapshot(): Promise<void> {}
   async recordFailure(): Promise<void> {}
-  async recordNotModified(): Promise<void> {}
+  async recordUnchangedSnapshot(): Promise<void> {}
   async listFeeds(): Promise<FeedRecord[]> {
     return [];
   }

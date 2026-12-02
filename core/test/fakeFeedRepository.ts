@@ -91,7 +91,7 @@ export class FakeFeedRepository implements FeedRepository {
     items: [],
     embeddings: new Map(),
   };
-  readonly recordNotModifiedCalls: Array<{
+  readonly recordUnchangedSnapshotCalls: Array<{
     source: string;
     fetchedAtIso: string;
   }> = [];
@@ -116,11 +116,11 @@ export class FakeFeedRepository implements FeedRepository {
     this.feeds = [...feeds];
   }
 
-  async recordNotModified(
+  async recordUnchangedSnapshot(
     source: string,
     fetchedAtIso: string,
   ): Promise<void> {
-    this.recordNotModifiedCalls.push({ source, fetchedAtIso });
+    this.recordUnchangedSnapshotCalls.push({ source, fetchedAtIso });
   }
 
   async saveSnapshot(
@@ -300,10 +300,12 @@ export class FakeFeedRepository implements FeedRepository {
 
   async addFeeds(
     feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
+    cap: number,
   ): Promise<FeedRecord[]> {
     const known = new Set(this.feeds.map((feed) => feed.url));
     const created: FeedRecord[] = [];
     for (const entry of feeds) {
+      if (this.feeds.length >= cap) break;
       if (known.has(entry.url)) continue;
       known.add(entry.url);
       const feed: FeedRecord = {

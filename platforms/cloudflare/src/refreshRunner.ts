@@ -41,6 +41,19 @@ export async function refreshSourceGuarded(
     const outcome = await refreshOne(source, repo, embedder, clusterConfig);
     await saveFeedRefreshState(repo, source, attemptedAtIso, outcome);
     return { status: "refreshed", outcome };
+  } catch (error) {
+    // refreshOne records its own fetch failures, but an infrastructure
+    // fault (for example a D1 error while saving the snapshot) throws. The
+    // feed row still needs the failure so it surfaces in /api/feeds and the
+    // retry is informed; the error is rethrown so the queue/manual caller
+    // retries as before.
+    await saveFeedRefreshFailure(
+      repo,
+      source,
+      attemptedAtIso,
+      error instanceof Error ? error.message : String(error),
+    );
+    throw error;
   } finally {
     try {
       await repo.releaseRefreshLock(source.key(), lockToken);
@@ -55,6 +68,33 @@ export async function refreshSourceGuarded(
         }),
       );
     }
+  }
+}
+
+/** Records a thrown refresh failure on the feed row. Best effort: the
+ * original error still propagates, and a failed write here only delays the
+ * error's appearance in /api/feeds. */
+async function saveFeedRefreshFailure(
+  repo: D1Repository,
+  source: Source,
+  attemptedAtIso: string,
+  message: string,
+): Promise<void> {
+  if (!(source instanceof RssSource)) return;
+  try {
+    await repo.saveFeedRefresh(source.feed.id, {
+      attemptedAtIso,
+      ok: false,
+      error: message,
+    });
+  } catch (error) {
+    console.warn(
+      JSON.stringify({
+        event: "feed_state_save_failed",
+        source: source.key(),
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
   }
 }
 

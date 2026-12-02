@@ -15,7 +15,7 @@ import {
   cleanString,
   HttpError,
   readHttpErrorDetail,
-  readLimitedText,
+  readTextWithCap,
   unescapeHtmlEntities,
 } from "./util.ts";
 
@@ -121,8 +121,17 @@ export class RssSource implements Source {
 
     const etag = cleanString(response.headers.get("etag"));
     const lastModified = cleanString(response.headers.get("last-modified"));
-    const body = await readLimitedText(response, MAX_FEED_BYTES);
-    const parsed = parseFeedDocument(body, this.key(), finalUrl);
+    const { text, truncated } = await readTextWithCap(response, MAX_FEED_BYTES);
+    if (truncated) {
+      // Parsing a partial document could save a silently incomplete
+      // snapshot as a success, so an oversized feed fails the parse
+      // instead. The stored snapshot and validators stay untouched.
+      throw new Error(
+        `feed document exceeds the ${MAX_FEED_BYTES}-byte parse cap`,
+      );
+    }
+    const parsed = parseFeedDocument(text, this.key(), finalUrl);
+    const items = parsed.items.slice(0, this.maxItems);
     this.state = {
       notModified: false,
       etag: etag ?? this.feed.etag,
@@ -130,7 +139,7 @@ export class RssSource implements Source {
       title: parsed.title || this.feed.title,
       siteUrl: parsed.siteUrl || this.feed.siteUrl,
     };
-    return { items: parsed.items.slice(0, this.maxItems) };
+    return { items, ...(items.length === 0 ? { empty: true } : {}) };
   }
 
   /** Validators and metadata from the most recent fetchResult call. */

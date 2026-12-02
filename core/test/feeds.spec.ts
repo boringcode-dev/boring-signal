@@ -123,7 +123,7 @@ describe("looksLikeFeedDocument", () => {
     ).toBe(true);
   });
 
-  it("rejects HTML, JSON, and sitemaps", () => {
+  it("rejects HTML, JSON, RSS 1.0, and sitemaps", () => {
     expect(
       looksLikeFeedDocument(
         "application/json",
@@ -133,6 +133,13 @@ describe("looksLikeFeedDocument", () => {
     expect(looksLikeFeedDocument("text/html", DISCOVERY_HTML_FIXTURE)).toBe(
       false,
     );
+    // The parser handles RSS 2.0 and Atom only, so detection must agree.
+    expect(
+      looksLikeFeedDocument(
+        "application/xml",
+        '<?xml version="1.0"?><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"></rdf:RDF>',
+      ),
+    ).toBe(false);
     expect(
       looksLikeFeedDocument(
         "application/xml",

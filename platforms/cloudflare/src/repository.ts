@@ -248,9 +248,10 @@ export class D1Repository implements FeedRepository {
     return statements;
   }
 
-  /** A 304 advances the success stamp and resets the failure streak without
-   * touching items or item_count (see core/service.ts refreshOne). */
-  async recordNotModified(
+  /** A 304 or a valid empty feed advances the success stamp and resets the
+   * failure streak without touching items or item_count (see core/service.ts
+   * refreshOne). */
+  async recordUnchangedSnapshot(
     source: string,
     fetchedAtIso: string,
   ): Promise<void> {
@@ -1053,13 +1054,19 @@ export class D1Repository implements FeedRepository {
 
   async addFeeds(
     feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
+    cap: number,
   ): Promise<FeedRecord[]> {
     if (feeds.length === 0) return [];
     const existing = await this.db
       .prepare(`SELECT ${FEED_COLUMNS} FROM feeds`)
       .all<FeedRow>();
     const known = new Set(existing.results.map((row) => row.url));
-    const toInsert = feeds.filter((feed) => !known.has(feed.url));
+    // The cap is enforced here, at the write path, so a stale pre-read in a
+    // handler can never push the table past it.
+    const available = Math.max(0, cap - existing.results.length);
+    const toInsert = feeds
+      .filter((feed) => !known.has(feed.url))
+      .slice(0, available);
     if (toInsert.length === 0) return [];
 
     // One batch keeps an OPML import to a single D1 round trip; OR IGNORE

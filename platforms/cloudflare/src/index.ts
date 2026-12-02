@@ -117,15 +117,31 @@ import {
 } from "../../../core/feedRoutes.ts";
 import { buildSourceHealthReport } from "../../../core/health.ts";
 import { digestEnabled, loadConfig } from "./config.ts";
+import {
+  addFeedEntry,
+  importOpmlEntries,
+  removeFeedGuarded,
+} from "./feedsAdmin.ts";
 import { isKnownSourceKey, latestSuccessAt } from "./freshness.ts";
+import {
+  isInternalRefreshAuthorized,
+  resolveInternalRefreshKey,
+} from "./internalRefresh.ts";
 import { handleMcpRequest } from "./mcp.ts";
+import { isSameOriginWrite } from "./originCheck.ts";
 import {
   REFRESH_MESSAGE_VERSION,
+  enqueueSourceRefresh,
   isRunComplete,
   processRefreshBatch,
+  type EnqueueRefreshResult,
   type RefreshQueueMessage,
 } from "./refreshQueue.ts";
-import { refreshSourceGuarded } from "./refreshRunner.ts";
+import {
+  REFRESH_LOCK_TTL_SECONDS,
+  refreshSourceGuarded,
+} from "./refreshRunner.ts";
+import { loadSourceRegistry } from "./registry.ts";
 import {
   recordSourceHealthTransitions,
   recordUnrecordedRefreshFailures,
@@ -243,7 +259,10 @@ export default {
     env: Env,
   ): Promise<void> {
     const repo = new D1Repository(env.DB);
-    const sources = await loadSources(repo);
+    // Strict on purpose: a transient D1 error here must fail the batch so
+    // the queue retries. Falling back to the built-ins would make every
+    // valid feed:<id> message fail source membership and dead-letter.
+    const sources = await loadSourceRegistry(repo, { mode: "strict" });
     const config = loadConfig(env);
     const clusterConfig = {
       poolSize: config.clusterPoolSize,
@@ -361,7 +380,19 @@ async function routeRequest(
   // sources; JSON endpoints that never touch sources skip it.
   let sourcesPromise: Promise<Source[]> | null = null;
   const getSources = (): Promise<Source[]> =>
-    (sourcesPromise ??= loadSources(repo));
+    (sourcesPromise ??= loadSourceRegistry(repo, {
+      mode: "fallback",
+      onError: (error) => {
+        // An HTTP read failure degrades to the built-ins but is always
+        // logged with its real error.
+        console.warn(
+          JSON.stringify({
+            event: "feeds_load_failed",
+            error: errorMessage(error),
+          }),
+        );
+      },
+    }));
 
   if (url.pathname === "/") {
     return handleHome(url, env, repo, await getSources());
@@ -473,31 +504,26 @@ async function routeRequest(
   return new Response("not found", { status: 404 });
 }
 
-/** Loads the registry with the user feeds from D1. Feed configuration is
- * non-critical: a failing read (for example before migration 0009 has been
- * applied locally) falls back to the built-in sources instead of taking the
- * whole site down. */
-async function loadSources(repo: D1Repository): Promise<Source[]> {
-  try {
-    return build(await repo.listFeeds());
-  } catch (error) {
-    console.warn(
-      JSON.stringify({
-        event: "feeds_load_failed",
-        error: errorMessage(error),
-      }),
-    );
-    return build();
-  }
-}
-
 async function handleScheduled(
   event: ScheduledController,
   env: Env,
 ): Promise<void> {
   const weekly = isWeeklyPruneWindow(event.scheduledTime);
   const repo = new D1Repository(env.DB);
-  const sources = await loadSources(repo);
+  // A failed feeds read logs the real error and still queues the built-ins,
+  // so one bad read does not also skip every built-in source; feeds catch up
+  // on the next tick.
+  const sources = await loadSourceRegistry(repo, {
+    mode: "fallback",
+    onError: (error) => {
+      console.error(
+        JSON.stringify({
+          event: "scheduled_feeds_load_failed",
+          error: errorMessage(error),
+        }),
+      );
+    },
+  });
   await enqueueRefresh(env, sources, event.scheduledTime, weekly);
 }
 
@@ -2038,13 +2064,15 @@ async function handleInternalRefresh(
   url: URL,
   ctx: ExecutionContext,
 ): Promise<Response> {
-  if (request.headers.get("X-Refresh-Secret") !== env.REFRESH_SECRET) {
+  if (!isInternalRefreshAuthorized(request, env.REFRESH_SECRET)) {
     return new Response("forbidden", { status: 403 });
   }
   const sourceKey = resolveInternalRefreshKey(
     url.pathname.slice("/internal/refresh/".length),
   );
-  const source = sources.find((s) => s.key() === sourceKey);
+  const source = sourceKey
+    ? sources.find((s) => s.key() === sourceKey)
+    : undefined;
   if (!source) return new Response("unknown source", { status: 404 });
   const config = loadConfig(env);
   const result = await refreshSourceGuarded(
@@ -2122,20 +2150,14 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Maps the internal refresh path to a source key: both the issue's
- * `/internal/refresh/feed/:id` form and the raw `feed:<id>` key form used by
- * the manual fan-out resolve to `feed:<id>`; built-in keys pass through. */
-function resolveInternalRefreshKey(raw: string): string {
-  const feedPath = /^feed\/(\d+)$/.exec(raw);
-  return feedPath ? `feed:${feedPath[1]}` : raw;
-}
-
 // ---------------------------------------------------------------------------
-// User feeds API (issue #39). Feed management is instance configuration:
-// the routes are same-origin and unauthenticated like /api/refresh, but URL
-// handling shares the preview path's SSRF policy and mutations carry a
-// per-IP Cache API rate limit so an exposed instance cannot be used as a
-// fetcher or a feed-flood target.
+// User feeds API (issue #39). Feed management is instance configuration and
+// deliberately unauthenticated, like POST /api/refresh: non-browser clients
+// that can reach the Worker can change feeds. The same-origin check only
+// stops a third-party page from mutating the instance through a visitor's
+// browser; per-IP rate limits are the remaining abuse guard. Public
+// deployments should gate the app at the edge (docs/RUNBOOK.md).
+// URL handling shares the preview path's SSRF policy.
 // ---------------------------------------------------------------------------
 
 const FEEDS_WRITE_RATE_LIMIT_PER_MINUTE = 30;
@@ -2155,20 +2177,6 @@ function methodNotAllowed(allow: string): Response {
     status: 405,
     headers: { Allow: allow },
   });
-}
-
-/** Feed management is unauthenticated instance configuration, so browser
- * writes must come from this origin. Browsers send Origin on cross-origin
- * requests; a third-party page must not be able to add, import, discover, or
- * delete feeds. Non-browser clients (curl, scripts) omit Origin. */
-function isSameOriginWrite(request: Request): boolean {
-  const origin = request.headers.get("origin");
-  if (origin === null) return true;
-  try {
-    return new URL(origin).origin === new URL(request.url).origin;
-  } catch {
-    return false;
-  }
 }
 
 function feedToJson(feed: FeedRecord) {
@@ -2218,11 +2226,16 @@ async function handleAddFeed(
   if (!url) {
     return feedsJson({ error: "invalid feed URL", reason: "invalid_url" }, 400);
   }
-  const existingFeeds = await repo.listFeeds();
-  if (
-    existingFeeds.length >= MAX_FEEDS_PER_INSTANCE &&
-    !existingFeeds.some((feed) => feed.url === url)
-  ) {
+
+  const title = normalizeFeedTitle(body.title) || feedTitleFromUrl(url);
+  // The repository enforces dedupe and the cap at the write path, so the
+  // outcome reflects actual inserts rather than a pre-read count.
+  const outcome = await addFeedEntry(
+    repo,
+    { url, title, siteUrl: feedSiteUrlFromUrl(url) },
+    MAX_FEEDS_PER_INSTANCE,
+  );
+  if (outcome.kind === "limit") {
     return feedsJson(
       {
         error: "feed limit reached",
@@ -2232,22 +2245,30 @@ async function handleAddFeed(
       409,
     );
   }
-
-  const title =
-    normalizeFeedTitle(body.title) || feedTitleFromUrl(url);
-  const created = await repo.addFeeds([
-    { url, title, siteUrl: feedSiteUrlFromUrl(url) },
-  ]);
-  const feed =
-    created[0] ?? existingFeeds.find((candidate) => candidate.url === url);
-  if (!feed) return feedsJson({ error: "could not add feed" }, 500);
-  if (created.length > 0) {
-    // New feeds refresh promptly through the same one-message-per-source
-    // queue the cron path uses; a send failure only delays it to the next
-    // hourly run.
-    await enqueueFeedRefresh(env, feed.id);
+  if (outcome.kind === "existing") {
+    return feedsJson(
+      { feed: feedToJson(outcome.feed), refresh_enqueued: false },
+      200,
+    );
   }
-  return feedsJson({ feed: feedToJson(feed) }, created.length > 0 ? 201 : 200);
+
+  // New feeds refresh promptly through the same one-message-per-source queue
+  // the cron path uses; a send failure is surfaced to the client and the
+  // next hourly run retries it.
+  const enqueued = await enqueueFeedRefresh(env, outcome.feed.id);
+  return feedsJson(
+    {
+      feed: feedToJson(outcome.feed),
+      refresh_enqueued: enqueued.ok,
+      ...(enqueued.ok
+        ? {}
+        : {
+            warning:
+              "Feed added, but its immediate refresh could not be queued; it will refresh on the next hourly run.",
+          }),
+    },
+    201,
+  );
 }
 
 async function handleImportOpml(
@@ -2292,37 +2313,24 @@ async function handleImportOpml(
     );
   }
 
-  const existing = await repo.listFeeds();
-  const known = new Set(existing.map((feed) => feed.url));
-  const toAdd: Array<{ url: string; title: string; siteUrl: string }> = [];
-  let duplicates = 0;
-  let skipped = 0;
-  for (const entry of entries) {
-    if (known.has(entry.url)) {
-      duplicates += 1;
-      continue;
-    }
-    if (existing.length + toAdd.length >= MAX_FEEDS_PER_INSTANCE) {
-      skipped += 1;
-      continue;
-    }
-    toAdd.push({
-      url: entry.url,
-      title: entry.title,
-      siteUrl: feedSiteUrlFromUrl(entry.url),
-    });
-  }
-
-  const created = await repo.addFeeds(toAdd);
-  for (const feed of created) {
-    await enqueueFeedRefresh(env, feed.id);
+  // Counts come from the rows actually inserted; the feed list in the
+  // response is re-read after the write, never a pre-import snapshot.
+  const summary = await importOpmlEntries(
+    repo,
+    entries,
+    MAX_FEEDS_PER_INSTANCE,
+  );
+  let enqueued = 0;
+  for (const feed of summary.created) {
+    if ((await enqueueFeedRefresh(env, feed.id)).ok) enqueued += 1;
   }
   return feedsJson({
-    added: created.length,
-    duplicates,
-    skipped,
+    added: summary.added,
+    duplicates: summary.duplicates,
+    skipped: summary.skipped,
     cap: MAX_FEEDS_PER_INSTANCE,
-    feeds: [...existing, ...created].map(feedToJson),
+    refresh_enqueued: enqueued,
+    feeds: summary.feeds.map(feedToJson),
   });
 }
 
@@ -2409,8 +2417,24 @@ async function handleRemoveFeed(
   if (!isSameOriginWrite(request)) {
     return feedsJson({ error: "cross-origin request rejected" }, 403);
   }
-  const removed = await repo.removeFeed(feedId);
-  if (!removed) return new Response("not found", { status: 404 });
+  // Hold the per-source refresh lock across the delete, so an in-flight
+  // refresh cannot reinsert items or a sync_state row for this feed after
+  // its rows are gone.
+  const outcome = await removeFeedGuarded(
+    repo,
+    feedId,
+    REFRESH_LOCK_TTL_SECONDS,
+  );
+  if (outcome === "busy") {
+    return feedsJson(
+      {
+        error: "a refresh is in progress for this feed; try again",
+        reason: "refresh_in_progress",
+      },
+      409,
+    );
+  }
+  if (outcome === "missing") return new Response("not found", { status: 404 });
   return feedsJson({ ok: true, id: feedId });
 }
 
@@ -2442,24 +2466,26 @@ async function readLimitedJsonBody(
 
 /** Enqueues a one-off refresh for a freshly added feed. The queue consumer
  * keeps the one-source-per-invocation CPU budget and retry semantics; a
- * send failure only delays the feed's first fetch to the next cron run. */
-async function enqueueFeedRefresh(env: Env, feedId: number): Promise<void> {
-  try {
-    await env.REFRESH_QUEUE.send({
-      version: REFRESH_MESSAGE_VERSION,
-      source: `feed:${feedId}`,
-      runId: Date.now(),
-      weekly: false,
-    });
-  } catch (error) {
+ * send failure is returned so the HTTP response can surface it (the next
+ * hourly run still retries the feed). */
+async function enqueueFeedRefresh(
+  env: Env,
+  feedId: number,
+): Promise<EnqueueRefreshResult> {
+  const result = await enqueueSourceRefresh(
+    (message) => env.REFRESH_QUEUE.send(message),
+    `feed:${feedId}`,
+  );
+  if (!result.ok) {
     console.warn(
       JSON.stringify({
         event: "feed_refresh_enqueue_failed",
         feed_id: feedId,
-        error: errorMessage(error),
+        error: result.error ?? "",
       }),
     );
   }
+  return result;
 }
 
 function normalizeSource(raw: string): string {

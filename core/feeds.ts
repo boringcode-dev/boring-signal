@@ -80,12 +80,13 @@ export async function fetchFeedUrl(
     if (hop >= maxRedirects) {
       throw new Error(`feed redirect limit exceeded for ${url}`);
     }
-    let next: string | null = null;
+    let hopUrl: URL;
     try {
-      next = normalizeFeedUrl(new URL(location, current).toString());
+      hopUrl = new URL(location, current);
     } catch {
-      next = null;
+      throw new Error(`feed redirect has an invalid Location: ${location}`);
     }
+    const next = normalizeFeedUrl(hopUrl.toString());
     if (!next) {
       throw new Error(`feed redirects to a blocked URL: ${location}`);
     }
@@ -93,10 +94,11 @@ export async function fetchFeedUrl(
   }
 }
 
-/** True when a fetched document looks like an RSS/Atom feed rather than an
- * HTML page. Used by discovery so a direct feed URL is added without looking
- * for <link rel="alternate">. JSON Feed is deliberately not recognized: the
- * RssSource adapter only parses XML feeds. */
+/** True when a fetched document looks like an RSS 2.0 or Atom feed rather
+ * than an HTML page. Used by discovery so a direct feed URL is added without
+ * looking for <link rel="alternate">. JSON Feed and RSS 1.0 (RDF) are
+ * deliberately not recognized: the RssSource adapter parses exactly what
+ * this detector accepts. */
 export function looksLikeFeedDocument(
   contentType: string,
   body: string,
@@ -109,11 +111,11 @@ export function looksLikeFeedDocument(
     return true;
   }
   const head = body.slice(0, 512).trimStart();
-  if (/^<(rss|feed|rdf:rdf)[\s>]/i.test(head)) return true;
+  if (/^<(rss|feed)[\s>]/i.test(head)) return true;
   if (head.startsWith("<?xml")) {
     // A sitemap or other XML is not a feed; only an XML declaration followed
-    // by a feed root within the scan window counts.
-    return /<(rss|feed|rdf:rdf)[\s>]/i.test(body.slice(0, 4096));
+    // by a supported feed root within the scan window counts.
+    return /<(rss|feed)[\s>]/i.test(body.slice(0, 4096));
   }
   return false;
 }

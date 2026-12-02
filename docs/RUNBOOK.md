@@ -100,6 +100,15 @@ enabled row is a `feed:<id>` source in the registry; built-in health surfaces
 (`/healthz`, `/status`) deliberately exclude them, so a broken user feed never
 shows up as a built-in incident. The cap is 20 feeds per instance.
 
+**Security posture:** feed management is deliberately unauthenticated, like
+`POST /api/refresh`. The same-origin check only stops a third-party web page
+from mutating feeds through a visitor's browser; any non-browser client that
+can reach the Worker can add, import, or delete feeds, and the per-IP rate
+limits (30 writes/min, 20 discovery/min) are the only guard. On a public
+deployment, gate the whole app at the edge — Cloudflare Access in front of the
+Worker, or a WAF rule/challenge — rather than relying on these endpoints
+being private.
+
 ```bash
 # List feeds with per-feed status (no caching)
 curl -s https://signal.boringcode.dev/api/feeds
@@ -121,8 +130,10 @@ curl -s -X POST https://signal.boringcode.dev/internal/refresh/feed/2 \
 Interpreting `GET /api/feeds`:
 
 - `last_fetched_at` — last successful fetch, including a `304` (snapshot
-  unchanged). `etag`/`last_modified` on the row are what the next conditional
-  request sends.
+  unchanged) or a valid feed that currently has zero entries. `etag` and
+  `last_modified` are the stored validators the next conditional request
+  sends; a successful `200` replaces them only when the response carries
+  them, and a `304` or failure keeps the previous values.
 - `last_error` — the latest refresh failure (truncated to 500 characters and
   classified in `sync_state.last_error_kind` like a built-in source). A feed
   with `last_error` keeps its previous items; nothing is deleted.
