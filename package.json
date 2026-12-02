@@ -30,6 +30,7 @@
     "wrangler": "4.161.0"
   },
   "dependencies": {
+    "fast-xml-parser": "5.12.1",
     "node-html-parser": "9.0.7"
   }
 }

@@ -1,6 +1,8 @@
 import type {
   DigestRecord,
   FeedItem,
+  FeedRecord,
+  FeedRefreshState,
   FeedSort,
   ItemStatObservation,
   SourceErrorKind,
@@ -89,18 +91,36 @@ export class FakeFeedRepository implements FeedRepository {
     items: [],
     embeddings: new Map(),
   };
+  readonly recordUnchangedSnapshotCalls: Array<{
+    source: string;
+    fetchedAtIso: string;
+  }> = [];
+  readonly saveFeedRefreshCalls: Array<{
+    feedId: number;
+    state: FeedRefreshState;
+  }> = [];
   private readonly embeddedKeys: Set<string>;
   private readonly clusterEmbeddings: Map<string, number[]>;
+  private feeds: FeedRecord[];
 
   constructor(
     preEmbedded: { source: string; externalId: string }[] = [],
     private readonly clusterPool: FeedItem[] = [],
     clusterEmbeddings: Map<string, number[]> = new Map(),
+    feeds: FeedRecord[] = [],
   ) {
     this.embeddedKeys = new Set(
       preEmbedded.map(({ source, externalId }) => `${source} ${externalId}`),
     );
     this.clusterEmbeddings = clusterEmbeddings;
+    this.feeds = [...feeds];
+  }
+
+  async recordUnchangedSnapshot(
+    source: string,
+    fetchedAtIso: string,
+  ): Promise<void> {
+    this.recordUnchangedSnapshotCalls.push({ source, fetchedAtIso });
   }
 
   async saveSnapshot(
@@ -272,5 +292,45 @@ export class FakeFeedRepository implements FeedRepository {
 
   async findItemsByKeys(): Promise<FeedItem[]> {
     return [];
+  }
+
+  async listFeeds(): Promise<FeedRecord[]> {
+    return [...this.feeds];
+  }
+
+  async addFeeds(
+    feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
+    cap: number,
+  ): Promise<FeedRecord[]> {
+    const known = new Set(this.feeds.map((feed) => feed.url));
+    const created: FeedRecord[] = [];
+    for (const entry of feeds) {
+      if (this.feeds.length >= cap) break;
+      if (known.has(entry.url)) continue;
+      known.add(entry.url);
+      const feed: FeedRecord = {
+        id: this.feeds.length + 1,
+        url: entry.url,
+        title: entry.title,
+        siteUrl: entry.siteUrl,
+        enabled: true,
+      };
+      this.feeds.push(feed);
+      created.push(feed);
+    }
+    return created;
+  }
+
+  async removeFeed(id: number): Promise<boolean> {
+    const before = this.feeds.length;
+    this.feeds = this.feeds.filter((feed) => feed.id !== id);
+    return this.feeds.length !== before;
+  }
+
+  async saveFeedRefresh(
+    feedId: number,
+    state: FeedRefreshState,
+  ): Promise<void> {
+    this.saveFeedRefreshCalls.push({ feedId, state });
   }
 }

@@ -22,10 +22,19 @@ export interface SourceFilterView {
   stale?: boolean;
 }
 
+/** One registry entry embedded in the home page for the client, which
+ * rebuilds the filter bar and Settings source toggles from it. */
+export interface SourceRegistryEntry {
+  key: string;
+  label: string;
+  iconPath?: string;
+}
+
 export interface PageData {
   cards: CardView[];
   errors: ErrorView[];
   sourceFilters: SourceFilterView[];
+  sourceRegistry: SourceRegistryEntry[];
   currentSource: string;
   searchQuery: string;
   searchOpen: boolean;
@@ -334,9 +343,9 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
     <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
-    <script src="/static/app.js?v=132" defer></script>
+    <script src="/static/app.js?v=133" defer></script>
   </head>
-  <body data-app-version="${escapeHtml(data.appVersion)}">
+  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sourceRegistry))}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
       <div class="boot-veil-brand">
         <img class="boot-veil-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" />

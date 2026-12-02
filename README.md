@@ -50,6 +50,7 @@ npx lighthouse https://signal.boringcode.dev --view
   - Hacker News
   - GitHub Trending
   - Hugging Face Trending Papers
+- **Custom RSS/Atom feeds** — add up to 20 per instance through `POST /api/feeds` (with OPML import at `POST /api/feeds/opml` and site autodiscovery at `POST /api/feeds/discover`); each feed appears as a source filter, refreshes on the hourly queue with `If-None-Match`/`If-Modified-Since` (a `304` leaves stored items untouched), and records its own `last_error` without affecting the built-ins
 - **Persistent edge storage** with Cloudflare D1
 - **Published feeds** in RSS 2.0 (`/feed.xml`), Atom (`/feed.atom`), and JSON Feed 1.1 (`/feed.json`), plus per-source variants under `/feed/<source>.xml|.atom|.json`; entries use stable permalink GUIDs, absolute URLs, `ETag`/`Last-Modified` seeded from the last successful refresh, edge caching, and optional WebSub hub advertisement
 - **Server-rendered item permalinks** at `/item/:source/:externalId` with canonical URLs, Open Graph tags, and schema.org JSON-LD (`Article` or `DiscussionForumPosting`)
@@ -84,7 +85,7 @@ npx lighthouse https://signal.boringcode.dev --view
 - **Persisted visited-link dimming** for feed card titles across reload/reopen using local storage
 - **Optional article preview** (off by default, toggled in Settings) that opens a article view beside the feed on wide screens or full-screen on phones, with inline links/emphasis, image captions, tables, code blocks with language labels and one-tap copy, optional Mermaid diagram rendering, publication date/reading time, a related-reading strip ranked from stored embeddings, a Workers AI Markdown fallback for PDFs, Office documents, and HTML pages with no readable blocks, a Browser Run fallback for JavaScript-rendered pages, source-specific Hacker News comments, and an **Open source** button
 - **Saved articles** with an optional per-card bookmark toggle, a `Saved` filter, and a preview-panel toggle; bookmark controls are disabled by default and can be enabled in Settings, with saved items stored locally under `signal.bookmarks`
-- **Optional anonymous multi-device sync** — a random sync key generated in Settings keeps bookmarks, visited links, interests, and preferences aligned across the macOS app and phone PWA with no account; the key is sent only in a request header and only its hash is stored. Settings → Sync also exports/imports the same state as JSON (OPML export is deferred until custom feeds exist)
+- **Optional anonymous multi-device sync** — a random sync key generated in Settings keeps bookmarks, visited links, interests, and preferences aligned across the macOS app and phone PWA with no account; the key is sent only in a request header and only its hash is stored. Settings → Sync also exports/imports the same state as JSON (OPML export is not implemented yet)
 - **PWA-ready assets and offline caching** including manifest, service worker, touch icons, cached shell assets, cached `/api/items` responses for previously visited views, a standalone launch veil, and skeleton loading states
 - **Reconnect list refresh** re-fetches the current view from backend stored items only; it does **not** refresh upstream sources
 - **Cloudflare-native deployment** with Workers, D1, Cron Triggers, and Workers Static Assets
@@ -128,7 +129,7 @@ It optimizes for:
 - TypeScript
 - Cloudflare Workers
 - Web Standard APIs
-- `node-html-parser`
+- `node-html-parser` (HTML), `fast-xml-parser` (RSS/Atom and OPML)
 
 ### Frontend
 
@@ -279,14 +280,15 @@ Behavior:
 
 - runs hourly via `0 * * * *`
 - does **not** perform an immediate refresh just because a deploy completed
-- publishes one Queue message per source; the consumer runs each source in its own invocation (`max_batch_size = 1`) to stay within free-tier CPU budgets
+- publishes one Queue message per source — the three built-ins plus every enabled user feed; the consumer runs each source in its own invocation (`max_batch_size = 1`) to stay within free-tier CPU budgets
 - retries a failed source without affecting the others and dead-letters it after 3 deliveries
-- once a run's sources have settled, starts the maintenance Workflow: prune (Sunday 16:00 UTC only), embedding backfill, then digest generation
+- once a run's sources have settled, starts the maintenance Workflow: prune (Sunday 16:00 UTC only), embedding backfill, then digest generation (built-in sources only)
 
 On-demand refresh is available through:
 
 - the header refresh button for re-fetching the current backend-stored feed view
-- `POST /api/refresh` for triggering an immediate upstream source refresh across all sources; it stays synchronous and returns per-source outcomes
+- `POST /api/refresh` for triggering an immediate upstream source refresh across all sources, user feeds included; it stays synchronous and returns per-source outcomes
+- adding a feed (`POST /api/feeds` or OPML import), which enqueues that feed's refresh immediately
 
 ---
 
@@ -294,7 +296,7 @@ On-demand refresh is available through:
 
 ### `GET /healthz`
 
-Returns service health and per-source refresh status.
+Returns service health and per-source refresh status for the built-in sources. User feeds are excluded from `/healthz` and `/status` so operational health keeps its fixed shape; their per-feed status is available from `GET /api/feeds`. MCP `list_sources` (below) still lists every configured source, `feed:<id>` included, with item counts and last success.
 
 ### `GET /status`
 
@@ -306,8 +308,8 @@ Returns feed items for incremental loading.
 
 Query params:
 
-- `source` — optional source filter (`hackernews`, `github`, `huggingface`)
-- `sources` — optional comma-separated aggregate source set used when the client wants the `All` view scoped to enabled sources (for example `hackernews,github`)
+- `source` — optional source filter (`hackernews`, `github`, `huggingface`, or a user feed key such as `feed:12`)
+- `sources` — optional comma-separated aggregate source set used when the client wants the `All` view scoped to enabled sources (for example `hackernews,github,feed:12`)
 - `q` — optional case-insensitive search query across title, summary, author, URL host/path, and (in the default lexical mode) stored metadata
 - `sort` — `date` (default) or `momentum`; momentum ranks by GitHub `star_velocity` and Hacker News `points_velocity` from stored snapshot deltas, falling back to date order for items without velocity. It orders the plain feed and the lexical/LIKE search; fused hybrid and semantic rankings use relevance order
 - `mode` — optional search ranking for `q`: `hybrid` (FTS5 BM25 + embedding similarity fused with a small recency prior), `semantic` (embedding similarity only), or `lexical` (default: the LIKE scan). A hybrid/semantic request that cannot use the AI or FTS path serves the best available ranking and reports it in `ranking`
@@ -316,7 +318,7 @@ Query params:
 
 ### `GET /feed.xml`, `GET /feed.atom`, `GET /feed.json`
 
-The stored feed published as RSS 2.0, Atom (RFC 4287), and JSON Feed 1.1. Per-source variants are `/feed/hackernews.xml`, `/feed/github.json`, and the `.atom` equivalents (source keys: `hackernews`, `github`, `huggingface`). Every entry's GUID is its stable permalink at `/item/<source>/<external_id>`, and item links point at the original absolute URL.
+The stored feed published as RSS 2.0, Atom (RFC 4287), and JSON Feed 1.1. Per-source variants are `/feed/hackernews.xml`, `/feed/github.json`, and the `.atom` equivalents (source keys: `hackernews`, `github`, `huggingface`, plus `feed:<id>` for user feeds, e.g. `/feed/feed:12.xml`). Every entry's GUID is its stable permalink at `/item/<source>/<external_id>`, and item links point at the original absolute URL.
 
 Responses carry `ETag`/`Last-Modified` seeded from the scope's `sync_state.last_success_at` and answer `If-None-Match`/`If-Modified-Since` with `304`. The Cache API copy is keyed on the same refresh stamp, so a successful refresh invalidates it without a manual purge. Set `SIGNAL_WEBSUB_HUB` and `SIGNAL_PUBLIC_URL` to advertise a WebSub hub in the feeds and ping it after successful refreshes; when unset, nothing is advertised or pinged.
 
@@ -346,7 +348,25 @@ Returns a `For You` ranking for an interests string. Cache-miss requests are lim
 
 ### `POST /api/refresh`
 
-Triggers an immediate upstream refresh across all sources and returns per-source outcomes. It fans out through the `SELF` binding and takes each source's refresh lock, so it cannot race the hourly Queue consumer; a source that is already refreshing returns `ok: false` with `refresh already in progress`.
+Triggers an immediate upstream refresh across all sources, including enabled user feeds, and returns per-source outcomes. It fans out through the `SELF` binding and takes each source's refresh lock, so it cannot race the hourly Queue consumer; a source that is already refreshing returns `ok: false` with `refresh already in progress`.
+
+### `GET /api/feeds`
+
+Lists the user-managed RSS/Atom feeds: `id`, `source` (`feed:<id>`), `url`, `title`, `site_url`, `enabled`, `last_fetched_at`, `last_error`, plus the per-instance `cap` (20). Disabled feeds stay stored but are not fetched. Never cached.
+
+### `POST /api/feeds`
+
+Adds a feed from `{"url": "...", "title": "..."}`. The URL must pass the same public-http(s) policy as article previews: no credentials, no non-standard ports, and no loopback/private/link-local hosts. Adding an already-configured URL returns the existing row. A newly created feed is enqueued for an immediate refresh through `REFRESH_QUEUE`; `refresh_enqueued: false` (plus a `warning`) means the send failed and the next hourly run will retry. Returns `201` when created, `200` for an existing URL, `409` when the 20-feed cap is reached, and `400` for an invalid URL. Mutations are limited to 30 per minute per IP, and a browser request from another origin is rejected with `403`, so a third-party page cannot change the instance's feeds. There is no authentication: a non-browser client that can reach the instance can manage feeds, so public deployments should add access control at the edge (see `docs/RUNBOOK.md`).
+
+`DELETE /api/feeds/:id` removes a feed together with its stored items, `sync_state` row, and refresh lock.
+
+### `POST /api/feeds/discover`
+
+Body `{"url": "..."}`. Fetches the URL (10-second timeout, 512 KB cap, every redirect hop validated by the same public-http(s) policy) and returns `{"feeds":[{"url","title","type"}]}`. A direct RSS/Atom document comes back as a single candidate; an HTML page is scanned for `<link rel="alternate" type="application/rss+xml">` and `application/atom+xml` links. Limited to 20 requests per minute per IP.
+
+### `POST /api/feeds/opml`
+
+Imports an OPML 2.0 document passed as the request body. Outlines carrying an `xmlUrl` are added — deduplicated against existing feeds and capped at 20 — and the response reports `added`, `duplicates`, and `skipped`. Invalid or non-http(s) URLs are skipped; a document that is not OPML returns `400`. Imported feeds are enqueued for an immediate refresh.
 
 ### `GET /llms.txt`
 
@@ -368,7 +388,7 @@ claude mcp add --transport http signal https://signal.boringcode.dev/mcp
 
 ### `POST /internal/refresh/:source`
 
-Internal fan-out route used by the manual refresh path. It requires the `X-Refresh-Secret` header, takes the per-source refresh lock, and is not intended for external callers.
+Internal fan-out route used by the manual refresh path. It requires the `X-Refresh-Secret` header, takes the per-source refresh lock, and is not intended for external callers. Built-in keys are used as-is; a user feed is addressed as `/internal/refresh/feed/:id` (or with its raw `feed:<id>` key).
 
 ---
 
@@ -381,6 +401,17 @@ Each fetch:
 - upserts items by `(source, external_id)`
 - updates refresh state in `sync_state`, including the classified failure kind, consecutive failure count, and last derived health state
 - preserves older items already in the database
+
+User feeds live in a separate `feeds` table (migration `0011_issue39_feeds.sql`):
+`id`, `url` (unique), `title`, `site_url`, `etag`, `last_modified`, `enabled`,
+`last_fetched_at`, `last_error`. A successful conditional refresh (`304`) or a
+valid feed with zero entries advances `last_fetched_at` and leaves the stored
+items untouched; a failure stores `last_error` and keeps the previous
+validators. Removing a feed deletes that source's items, sync state, and
+refresh lock in one batch, under the source's refresh lock. Feed rows are
+configuration: built-in health surfaces (`/healthz`, `/status`, digests) stay
+scoped to the three built-in sources, per-feed status is exposed through
+`GET /api/feeds`, and MCP `list_sources` lists every configured source.
 
 The UI/API render items from the full stored set, ordered by article date descending by default; `?sort=momentum` ranks by star/point velocity from stored snapshot deltas and uses the date order as its tiebreak.
 

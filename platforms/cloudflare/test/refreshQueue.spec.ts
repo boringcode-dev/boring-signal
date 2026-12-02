@@ -9,6 +9,7 @@ import {
   REFRESH_MAX_ATTEMPTS,
   classifyBusyAttempt,
   classifyRefreshResult,
+  enqueueSourceRefresh,
   isRunComplete,
   parseRefreshQueueMessage,
   processRefreshBatch,
@@ -398,5 +399,63 @@ describe("processRefreshBatch", () => {
     );
 
     expect(completed).toEqual([]);
+  });
+});
+
+describe("isRunComplete with sources that have no state row", () => {
+  const runId = Date.parse("2026-12-02T16:00:00.000Z");
+
+  it("does not wait for a feed added after the run was published", () => {
+    expect(
+      isRunComplete(
+        {
+          hackernews: {
+            source: "hackernews",
+            lastAttemptAt: "2026-12-02T16:00:05.000Z",
+            itemCount: 0,
+          },
+        },
+        ["hackernews", "feed:9"],
+        runId,
+      ),
+    ).toBe(true);
+  });
+
+  it("still waits for a source whose state row exists without an attempt", () => {
+    expect(
+      isRunComplete(
+        { hackernews: { source: "hackernews", itemCount: 0 } },
+        ["hackernews"],
+        runId,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("enqueueSourceRefresh", () => {
+  it("publishes a one-off refresh message for the source", async () => {
+    const sent: RefreshQueueMessage[] = [];
+    const result = await enqueueSourceRefresh(
+      async (message) => {
+        sent.push(message);
+      },
+      "feed:7",
+      1234,
+    );
+    expect(result).toEqual({ ok: true });
+    expect(sent).toEqual([
+      { version: 1, source: "feed:7", runId: 1234, weekly: false },
+    ]);
+  });
+
+  it("reports a send failure instead of throwing", async () => {
+    const result = await enqueueSourceRefresh(
+      async () => {
+        throw new Error("queue unavailable");
+      },
+      "feed:7",
+      1234,
+    );
+    expect(result).toEqual({ ok: false, error: "queue unavailable" });
   });
 });

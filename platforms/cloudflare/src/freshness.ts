@@ -7,7 +7,18 @@ import type { SyncState } from "../../../core/domain.ts";
 
 export const KNOWN_SOURCES = new Set(["hackernews", "github", "huggingface"]);
 
-/** Latest successful refresh among the sources in scope. */
+/** User-managed feed source keys (issue #39); their rows live in D1, so only
+ * the key shape can be validated without a repository read. */
+const CUSTOM_SOURCE_PATTERN = /^feed:\d+$/;
+
+export function isKnownSourceKey(key: string): boolean {
+  return KNOWN_SOURCES.has(key) || CUSTOM_SOURCE_PATTERN.test(key);
+}
+
+/** Latest successful refresh among the sources in scope. The unfiltered
+ * scope covers every sync_state row (built-ins and user feeds), so a feed
+ * refresh invalidates the same edge caches and combined-feed ETags a
+ * built-in refresh does. */
 export function latestSuccessAt(
   states: Record<string, SyncState>,
   source: string,
@@ -18,7 +29,7 @@ export function latestSuccessAt(
       ? [source]
       : sources.length > 0
         ? sources
-        : Array.from(KNOWN_SOURCES);
+        : Object.keys(states);
   let latest = "";
   for (const key of relevant) {
     const at = states[key]?.lastSuccessAt ?? "";

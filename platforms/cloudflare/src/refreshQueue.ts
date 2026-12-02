@@ -83,6 +83,36 @@ export function parseRefreshQueueMessage(
   };
 }
 
+export interface EnqueueRefreshResult {
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Publishes the one-off refresh message used when a feed is added, so its
+ * first fetch does not wait for the next cron tick. Reports a send failure
+ * instead of throwing: the feed stays stored and the next hourly run
+ * retries it, and the HTTP response can tell the client whether the
+ * immediate refresh was scheduled.
+ */
+export async function enqueueSourceRefresh(
+  send: (message: RefreshQueueMessage) => Promise<unknown>,
+  source: string,
+  nowMs: number = Date.now(),
+): Promise<EnqueueRefreshResult> {
+  try {
+    await send({
+      version: REFRESH_MESSAGE_VERSION,
+      source,
+      runId: nowMs,
+      weekly: false,
+    });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: errorMessage(error) };
+  }
+}
+
 /** A failed refresh is retried until the attempt budget is spent; the last
  * delivery is routed to the dead-letter queue by the caller. */
 export function classifyRefreshResult(
@@ -115,8 +145,15 @@ export function isRunComplete(
   runId: number,
 ): boolean {
   return sourceKeys.every((key) => {
-    const attemptedAt = states[key]?.lastAttemptAt ?? "";
-    const attemptedMs = Date.parse(attemptedAt);
+    const state = states[key];
+    // A source with no sync_state row at all cannot be waited on by its
+    // attempt stamp: this is either a feed added after this run's messages
+    // were published (nothing pending) or a fresh database whose first
+    // messages are still in flight. Treating it as complete can start
+    // maintenance slightly early in the fresh-database case, which is
+    // preferable to a mid-run feed addition stalling the tick entirely.
+    if (!state) return true;
+    const attemptedMs = Date.parse(state.lastAttemptAt ?? "");
     return Number.isFinite(attemptedMs) && attemptedMs >= runId;
   });
 }

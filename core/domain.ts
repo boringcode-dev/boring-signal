@@ -81,6 +81,46 @@ export interface RefreshOutcome {
   ok: boolean;
   itemCount: number;
   error?: string;
+  /** True when the upstream answered 304: the stored snapshot is current and
+   * the refresh left it untouched (see RssSource.fetchResult). */
+  notModified?: boolean;
+  /** True when the source parsed successfully but had no entries. Recorded
+   * as a success with the stored snapshot untouched — a brand-new feed with
+   * no posts yet is not a failure. */
+  empty?: boolean;
+}
+
+/** One user-managed RSS/Atom feed (feeds table, issue #39). `id` is the
+ * stable source identity — the registry exposes it as `feed:<id>`. */
+export interface FeedRecord {
+  id: number;
+  url: string;
+  title: string;
+  siteUrl: string;
+  /** Upstream ETag from the last successful fetch (sent as If-None-Match). */
+  etag?: string;
+  /** Upstream Last-Modified from the last successful fetch. */
+  lastModified?: string;
+  enabled: boolean;
+  /** Last successful fetch (including a 304), ISO 8601. */
+  lastFetchedAt?: string;
+  /** Latest refresh failure, truncated the same way as sync_state.last_error. */
+  lastError?: string;
+}
+
+/** The outcome of one feed refresh attempt, persisted onto the feeds row by
+ * the platform's refresh runner. */
+export interface FeedRefreshState {
+  attemptedAtIso: string;
+  ok: boolean;
+  error?: string;
+  /** New validators; absent values keep the previously stored ones. */
+  etag?: string;
+  lastModified?: string;
+  /** Feed self-description from the fetched document; empty keeps the
+   * stored value. */
+  title?: string;
+  siteUrl?: string;
 }
 
 /**

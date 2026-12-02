@@ -389,6 +389,66 @@ describe("refreshOne momentum", () => {
   });
 });
 
+describe("refreshOne conditional fetches", () => {
+  it("records a 304 as a success without touching stored items", async () => {
+    const repo = new FakeFeedRepository();
+    const embedder = new FakeEmbedder(() => [[1, 0]]);
+    const source: Source = {
+      ...fakeSource(async () => {
+        throw new Error("fetch() should not run when fetchResult exists");
+      }),
+      fetchResult: async () => ({ items: [], notModified: true }),
+    };
+
+    const outcome = await refreshOne(source, repo, embedder);
+
+    expect(outcome).toEqual({
+      source: "hackernews",
+      ok: true,
+      itemCount: 0,
+      notModified: true,
+    });
+    expect(repo.recordUnchangedSnapshotCalls).toHaveLength(1);
+    expect(repo.saveSnapshotCalls).toHaveLength(0);
+    expect(repo.recordFailureCalls).toHaveLength(0);
+    expect(embedder.calls).toHaveLength(0);
+  });
+
+  it("records a valid empty feed as a success, not a parse failure", async () => {
+    const repo = new FakeFeedRepository();
+    const source: Source = {
+      ...fakeSource(async () => []),
+      fetchResult: async () => ({ items: [], empty: true }),
+    };
+
+    const outcome = await refreshOne(source, repo, new FakeEmbedder(() => []));
+
+    expect(outcome).toEqual({
+      source: "hackernews",
+      ok: true,
+      itemCount: 0,
+      empty: true,
+    });
+    expect(repo.recordUnchangedSnapshotCalls).toHaveLength(1);
+    expect(repo.recordFailureCalls).toHaveLength(0);
+    expect(repo.saveSnapshotCalls).toHaveLength(0);
+  });
+
+  it("still fails a conditional fetch that returns zero items without a 304", async () => {
+    const repo = new FakeFeedRepository();
+    const source: Source = {
+      ...fakeSource(async () => []),
+      fetchResult: async () => ({ items: [] }),
+    };
+
+    const outcome = await refreshOne(source, repo, new FakeEmbedder(() => []));
+
+    expect(outcome.ok).toBe(false);
+    expect(repo.recordFailureCalls).toHaveLength(1);
+    expect(repo.recordUnchangedSnapshotCalls).toHaveLength(0);
+  });
+});
+
 describe("refreshOne clustering", () => {
   it("clusters the same story from another source and backfills the pool row", async () => {
     const hnItem = item({

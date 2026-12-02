@@ -26,6 +26,10 @@ export const MAX_SYNC_FIELD_LENGTH = 2048;
 export const SYNC_KEY_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 
 const KNOWN_SOURCES = ["hackernews", "github", "huggingface"];
+// User-managed feeds (issue #39) are instance-wide, so a synced source
+// selection may reference them even on a device that has not loaded the
+// feed registry yet.
+const CUSTOM_SOURCE_PATTERN = /^feed:\d+$/;
 const THEME_PREFERENCES = [
   "system",
   "dark",
@@ -164,7 +168,10 @@ export function normalizeSyncPreferences(raw: unknown): SyncPreferences {
   const sources = new Set<string>();
   if (Array.isArray(record.sources)) {
     for (const value of record.sources) {
-      if (typeof value === "string" && KNOWN_SOURCES.includes(value)) {
+      if (
+        typeof value === "string" &&
+        (KNOWN_SOURCES.includes(value) || CUSTOM_SOURCE_PATTERN.test(value))
+      ) {
         sources.add(value);
       }
     }

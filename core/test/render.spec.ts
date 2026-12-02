@@ -17,6 +17,7 @@ function renderPage(
     cards,
     errors: [],
     sourceFilters,
+    sourceRegistry: [],
     currentSource: "all",
     searchQuery: "",
     searchOpen: false,
@@ -87,7 +88,7 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       '<script nonce="test-nonce">document.documentElement.dataset.theme=\'dark\';</script>',
     );
-    expect(html).toContain('/static/app.js?v=132');
+    expect(html).toContain('/static/app.js?v=133');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });
@@ -100,6 +101,7 @@ describe("renderIndexPage", () => {
       cards: [],
       errors: [],
       sourceFilters: [],
+      sourceRegistry: [],
       currentSource: "all",
       searchQuery: "",
       searchOpen: false,
@@ -214,6 +216,7 @@ describe("renderIndexPage", () => {
       cards: [],
       errors: [],
       sourceFilters: [],
+      sourceRegistry: [],
       currentSource: "all",
       searchQuery: "",
       searchOpen: false,

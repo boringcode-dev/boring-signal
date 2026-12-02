@@ -25,7 +25,10 @@
   // An older cached shell without the attribute simply renders without a
   // nonce (the CSP allows it while report-only).
   const cspNonce = root.dataset.cspNonce || "";
-  const availableSources = ["hackernews", "github", "huggingface"];
+  // The server embeds the current source registry (built-ins plus
+  // user-added feeds) on <body data-source-registry>, so the filter bar and
+  // the Settings source toggles cover custom feeds without a second request.
+  const builtInSourceKeys = ["hackernews", "github", "huggingface"];
   const sourceLabels = {
     hackernews: "Hacker News",
     github: "GitHub Trending",
@@ -36,6 +39,37 @@
     github: "/static/source-icons/github.svg",
     huggingface: "/static/source-icons/huggingface.svg",
   };
+  const customSourceEntries = loadCustomSourceEntries();
+  for (const entry of customSourceEntries) {
+    sourceLabels[entry.key] = entry.label;
+    sourceIconPaths[entry.key] =
+      typeof entry.iconPath === "string" && entry.iconPath
+        ? entry.iconPath
+        : "/static/source-icons/rss.svg";
+  }
+
+  function loadCustomSourceEntries() {
+    try {
+      const parsed = JSON.parse(document.body?.dataset.sourceRegistry || "[]");
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (entry) =>
+          entry &&
+          typeof entry.key === "string" &&
+          typeof entry.label === "string" &&
+          !builtInSourceKeys.includes(entry.key),
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  function availableSourceKeys() {
+    return [
+      ...builtInSourceKeys,
+      ...customSourceEntries.map((entry) => entry.key),
+    ];
+  }
   const filterNav = document.querySelector("[data-filter-nav]");
   const sortToggle = document.querySelector("[data-sort-toggle]");
   const controlsRow = document.querySelector("[data-controls-row]");
@@ -526,9 +560,10 @@
 
   function normalizeSelectedSources(rawValue) {
     const values = Array.isArray(rawValue) ? rawValue : [];
+    const available = availableSourceKeys();
     const seen = new Set();
     return values.filter((value) => {
-      if (!availableSources.includes(value) || seen.has(value)) return false;
+      if (!available.includes(value) || seen.has(value)) return false;
       seen.add(value);
       return true;
     });
@@ -948,9 +983,9 @@
         localStorage.getItem(sourceConfigStorageKey) || "null",
       );
       const normalized = normalizeSelectedSources(parsed);
-      return normalized.length > 0 ? normalized : [...availableSources];
+      return normalized.length > 0 ? normalized : [...availableSourceKeys()];
     } catch {
-      return [...availableSources];
+      return [...availableSourceKeys()];
     }
   }
 
@@ -1093,7 +1128,7 @@
   function shouldRestrictAllSources() {
     return (
       selectedSources.length > 0 &&
-      selectedSources.length < availableSources.length
+      selectedSources.length < availableSourceKeys().length
     );
   }
 
@@ -1909,7 +1944,7 @@
     const iconPath = sourceIconPaths[source] || "";
     image.src = iconPath;
     image.classList.toggle("is-hidden", iconPath === "");
-    for (const key of availableSources) {
+    for (const key of availableSourceKeys()) {
       image.classList.toggle(`source-icon-image--${key}`, key === source);
     }
   };
@@ -4231,7 +4266,7 @@
         : {};
     const nextSourcesRaw = normalizeSelectedSources(prefs.sources);
     const nextSources =
-      nextSourcesRaw.length > 0 ? nextSourcesRaw : [...availableSources];
+      nextSourcesRaw.length > 0 ? nextSourcesRaw : [...availableSourceKeys()];
     const nextDensity = normalizeUIDensity(prefs.density);
     const nextTheme = normalizeThemePreference(prefs.theme);
     const nextInterests =
@@ -5219,7 +5254,7 @@
     activeFilter === "saved" ||
     (shouldShowPersonalized() && activeSort !== "momentum") ||
     (activeFilter === "all"
-      ? selectedSources.length !== availableSources.length
+      ? selectedSources.length !== availableSourceKeys().length
       : !selectedSources.includes(activeFilter));
   const filterBeforeVisibility = activeFilter;
   ensureActiveFilterIsVisible();

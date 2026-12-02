@@ -103,14 +103,30 @@ export async function readLimitedText(
   response: Response,
   limit: number,
 ): Promise<string> {
+  return (await readTextWithCap(response, limit)).text;
+}
+
+/**
+ * Like readLimitedText, but also reports whether the body exceeded `limit`.
+ * Callers that must not act on a partial document (feed parsing) use this to
+ * fail instead of silently processing a truncated snapshot.
+ *
+ * `limit` counts bytes; the returned text is capped at the same number of
+ * decoded characters (UTF-8 never decodes to more characters than bytes).
+ */
+export async function readTextWithCap(
+  response: Response,
+  limit: number,
+): Promise<{ text: string; truncated: boolean }> {
   if (!response.body) {
     const text = await response.text();
-    return text.slice(0, limit);
+    return { text: text.slice(0, limit), truncated: text.length > limit };
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let bytesRead = 0;
+  let truncated = false;
   let out = "";
   try {
     while (bytesRead < limit) {
@@ -122,13 +138,22 @@ export async function readLimitedText(
         value.byteLength > remaining ? value.subarray(0, remaining) : value;
       bytesRead += chunk.byteLength;
       out += decoder.decode(chunk, { stream: true });
-      if (value.byteLength > remaining) break;
+      if (value.byteLength > remaining) {
+        truncated = true;
+        break;
+      }
+    }
+    if (!truncated && bytesRead >= limit) {
+      // The cap was reached exactly; probe once to tell a body of exactly
+      // `limit` bytes from a longer one.
+      const { done } = await reader.read();
+      truncated = !done;
     }
     out += decoder.decode();
   } finally {
     await reader.cancel().catch(() => {});
   }
-  return out;
+  return { text: out, truncated };
 }
 
 /** Returns a short, safe error detail. HTML challenge/error pages are
