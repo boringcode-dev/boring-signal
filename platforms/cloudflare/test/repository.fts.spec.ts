@@ -4,57 +4,15 @@
 // bm25 weighting, and query sanitization are checked against SQLite itself
 // rather than a hand-written fake.
 
-import { readFileSync, readdirSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FeedItem } from "../../../core/domain.ts";
 import { D1Repository } from "../src/repository.ts";
-
-const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
-
-function migrationFiles(): string[] {
-  return readdirSync(MIGRATIONS_DIR)
-    .filter((name) => name.endsWith(".sql"))
-    .sort();
-}
-
-/** Applies every migration up to and including `last`. */
-function openMigratedDb(last = "9999"): DatabaseSync {
-  const db = new DatabaseSync(":memory:");
-  for (const file of migrationFiles()) {
-    if (file > last) break;
-    db.exec(readFileSync(new URL(file, MIGRATIONS_DIR), "utf8"));
-  }
-  return db;
-}
-
-function applyRemainingMigrations(db: DatabaseSync, after: string): void {
-  for (const file of migrationFiles()) {
-    if (file <= after) continue;
-    db.exec(readFileSync(new URL(file, MIGRATIONS_DIR), "utf8"));
-  }
-}
-
-/** Minimal D1Database surface used by D1Repository. */
-function asD1(db: DatabaseSync): D1Database {
-  const wrap = (sql: string, params: unknown[]) => ({
-    bind: (...next: unknown[]) => wrap(sql, next),
-    all: async () => ({ results: db.prepare(sql).all(...params) }),
-    first: async () => db.prepare(sql).all(...params)[0] ?? null,
-    run: async () => ({
-      meta: { changes: Number(db.prepare(sql).run(...params).changes) },
-    }),
-  });
-  return {
-    prepare: (sql: string) => wrap(sql, []),
-    batch: async (statements: unknown[]) =>
-      Promise.all(
-        (statements as Array<{ run: () => Promise<unknown> }>).map(
-          (statement) => statement.run(),
-        ),
-      ),
-  } as unknown as D1Database;
-}
+import {
+  applyRemainingMigrations,
+  asD1,
+  openMigratedDb,
+} from "./testD1.ts";
 
 function item(
   overrides: Partial<FeedItem> &

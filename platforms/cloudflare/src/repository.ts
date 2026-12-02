@@ -90,17 +90,33 @@ export interface ClientStateRecord {
   createdAt: string;
 }
 
-const ITEM_COLUMNS =
-  "source, external_id, title, url, summary, author, score, comments_url, published_at, source_rank, metadata_json, first_seen_at, last_seen_at, cluster_id, cluster_size";
+const ITEM_COLUMN_LIST = [
+  "source",
+  "external_id",
+  "title",
+  "url",
+  "summary",
+  "author",
+  "score",
+  "comments_url",
+  "published_at",
+  "source_rank",
+  "metadata_json",
+  "first_seen_at",
+  "last_seen_at",
+  "cluster_id",
+  "cluster_size",
+] as const;
+const ITEM_COLUMNS = ITEM_COLUMN_LIST.join(", ");
 // Only listFeedItemsForRanking needs embedding_json — keeping it off the
 // base ITEM_COLUMNS list means the home page and /api/items don't pay for
 // reading every item's (multi-KB) vector on every request.
 const RANKING_ITEM_COLUMNS = `${ITEM_COLUMNS}, embedding_json`;
 // The FTS join makes title/summary/author/url ambiguous, so that query
 // qualifies every column with the items table name.
-const FTS_ITEM_COLUMNS = ITEM_COLUMNS.split(", ")
-  .map((column) => `items.${column}`)
-  .join(", ");
+const FTS_ITEM_COLUMNS = ITEM_COLUMN_LIST.map(
+  (column) => `items.${column}`,
+).join(", ");
 
 export class D1Repository implements FeedRepository {
   constructor(private readonly db: D1Database) {}

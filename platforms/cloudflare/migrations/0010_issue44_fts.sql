@@ -39,6 +39,8 @@ CREATE TRIGGER IF NOT EXISTS items_fts_au AFTER UPDATE ON items BEGIN
   VALUES (new.id, new.title, new.summary, new.author, new.url);
 END;
 
--- Seed the index for rows that already existed when this migration ran.
-INSERT INTO items_fts(rowid, title, summary, author, url)
-SELECT id, title, summary, author, url FROM items;
+-- Build the index from rows that already existed when this migration ran.
+-- 'rebuild' clears and reindexes from the content table, so the statement is
+-- safe even if this migration is re-applied (for example after a renumber
+-- during review) and never duplicates postings.
+INSERT INTO items_fts(items_fts) VALUES ('rebuild');

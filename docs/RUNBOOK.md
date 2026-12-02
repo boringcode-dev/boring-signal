@@ -90,6 +90,7 @@ New migrations go in `platforms/cloudflare/migrations/` as `NNNN_description.sql
 
 - D1 exports that contain virtual tables can only be read with the SQLite CLI and cannot be re-imported into D1. Restore a backup by importing the base tables first, then rebuild the index with `INSERT INTO items_fts(items_fts) VALUES ('rebuild')` (or let the migration's backfill `SELECT` run again).
 - Triggers keep the index in sync through normal refreshes and prunes. If the index is ever suspected of drift, `INSERT INTO items_fts(items_fts) VALUES ('integrity-check')` reports corruption; the rebuild command above repairs it. Never update an external-content FTS row in place — the update trigger deliberately deletes the old row first (`SQLITE_CORRUPT_VTAB` otherwise).
+- A hybrid/semantic search that degraded logs `search_degraded` once per cache miss with `mode`, the served `ranking`, each retriever's status (`ok`/`empty`/`unavailable`/`skipped`), and any `failures` classified as `fts` (FTS5/D1 lexical), `ai` (embedder), or `d1` (ranking-pool read). Queries themselves are not logged. `search_rate_limited` means the embedding bucket was empty and the request degraded to lexical rather than failing.
 
 ## Published feeds, permalinks, and WebSub
 

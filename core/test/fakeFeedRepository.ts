@@ -42,6 +42,12 @@ interface SearchItemsByFtsCall {
   sources: string[];
 }
 
+interface ListFeedItemsForRankingCall {
+  limit: number;
+  source: string;
+  sources: string[];
+}
+
 /** In-memory FeedRepository for tests — no D1/network. Records
  * saveSnapshot/listEmbeddedKeys calls for assertions and lets tests
  * pre-seed which (source, externalId) pairs already have a stored
@@ -166,7 +172,6 @@ export class FakeFeedRepository implements FeedRepository {
     if (this.ftsError) throw this.ftsError;
     return this.ftsResults.slice(0, limit);
   }
-  }
 
   async listItemStatHistory(
     source: string,
@@ -211,11 +216,13 @@ export class FakeFeedRepository implements FeedRepository {
 
   async listFeedItemsForRanking(
     limit: number,
+    source: string,
+    sources: string[],
   ): Promise<{
     items: FeedItem[];
     embeddings: Map<string, number[]>;
   }> {
-    this.listFeedItemsForRankingCalls.push(limit);
+    this.listFeedItemsForRankingCalls.push({ limit, source, sources });
     return this.rankingPool;
   }
 

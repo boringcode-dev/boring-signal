@@ -13,7 +13,7 @@ import {
   hostLabel,
   searchFeedItems,
 } from "../../../core/service.ts";
-import type { SearchMode, SearchRanking } from "../../../core/search.ts";
+import type { SearchMode } from "../../../core/search.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
 import {
   renderIndexPage,
@@ -75,6 +75,11 @@ import {
   withBaseSecurityHeaders,
 } from "./securityHeaders.ts";
 import { previewCacheTtlSeconds } from "./previewCachePolicy.ts";
+import {
+  itemsCacheRequest,
+  searchCacheTtl,
+  shouldEmbedQuery,
+} from "./searchCache.ts";
 import { buildLlmsTxt } from "../../../core/llms.ts";
 import {
   feedContentType,
@@ -154,14 +159,8 @@ const PERSONALIZE_FRESH_CANDIDATES = PAGE_SIZE;
 // source data refreshes (see latestSuccessAt below), so this just bounds
 // staleness if a source somehow stops refreshing.
 const PERSONALIZE_CACHE_TTL_SECONDS = 21600;
-// Backstop only — the cache key already changes whenever the underlying
-// source data refreshes (see latestSuccessAt), so this just bounds
-// staleness if a source somehow stops refreshing.
-const ITEMS_CACHE_TTL_SECONDS = 21600;
-// A hybrid/semantic search whose AI or FTS path was unavailable is cached
-// only briefly, so the next request retries the full path instead of
-// pinning a degraded (LIKE fallback) ranking for the items TTL.
-const SEARCH_FALLBACK_CACHE_TTL_SECONDS = 300;
+// The /api/items cache key and TTL rules live in searchCache.ts so they are
+// testable without this entrypoint's `cloudflare:workers` dependencies.
 // Related reading is a pure cosine query over embeddings stored at
 // ingestion time — the endpoint never calls Workers AI. The candidate pool
 // is deliberately small because reading embedding_json is rows-read heavy,
@@ -1222,16 +1221,16 @@ async function handleItemsApi(
 
   const states = await repo.listSourceStates();
   const freshness = latestSuccessAt(states, querySource, selectedSources);
-  const cacheRequest = itemsCacheRequest(
-    querySource,
-    selectedSources,
-    searchQuery,
+  const cacheRequest = itemsCacheRequest({
+    source: querySource,
+    sources: selectedSources,
+    query: searchQuery,
     sort,
     mode,
     limit,
     offset,
     freshness,
-  );
+  });
 
   const cached = await readEdgeCache(cacheRequest);
   if (cached) return clientCacheResponse(cached);
@@ -1240,7 +1239,7 @@ async function handleItemsApi(
   // cache miss in a semantic mode consumes the rate-limit bucket; when the
   // bucket is empty the search degrades to FTS/LIKE instead of failing.
   let embedder: CloudflareEmbedder | null = null;
-  if (searchQuery !== "" && mode !== "lexical" && searchQuery.length >= 2) {
+  if (shouldEmbedQuery(searchQuery, mode)) {
     if (
       await takeBindingRateLimit(
         env.SEARCH_RATE_LIMITER,
@@ -1264,6 +1263,25 @@ async function handleItemsApi(
     mode,
     sort,
   });
+  // One structured event per degraded cache miss: `failures` distinguishes
+  // FTS/D1 errors from embedder/AI failures, and paths that simply found
+  // nothing report "empty". The raw query is not logged.
+  if (
+    searchQuery !== "" &&
+    mode !== "lexical" &&
+    result.ranking !== mode
+  ) {
+    console.warn(
+      JSON.stringify({
+        event: "search_degraded",
+        mode,
+        ranking: result.ranking,
+        lexical: result.diagnostics.lexical,
+        semantic: result.diagnostics.semantic,
+        failures: result.diagnostics.failures,
+      }),
+    );
+  }
   const cards = buildCards(result.items, offset);
 
   const payload = {
@@ -1280,7 +1298,13 @@ async function handleItemsApi(
     items: cardsToJson(cards),
   };
   const body = JSON.stringify(payload);
-  const cacheTtl = searchCacheTtl(mode, result.ranking, result.items.length);
+  // Without a query the request is a plain feed read, not a search: keep the
+  // normal items TTL even if the caller passed a search mode.
+  const cacheTtl = searchCacheTtl(
+    searchQuery === "" ? "lexical" : mode,
+    result.ranking,
+    result.items.length,
+  );
   const cacheResponse = new Response(body, {
     headers: {
       "Content-Type": "application/json",
@@ -1294,23 +1318,6 @@ async function handleItemsApi(
       "Cache-Control": PRIVATE_NO_STORE,
     },
   });
-}
-
-/**
- * A semantic/hybrid request that served a different ranking lost at least
- * one retrieval path (AI, FTS, or both), and an empty result may be
- * waiting on the embedding backfill, which does not advance
- * `last_success_at` — both retry sooner than a healthy result. Unrequested
- * modes (`lexical`) keep the items TTL.
- */
-function searchCacheTtl(
-  mode: SearchMode,
-  ranking: SearchRanking,
-  resultCount: number,
-): number {
-  const degraded =
-    mode !== "lexical" && (ranking !== mode || resultCount === 0);
-  return degraded ? SEARCH_FALLBACK_CACHE_TTL_SECONDS : ITEMS_CACHE_TTL_SECONDS;
 }
 
 /**
@@ -1595,26 +1602,6 @@ function homeCacheRequest(url: URL, appVersion: string): Request {
   const raw = `home:v1:${url.origin}${url.pathname}${url.search}|${appVersion}`;
   const cacheUrl = `https://signal-internal.invalid/home-cache?k=${encodeURIComponent(raw)}`;
   return new Request(cacheUrl, { method: "GET" });
-}
-
-/** Synthetic GET request used purely as a Cache API key — never fetched.
- * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
- * use, so it's guaranteed not to collide with a real host. */
-function itemsCacheRequest(
-  source: string,
-  sources: string[],
-  query: string,
-  sort: FeedSort,
-  mode: SearchMode,
-  limit: number,
-  offset: number,
-  freshness: string,
-): Request {
-  // v5 combines the momentum sort parameter (v4 on main) and the search
-  // mode (v4 on the hybrid-search branch) into one key format.
-  const raw = `items:v5:${source} ${sources.join(",")} ${query} ${sort} ${mode} ${limit} ${offset} ${freshness}`;
-  const url = `https://signal-internal.invalid/items-cache?k=${encodeURIComponent(raw)}`;
-  return new Request(url, { method: "GET" });
 }
 
 // @cloudflare/workers-types omits the runtime's `expirationTtl` put option, so

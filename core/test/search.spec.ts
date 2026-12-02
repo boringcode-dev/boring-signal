@@ -80,6 +80,17 @@ const CORPUS: Fixture[] = [
     publishedAt: "2026-10-01T00:00:00.000Z",
     vector: [0, 0, 0, 1],
   },
+  // Lexical-only decoy: matches the literal word "consensus" but is
+  // semantically in the humanities cluster, proving fusion must combine
+  // both retrievers rather than trusting one order.
+  {
+    id: "lexonly",
+    source: "hackernews",
+    title: "Consensus decision-making in engineering teams",
+    summary: "How teams reach agreement.",
+    publishedAt: "2026-11-02T00:00:00.000Z",
+    vector: [0, 0, 0, 1],
+  },
 ];
 
 function feedItem(entry: Fixture): FeedItem {
@@ -142,6 +153,8 @@ interface QueryFixture {
   query: string;
   vector: number[];
   relevant: string[];
+  /** Which retrievers contribute candidates for this query. */
+  ranking: "hybrid" | "semantic";
 }
 
 const QUERIES: QueryFixture[] = [
@@ -149,16 +162,21 @@ const QUERIES: QueryFixture[] = [
     query: "rust distributed systems",
     vector: [1, 1, 0, 0],
     relevant: ["rust-dist", "tokio", "actix", "consensus", "ddia"],
+    // Paraphrase: the FTS5 index has no literal match, so the semantic
+    // retriever is what actually contributes.
+    ranking: "semantic",
   },
   {
     query: "async runtime",
     vector: [0, 1, 0, 0],
     relevant: ["tokio", "actix", "rust-dist"],
+    ranking: "hybrid",
   },
   {
     query: "consensus",
     vector: [1, 0.1, 0, 0],
     relevant: ["consensus", "ddia"],
+    ranking: "hybrid",
   },
 ];
 
@@ -212,7 +230,7 @@ describe("searchFeedItems fixture query set", () => {
         NOW,
       );
 
-      expect(hybrid.ranking).toBe("hybrid");
+      expect(hybrid.ranking).toBe(fixture.ranking);
       const hybridRecall = recallAt(hybrid.items, fixture.relevant, 5);
       const likeRecall = recallAt(lexical.items, fixture.relevant, 5);
       expect(hybridRecall).toBeGreaterThanOrEqual(likeRecall);
@@ -246,7 +264,39 @@ describe("searchFeedItems fixture query set", () => {
     );
 
     expect(result.items[0]?.externalId).toBe("rust-dist");
-    expect(result.ranking).toBe("hybrid");
+    expect(result.ranking).toBe("semantic");
+  });
+
+  it("combines both retrievers when a lexical-only hit competes with semantic neighbors", async () => {
+    const fixture = QUERIES[2]!;
+    const repo = seededRepo(fixture);
+    const embedder = queryVectorEmbedder(fixture);
+
+    // The FTS5 index finds the systems paper first and the lexical decoy
+    // second; the decoy is semantically unrelated, yet its lexical hit
+    // must still outrank a semantic-only neighbor under RRF.
+    expect(ftsRanking(fixture.query).map((entry) => entry.externalId)).toEqual(
+      ["consensus", "lexonly"],
+    );
+    const result = await searchFeedItems(
+      repo,
+      embedder,
+      {
+        limit: 5,
+        offset: 0,
+        source: "",
+        sources: [],
+        query: fixture.query,
+        mode: "hybrid",
+      },
+      NOW,
+    );
+
+    expect(result.items.slice(0, 3).map((entry) => entry.externalId)).toEqual([
+      "consensus",
+      "lexonly",
+      "ddia",
+    ]);
   });
 });
 
@@ -271,6 +321,11 @@ describe("searchFeedItems fallbacks", () => {
     expect(result.ranking).toBe("semantic");
     expect(result.items[0]?.externalId).toBe("consensus");
     expect(repo.listFeedItemsCalls).toHaveLength(0);
+    expect(result.diagnostics.lexical).toBe("unavailable");
+    expect(result.diagnostics.semantic).toBe("ok");
+    expect(result.diagnostics.failures.map((failure) => failure.kind)).toEqual([
+      "fts",
+    ]);
   });
 
   it("serves the lexical ranking when the query cannot be embedded", async () => {
@@ -285,8 +340,14 @@ describe("searchFeedItems fallbacks", () => {
     expect(result.ranking).toBe("lexical");
     expect(result.items.map((entry) => entry.externalId)).toEqual([
       "consensus",
+      "lexonly",
     ]);
     expect(repo.listFeedItemsCalls).toHaveLength(0);
+    expect(result.diagnostics.lexical).toBe("ok");
+    expect(result.diagnostics.semantic).toBe("unavailable");
+    expect(result.diagnostics.failures.map((failure) => failure.kind)).toEqual([
+      "ai",
+    ]);
   });
 
   it("falls back to the LIKE scan when both retrieval paths fail", async () => {
@@ -302,9 +363,15 @@ describe("searchFeedItems fallbacks", () => {
     expect(result.ranking).toBe("lexical");
     expect(result.items.map((entry) => entry.externalId)).toEqual([
       "consensus",
+      "lexonly",
     ]);
     expect(repo.listFeedItemsCalls).toHaveLength(1);
     expect(repo.listFeedItemsCalls[0]?.searchQuery).toBe(request.query);
+    expect(result.diagnostics.lexical).toBe("unavailable");
+    expect(result.diagnostics.semantic).toBe("unavailable");
+    expect(
+      result.diagnostics.failures.map((failure) => failure.kind).sort(),
+    ).toEqual(["ai", "fts"]);
   });
 
   it("falls back to LIKE when FTS matches nothing and the embedder is unavailable", async () => {
@@ -353,6 +420,99 @@ describe("searchFeedItems fallbacks", () => {
     expect(result.ranking).toBe("lexical");
     expect(repo.listFeedItemsCalls).toHaveLength(1);
     expect(repo.searchItemsByFtsCalls).toHaveLength(0);
+    expect(result.diagnostics.lexical).toBe("skipped");
+    expect(result.diagnostics.semantic).toBe("unavailable");
+  });
+});
+
+describe("searchFeedItems degradation reporting", () => {
+  const request = {
+    limit: 10,
+    offset: 0,
+    source: "",
+    sources: [],
+    query: "consensus",
+    mode: "hybrid" as const,
+  };
+
+  it("serves the lexical ranking instead of failing when the caller skips embedding (rate limited)", async () => {
+    const repo = new FakeFeedRepository();
+    repo.ftsResults = ftsRanking(request.query);
+
+    const result = await searchFeedItems(repo, null, request, NOW);
+
+    expect(result.ranking).toBe("lexical");
+    expect(result.items.map((entry) => entry.externalId)).toEqual([
+      "consensus",
+      "lexonly",
+    ]);
+    expect(result.diagnostics.semantic).toBe("skipped");
+    expect(repo.listFeedItemsForRankingCalls).toHaveLength(0);
+  });
+
+  it("does not embed a query shorter than two characters", async () => {
+    const repo = new FakeFeedRepository();
+    repo.ftsResults = ftsRanking("consensus");
+    const embedder = new FakeEmbedder((texts) =>
+      texts.map(() => [1, 0.1, 0, 0]),
+    );
+
+    const result = await searchFeedItems(
+      repo,
+      embedder,
+      { ...request, query: "c" },
+      NOW,
+    );
+
+    expect(embedder.calls).toHaveLength(0);
+    expect(result.diagnostics.semantic).toBe("skipped");
+    expect(result.ranking).toBe("lexical");
+  });
+
+  it("reports an embedding-empty pool as degraded instead of hybrid", async () => {
+    const repo = new FakeFeedRepository();
+    repo.ftsResults = ftsRanking(request.query);
+    // Items exist but none carries a stored vector, so semantic retrieval
+    // contributes nothing.
+    repo.rankingPool = { items: ITEMS, embeddings: new Map() };
+    const embedder = new FakeEmbedder((texts) =>
+      texts.map(() => [1, 0.1, 0, 0]),
+    );
+
+    const result = await searchFeedItems(repo, embedder, request, NOW);
+
+    expect(result.ranking).toBe("lexical");
+    expect(result.diagnostics.semantic).toBe("empty");
+    expect(result.diagnostics.failures).toEqual([]);
+  });
+
+  it("propagates the active source scope to both retrievers", async () => {
+    const repo = seededRepo(QUERIES[2]!);
+    const embedder = queryVectorEmbedder(QUERIES[2]!);
+
+    await searchFeedItems(
+      repo,
+      embedder,
+      { ...request, source: "github" },
+      NOW,
+    );
+    expect(repo.searchItemsByFtsCalls[0]?.source).toBe("github");
+    expect(repo.listFeedItemsForRankingCalls[0]?.source).toBe("github");
+
+    await searchFeedItems(
+      repo,
+      embedder,
+      { ...request, sources: ["github", "hackernews"] },
+      NOW,
+    );
+    expect(repo.searchItemsByFtsCalls[1]?.sources).toEqual([
+      "github",
+      "hackernews",
+    ]);
+    expect(repo.listFeedItemsForRankingCalls[1]?.sources).toEqual([
+      "github",
+      "hackernews",
+    ]);
   });
 });
 
