@@ -1828,6 +1828,12 @@
   function renderFilters() {
     if (!filterNav) return;
     const keys = visibleFilterKeys();
+    const feedCount = keys.filter(
+      (key) => key !== "all" && key !== "saved",
+    ).length;
+    // Phones collapse the For You label to its icon once the bar carries
+    // more than five feeds; the matching rule lives in style.css.
+    filterNav.classList.toggle("is-compact", feedCount > 5);
     filterNav.innerHTML = trustedHtml(keys
       .map((key) => {
         const isActive = key === activeFilter;
@@ -1836,11 +1842,10 @@
         }
         if (key === "saved") {
           const count = bookmarks.length;
-          // Keep the visible count outside parentheses: axe's label-in-name
-          // check strips parentheticals before comparing text.
+          // The dot marks presence; the count stays in the label/tooltip.
           const label =
             count > 0 ? `Saved articles, ${count} saved` : "Saved articles";
-          return `<button class="filter-button filter-button--saved${isActive ? " is-active" : ""}" type="button" data-filter="saved" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">${bookmarkIcons}${count > 0 ? `<span class="filter-badge" aria-hidden="true">${count}</span>` : ""}</button>`;
+          return `<button class="filter-button filter-button--saved${isActive ? " is-active" : ""}" type="button" data-filter="saved" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">${bookmarkIcons}${count > 0 ? `<span class="filter-badge" aria-hidden="true"></span>` : ""}</button>`;
         }
         return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></button>`;
       })
