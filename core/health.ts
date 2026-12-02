@@ -101,6 +101,9 @@ export function classifySourceError(
 export interface HealthSource {
   key: string;
   label: string;
+  /** Optional presentation hint (a feed's favicon); passed through to the
+   * rendered dashboard. */
+  iconPath?: string;
 }
 
 export interface HealthConfig {
@@ -111,6 +114,8 @@ export interface HealthConfig {
 export interface SourceHealth {
   source: string;
   label: string;
+  /** Present when the caller supplied one (see HealthSource.iconPath). */
+  iconPath?: string;
   state: SourceHealthState;
   lastAttemptAt?: string;
   lastSuccessAt?: string;
@@ -187,6 +192,7 @@ export function deriveSourceHealth(
   return {
     source: source.key,
     label: source.label,
+    ...(source.iconPath ? { iconPath: source.iconPath } : {}),
     state: healthState,
     lastAttemptAt: state?.lastAttemptAt,
     lastSuccessAt: state?.lastSuccessAt,

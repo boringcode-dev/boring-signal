@@ -84,6 +84,19 @@ export class RssSource implements Source {
     }
   }
 
+  /** The site's conventional favicon, always over https so an http feed
+   * cannot produce a mixed-content icon. The client falls back to the bundled
+   * RSS glyph when a site has no `/favicon.ico`. */
+  iconUrl(): string | undefined {
+    const base = this.feed.siteUrl.trim() || this.feed.url;
+    try {
+      const hostname = new URL(base).hostname;
+      return hostname === "" ? undefined : `https://${hostname}/favicon.ico`;
+    } catch {
+      return undefined;
+    }
+  }
+
   async fetch(): Promise<FeedItem[]> {
     return (await this.fetchResult()).items;
   }

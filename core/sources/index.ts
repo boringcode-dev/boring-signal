@@ -29,6 +29,13 @@ export interface Source {
    * implement fetch().
    */
   fetchResult?(): Promise<SourceFetchResult>;
+  /**
+   * Optional presentation hint: an absolute URL for the source's icon.
+   * User feeds point this at the site's favicon so filters and dialogs show
+   * the publication rather than a generic feed glyph; built-ins use their
+   * bundled icons and omit it.
+   */
+  iconUrl?(): string | undefined;
 }
 
 /**
