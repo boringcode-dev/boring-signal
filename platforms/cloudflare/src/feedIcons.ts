@@ -17,6 +17,10 @@ export const FEED_FALLBACK_ICON = "/static/source-icons/rss.svg";
 /** Favicons are small; anything larger is rejected rather than stored. */
 export const MAX_FEED_ICON_BYTES = 100 * 1024;
 const FETCH_TIMEOUT_MS = 5_000;
+/** Conventional favicon locations to try in order, mirroring the client's
+ * fallback chain. SVG is deliberately absent: a remote SVG served from this
+ * origin could run script on direct navigation. */
+const FEED_ICON_PATHS = ["/favicon.ico", "/favicon.png"];
 /** Icons rarely change: a month in the browser, the same at the edge. */
 export const FEED_ICON_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 /** A failed upstream fetch is retried after an hour, not a month. */
@@ -102,7 +106,9 @@ export function sniffFeedIconType(bytes: Uint8Array): string | null {
 /**
  * Fetches one upstream favicon under the same SSRF policy as feed fetches
  * (public http(s) only, every redirect hop validated), caps the body size,
- * and returns the bytes with a safe content type. Any failure is a null —
+ * and returns the bytes with a safe content type. Sites without a
+ * conventional `/favicon.ico` are retried at `/favicon.png` (Substack-style
+ * publications, for example, only serve the PNG). Any failure is a null —
  * callers serve the bundled fallback instead of the upstream site.
  */
 export async function fetchFeedIcon(
@@ -112,6 +118,34 @@ export async function fetchFeedIcon(
     timeoutMs?: number;
     userAgent?: string;
   } = {},
+): Promise<StoredFeedIcon | null> {
+  for (const candidate of feedIconCandidateUrls(url)) {
+    const icon = await fetchOneFeedIcon(candidate, options);
+    if (icon) return icon;
+  }
+  return null;
+}
+
+function feedIconCandidateUrls(url: string): string[] {
+  try {
+    const candidates = FEED_ICON_PATHS.map((path) => {
+      const candidate = new URL(url);
+      candidate.pathname = path;
+      return candidate.toString();
+    });
+    return [...new Set(candidates)];
+  } catch {
+    return [url];
+  }
+}
+
+async function fetchOneFeedIcon(
+  url: string,
+  options: {
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    userAgent?: string;
+  },
 ): Promise<StoredFeedIcon | null> {
   let response: Response;
   try {

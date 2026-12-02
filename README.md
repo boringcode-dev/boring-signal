@@ -378,7 +378,7 @@ Adds a feed from `{"url": "...", "title": "..."}`. The URL must pass the same pu
 
 ### `GET /feed-icons/:id`
 
-Serves a user feed's site icon. The first request per feed fetches the site's conventional `/favicon.ico` server-side (same public-http(s) policy and 5-second timeout as feed discovery), stores the bytes in D1, and serves them with `Cache-Control: public, max-age=2592000, immutable`; later requests come from the browser cache, then Cloudflare's edge cache, then D1. Raster formats only — an SVG or non-image response falls back to the bundled RSS glyph with a one-hour cache so a later upstream fix is picked up.
+Serves a user feed's site icon. The first request per feed fetches the site's conventional favicon paths in order (`/favicon.ico`, then `/favicon.png`) server-side (same public-http(s) policy and 5-second timeout per attempt as feed discovery), stores the bytes in D1, and serves them with `Cache-Control: public, max-age=2592000, immutable`; later requests come from the browser cache, then Cloudflare's edge cache, then D1. Raster formats only — an SVG or non-image response falls back to the bundled RSS glyph with a one-hour cache so a later upstream fix is picked up.
 
 ### `POST /api/feeds/discover`
 
