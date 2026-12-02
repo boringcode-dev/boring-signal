@@ -3799,6 +3799,7 @@
         }
         if (query) {
           url.searchParams.set("q", query);
+          url.searchParams.set("mode", "hybrid");
         }
         if (activeSort === "momentum") {
           url.searchParams.set("sort", "momentum");

@@ -20,13 +20,21 @@ import {
 import type { Embedder, FeedRepository } from "./ports.ts";
 import {
   assignClusters,
+  collapseClusterItems,
   DEFAULT_CLUSTER_POOL_SIZE,
   shortlistClusterPool,
   type ClusterCandidate,
   type ClusterOptions,
 } from "./personalize/cluster.ts";
 import { itemKey } from "./personalize/rank.ts";
+import { rankBySimilarity } from "./personalize/similarity.ts";
+import {
+  fuseSearchResults,
+  type SearchMode,
+  type SearchRanking,
+} from "./search.ts";
 import type { Source } from "./sources/index.ts";
+import { paginate } from "./sources/listInMemory.ts";
 
 const MAX_EMBEDDING_TEXT_LENGTH = 1000;
 
@@ -331,6 +339,274 @@ export async function feedItems(
     items = items.slice(0, limit);
   }
   return { items, hasNext };
+}
+
+/** Embedding pool semantic search reads, mirroring the "For You" full-pool
+ * cap ("the dataset is small"); it also bounds D1 rows-read per request. */
+export const SEARCH_POOL_LIMIT = 500;
+/** Candidates each retriever contributes to the fusion, best first. */
+export const SEARCH_CANDIDATE_LIMIT = 100;
+
+export interface SearchFeedParams {
+  limit: number;
+  offset: number;
+  source: string;
+  sources: string[];
+  query: string;
+  mode: SearchMode;
+  /** Feed ordering for the lexical/LIKE path; fused hybrid and semantic
+   * rankings use relevance order instead. */
+  sort?: FeedSort;
+}
+
+/** Whether one retriever contributed, found nothing, was unavailable, or
+ * was not attempted for the requested mode. */
+export type SearchPathStatus = "ok" | "empty" | "unavailable" | "skipped";
+
+/** Which stage failed: the FTS5/D1 lexical query, the embedding model, or
+ * the D1 ranking-pool read on the semantic path. */
+export type SearchFailureKind = "fts" | "ai" | "d1";
+
+export interface SearchPathFailure {
+  kind: SearchFailureKind;
+  message: string;
+}
+
+/** Per-retriever outcome for platform-side logging. This never reaches the
+ * client; the JSON payload only carries `mode` and `ranking`. */
+export interface SearchDiagnostics {
+  lexical: SearchPathStatus;
+  semantic: SearchPathStatus;
+  failures: SearchPathFailure[];
+}
+
+export interface SearchFeedResult {
+  items: FeedItem[];
+  hasNext: boolean;
+  ranking: SearchRanking;
+  diagnostics: SearchDiagnostics;
+}
+
+interface RetrieverOutcome {
+  items: FeedItem[];
+  status: SearchPathStatus;
+  failure?: SearchPathFailure;
+}
+
+const SKIPPED_RETRIEVER: RetrieverOutcome = { items: [], status: "skipped" };
+
+/**
+ * Hybrid search over the stored feed (issue #44). Hybrid mode fuses the
+ * FTS5 BM25 ranking with embedding similarity over the stored pool;
+ * semantic mode uses only the embeddings; lexical mode is the original
+ * LIKE search. Each non-lexical mode degrades path by path — a failed
+ * embedder leaves the FTS ranking, a failed FTS index leaves the semantic
+ * ranking, and when nothing is retrieved the caller gets the LIKE scan,
+ * which needs neither.
+ *
+ * `ranking` names the retriever(s) that actually contributed candidates,
+ * so an empty semantic pool is reported as lexical rather than hybrid;
+ * `diagnostics` carries the per-retriever status and failure details for
+ * the platform to log. `embedder` is null when the platform decided not to
+ * spend an embedding call (rate limit, tiny query, AI binding disabled),
+ * which is treated the same as an embedding failure.
+ */
+export async function searchFeedItems(
+  repo: FeedRepository,
+  embedder: Embedder | null,
+  params: SearchFeedParams,
+  nowMs = Date.now(),
+): Promise<SearchFeedResult> {
+  const { limit, offset, source, sources, query, mode } = params;
+  const likeFallback = async (
+    diagnostics: SearchDiagnostics,
+  ): Promise<SearchFeedResult> => ({
+    ...(await feedItems(
+      repo,
+      limit,
+      offset,
+      source,
+      sources,
+      query,
+      params.sort,
+    )),
+    ranking: "lexical",
+    diagnostics,
+  });
+  if (mode === "lexical" || query.trim() === "") {
+    return likeFallback({
+      lexical: "skipped",
+      semantic: "skipped",
+      failures: [],
+    });
+  }
+
+  const lexical =
+    mode === "hybrid"
+      ? await tryLexicalSearch(repo, query, source, sources)
+      : SKIPPED_RETRIEVER;
+  const semantic = await trySemanticSearch(
+    repo,
+    embedder,
+    query,
+    source,
+    sources,
+  );
+  const diagnostics = diagnosticsFor(lexical, semantic);
+
+  if (mode === "semantic") {
+    return semantic.status === "ok"
+      ? finishSearch(params, lexical, semantic, "semantic", nowMs)
+      : likeFallback(diagnostics);
+  }
+
+  if (lexical.status === "ok" && semantic.status === "ok") {
+    return finishSearch(params, lexical, semantic, "hybrid", nowMs);
+  }
+  // Report only the retriever(s) that actually contributed candidates: an
+  // empty semantic pool must not masquerade as a hybrid result, or the
+  // platform would cache a permanently degraded order for hours.
+  if (lexical.status === "ok") {
+    return finishSearch(params, lexical, semantic, "lexical", nowMs);
+  }
+  if (semantic.status === "ok") {
+    return finishSearch(params, lexical, semantic, "semantic", nowMs);
+  }
+  // Nothing was retrieved: FTS5's prefix terms can miss mid-word matches
+  // (e.g. "inyg" in "TinyGo") that the LIKE scan finds, so the historical
+  // lexical path remains the safety net.
+  return likeFallback(diagnostics);
+}
+
+async function tryLexicalSearch(
+  repo: FeedRepository,
+  query: string,
+  source: string,
+  sources: string[],
+): Promise<RetrieverOutcome> {
+  try {
+    const items = await repo.searchItemsByFts(
+      query,
+      SEARCH_CANDIDATE_LIMIT,
+      source,
+      sources,
+    );
+    return items.length > 0
+      ? { items, status: "ok" }
+      : { items: [], status: "empty" };
+  } catch (error) {
+    return {
+      items: [],
+      status: "unavailable",
+      failure: searchFailure("fts", error),
+    };
+  }
+}
+
+async function trySemanticSearch(
+  repo: FeedRepository,
+  embedder: Embedder | null,
+  query: string,
+  source: string,
+  sources: string[],
+): Promise<RetrieverOutcome> {
+  // One-character queries are noise for an embedding model; the client
+  // already waits for two.
+  if (!embedder || query.trim().length < 2) return SKIPPED_RETRIEVER;
+
+  let vector: number[] | undefined;
+  try {
+    const [first] = await embedder.embed([query]);
+    vector = first;
+  } catch (error) {
+    return {
+      items: [],
+      status: "unavailable",
+      failure: searchFailure("ai", error),
+    };
+  }
+  if (!vector || vector.length === 0) return { items: [], status: "empty" };
+
+  let pool: { items: FeedItem[]; embeddings: Map<string, number[]> };
+  try {
+    pool = await repo.listFeedItemsForRanking(
+      SEARCH_POOL_LIMIT,
+      source,
+      sources,
+    );
+  } catch (error) {
+    return {
+      items: [],
+      status: "unavailable",
+      failure: searchFailure("d1", error),
+    };
+  }
+  if (pool.items.length === 0) return { items: [], status: "empty" };
+
+  const ranked = rankBySimilarity(pool.items, pool.embeddings, vector)
+    .filter((item) => pool.embeddings.has(itemKey(item)))
+    .slice(0, SEARCH_CANDIDATE_LIMIT);
+  return ranked.length > 0
+    ? { items: ranked, status: "ok" }
+    : { items: [], status: "empty" };
+}
+
+function diagnosticsFor(
+  lexical: RetrieverOutcome,
+  semantic: RetrieverOutcome,
+): SearchDiagnostics {
+  const failures: SearchPathFailure[] = [];
+  if (lexical.failure) failures.push(lexical.failure);
+  if (semantic.failure) failures.push(semantic.failure);
+  return { lexical: lexical.status, semantic: semantic.status, failures };
+}
+
+function searchFailure(
+  kind: SearchFailureKind,
+  error: unknown,
+): SearchPathFailure {
+  return { kind, message: errorMessage(error).slice(0, 300) };
+}
+
+function finishSearch(
+  params: SearchFeedParams,
+  lexical: RetrieverOutcome,
+  semantic: RetrieverOutcome,
+  ranking: SearchRanking,
+  nowMs: number,
+): SearchFeedResult {
+  const candidates = mergeSearchCandidates(lexical.items, semantic.items);
+  const fused = fuseSearchResults(
+    candidates,
+    lexical.items.map(itemKey),
+    semantic.items.map(itemKey),
+    { nowMs },
+  );
+  // Same collapse as the server-rendered All view: one card per story
+  // cluster, while explicit source views keep every stored item.
+  const ordered = params.source === "" ? collapseClusterItems(fused) : fused;
+  const page = paginate(ordered, params.limit, params.offset);
+  return {
+    items: page,
+    hasNext:
+      params.limit > 0 && params.offset + page.length < ordered.length,
+    ranking,
+    diagnostics: diagnosticsFor(lexical, semantic),
+  };
+}
+
+function mergeSearchCandidates(...groups: ReadonlyArray<FeedItem[]>): FeedItem[] {
+  const seen = new Set<string>();
+  const out: FeedItem[] = [];
+  for (const group of groups) {
+    for (const item of group) {
+      const key = itemKey(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
 }
 
 export async function healthPayload(

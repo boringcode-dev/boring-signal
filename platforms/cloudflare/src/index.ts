@@ -11,7 +11,9 @@ import {
   feedItems,
   healthPayload,
   hostLabel,
+  searchFeedItems,
 } from "../../../core/service.ts";
+import type { SearchMode } from "../../../core/search.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
 import {
   renderIndexPage,
@@ -73,6 +75,11 @@ import {
   withBaseSecurityHeaders,
 } from "./securityHeaders.ts";
 import { previewCacheTtlSeconds } from "./previewCachePolicy.ts";
+import {
+  itemsCacheRequest,
+  searchCacheTtl,
+  shouldEmbedQuery,
+} from "./searchCache.ts";
 import { buildLlmsTxt } from "../../../core/llms.ts";
 import {
   feedContentType,
@@ -152,11 +159,8 @@ const PERSONALIZE_FRESH_CANDIDATES = PAGE_SIZE;
 // source data refreshes (see latestSuccessAt below), so this just bounds
 // staleness if a source somehow stops refreshing.
 const PERSONALIZE_CACHE_TTL_SECONDS = 21600;
-// Backstop only — the cache key already changes whenever the underlying
-// source data refreshes (see latestSuccessAt), so this just bounds
-// staleness if a source somehow stops refreshing.
-const ITEMS_CACHE_TTL_SECONDS = 21600;
-const ITEMS_EDGE_CACHE_CONTROL = `public, max-age=${ITEMS_CACHE_TTL_SECONDS}`;
+// The /api/items cache key and TTL rules live in searchCache.ts so they are
+// testable without this entrypoint's `cloudflare:workers` dependencies.
 // Related reading is a pure cosine query over embeddings stored at
 // ingestion time — the endpoint never calls Workers AI. The candidate pool
 // is deliberately small because reading embedding_json is rows-read heavy,
@@ -368,7 +372,9 @@ async function routeRequest(
       loadAsset: (path) => loadInlineAsset(env, path),
     });
   }
-  if (url.pathname === "/api/items") return handleItemsApi(url, repo);
+  if (url.pathname === "/api/items") {
+    return handleItemsApi(url, env, repo, request);
+  }
   if (url.pathname === "/api/notifications") {
     return handleNotificationsApi(url, env, repo);
   }
@@ -1195,10 +1201,16 @@ function relatedCacheRequest(itemUrl: string, freshness: string): Request {
  * pattern) — no manual purge needed, and `generated_at` in the cached body
  * reflects when that snapshot was actually produced.
  */
-async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
+async function handleItemsApi(
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+  request: Request,
+): Promise<Response> {
   const source = normalizeSource(url.searchParams.get("source") ?? "");
   const searchQuery = normalizeSearchQuery(url.searchParams.get("q") ?? "");
   const sort = normalizeFeedSort(url.searchParams.get("sort"));
+  const mode = normalizeSearchMode(url.searchParams.get("mode"));
   const selectedSources = normalizeSourceList(
     url.searchParams.get("sources") ?? "",
   );
@@ -1209,29 +1221,68 @@ async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
 
   const states = await repo.listSourceStates();
   const freshness = latestSuccessAt(states, querySource, selectedSources);
-  const cacheRequest = itemsCacheRequest(
-    querySource,
-    selectedSources,
-    searchQuery,
+  const cacheRequest = itemsCacheRequest({
+    source: querySource,
+    sources: selectedSources,
+    query: searchQuery,
     sort,
+    mode,
     limit,
     offset,
     freshness,
-  );
+  });
 
   const cached = await readEdgeCache(cacheRequest);
   if (cached) return clientCacheResponse(cached);
 
-  const { items, hasNext } = await feedItems(
-    repo,
+  // The embedding call is the only metered work on this route, so only a
+  // cache miss in a semantic mode consumes the rate-limit bucket; when the
+  // bucket is empty the search degrades to FTS/LIKE instead of failing.
+  let embedder: CloudflareEmbedder | null = null;
+  if (shouldEmbedQuery(searchQuery, mode)) {
+    if (
+      await takeBindingRateLimit(
+        env.SEARCH_RATE_LIMITER,
+        rateLimitKey("search", requestClientIp(request)),
+      )
+    ) {
+      embedder = new CloudflareEmbedder(env.AI);
+    } else {
+      console.warn(JSON.stringify({ event: "search_rate_limited", mode }));
+    }
+  }
+
+  // An empty query, or `mode=lexical`, delegates to the original feed/LIKE
+  // path inside searchFeedItems.
+  const result = await searchFeedItems(repo, embedder, {
     limit,
     offset,
-    querySource,
-    selectedSources,
-    searchQuery,
+    source: querySource,
+    sources: selectedSources,
+    query: searchQuery,
+    mode,
     sort,
-  );
-  const cards = buildCards(items, offset);
+  });
+  // One structured event per degraded cache miss: `failures` distinguishes
+  // FTS/D1 errors from embedder/AI failures, and paths that simply found
+  // nothing report "empty". The raw query is not logged.
+  if (
+    searchQuery !== "" &&
+    mode !== "lexical" &&
+    result.ranking !== mode
+  ) {
+    console.warn(
+      JSON.stringify({
+        event: "search_degraded",
+        mode,
+        ranking: result.ranking,
+        lexical: result.diagnostics.lexical,
+        semantic: result.diagnostics.semantic,
+        failures: result.diagnostics.failures,
+      }),
+    );
+  }
+  const cards = buildCards(result.items, offset);
 
   const payload = {
     generated_at: new Date().toISOString(),
@@ -1239,19 +1290,28 @@ async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
     sources: selectedSources,
     query: searchQuery,
     sort,
+    mode,
+    ranking: result.ranking,
     offset,
     limit,
-    has_next: hasNext,
+    has_next: result.hasNext,
     items: cardsToJson(cards),
   };
   const body = JSON.stringify(payload);
+  // Without a query the request is a plain feed read, not a search: keep the
+  // normal items TTL even if the caller passed a search mode.
+  const cacheTtl = searchCacheTtl(
+    searchQuery === "" ? "lexical" : mode,
+    result.ranking,
+    result.items.length,
+  );
   const cacheResponse = new Response(body, {
     headers: {
       "Content-Type": "application/json",
-      "Cache-Control": ITEMS_EDGE_CACHE_CONTROL,
+      "Cache-Control": `public, max-age=${cacheTtl}`,
     },
   });
-  await writeEdgeCache(cacheRequest, cacheResponse, ITEMS_CACHE_TTL_SECONDS);
+  await writeEdgeCache(cacheRequest, cacheResponse, cacheTtl);
   return new Response(body, {
     headers: {
       "Content-Type": "application/json",
@@ -1542,25 +1602,6 @@ function homeCacheRequest(url: URL, appVersion: string): Request {
   const raw = `home:v1:${url.origin}${url.pathname}${url.search}|${appVersion}`;
   const cacheUrl = `https://signal-internal.invalid/home-cache?k=${encodeURIComponent(raw)}`;
   return new Request(cacheUrl, { method: "GET" });
-}
-
-/** Synthetic GET request used purely as a Cache API key — never fetched.
- * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
- * use, so it's guaranteed not to collide with a real host. */
-function itemsCacheRequest(
-  source: string,
-  sources: string[],
-  query: string,
-  sort: FeedSort,
-  limit: number,
-  offset: number,
-  freshness: string,
-): Request {
-  // v4 invalidates cached responses produced before the sort parameter and
-  // card momentum deltas were added.
-  const raw = `items:v4:${source} ${sources.join(",")} ${query} ${sort} ${limit} ${offset} ${freshness}`;
-  const url = `https://signal-internal.invalid/items-cache?k=${encodeURIComponent(raw)}`;
-  return new Request(url, { method: "GET" });
 }
 
 // @cloudflare/workers-types omits the runtime's `expirationTtl` put option, so
@@ -2024,6 +2065,14 @@ function normalizeSearchQuery(raw: string): string {
 
 function normalizeFeedSort(raw: string | null): FeedSort {
   return raw === "momentum" ? "momentum" : "date";
+}
+
+/** Search mode is opt-in: an absent or unknown value keeps the historical
+ * LIKE behaviour, and the web client asks for `hybrid` explicitly. */
+function normalizeSearchMode(raw: string | null): SearchMode {
+  const trimmed = (raw ?? "").trim().toLowerCase();
+  if (trimmed === "semantic" || trimmed === "hybrid") return trimmed;
+  return "lexical";
 }
 
 function normalizeProtocolAction(raw: string | null): {

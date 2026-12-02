@@ -78,6 +78,20 @@ export interface FeedRepository {
     externalIds: string[],
     sinceIso: string,
   ): Promise<Map<string, ItemStatObservation[]>>;
+  /**
+   * Lexical BM25 search over the stored items, best match first, honoring
+   * the same source scope as `listFeedItems`. Implemented with a full-text
+   * index where the platform provides one (the Cloudflare adapter uses
+   * FTS5). Implementations may throw when the index is unavailable —
+   * callers treat a throw as "lexical search is unavailable" and fall back
+   * to `listFeedItems`' LIKE scan.
+   */
+  searchItemsByFts(
+    query: string,
+    limit: number,
+    source: string,
+    sources: string[],
+  ): Promise<FeedItem[]>;
   countTotalItems(): Promise<number>;
   /**
    * Deletes all but the `maxPerSource` most recent items per source (same

@@ -27,12 +27,35 @@ interface ClusterUpdate {
   clusterId: string;
 }
 
+interface ListFeedItemsCall {
+  limit: number;
+  offset: number;
+  source: string;
+  sources: string[];
+  searchQuery: string;
+}
+
+interface SearchItemsByFtsCall {
+  query: string;
+  limit: number;
+  source: string;
+  sources: string[];
+}
+
+interface ListFeedItemsForRankingCall {
+  limit: number;
+  source: string;
+  sources: string[];
+}
+
 /** In-memory FeedRepository for tests — no D1/network. Records
  * saveSnapshot/listEmbeddedKeys calls for assertions and lets tests
  * pre-seed which (source, externalId) pairs already have a stored
  * embedding, so refreshOne's "only embed what's missing" logic can be
  * exercised without a real database. The cluster pool and its stored
- * embeddings are seeded independently for clustering tests. */
+ * embeddings are seeded independently for clustering tests. Search tests
+ * seed `ftsResults`/`ftsError` (the FTS5 path) and `rankingPool` (the
+ * embedding pool), and `likeResults` backs the LIKE fallback. */
 export class FakeFeedRepository implements FeedRepository {
   readonly saveSnapshotCalls: SaveSnapshotCall[] = [];
   readonly recordFailureCalls: Array<{
@@ -52,6 +75,20 @@ export class FakeFeedRepository implements FeedRepository {
   /** Keyed by `"<source> <externalId>"`. */
   readonly statHistory = new Map<string, ItemStatObservation[]>();
   statHistoryError: Error | null = null;
+  readonly listFeedItemsCalls: ListFeedItemsCall[] = [];
+  readonly searchItemsByFtsCalls: SearchItemsByFtsCall[] = [];
+  readonly listFeedItemsForRankingCalls: ListFeedItemsForRankingCall[] = [];
+  /** Rows the simulated FTS5 index returns, already in bm25 order. */
+  ftsResults: FeedItem[] = [];
+  /** When set, the simulated FTS5 path fails like a missing index would. */
+  ftsError: Error | null = null;
+  /** Rows the simulated LIKE fallback returns. */
+  likeResults: FeedItem[] = [];
+  /** The embedding pool the semantic half sees. */
+  rankingPool: { items: FeedItem[]; embeddings: Map<string, number[]> } = {
+    items: [],
+    embeddings: new Map(),
+  };
   private readonly embeddedKeys: Set<string>;
   private readonly clusterEmbeddings: Map<string, number[]>;
 
@@ -106,14 +143,34 @@ export class FakeFeedRepository implements FeedRepository {
   }
 
   async listFeedItems(
-    _limit?: number,
-    _offset?: number,
-    _source?: string,
-    _sources?: string[],
-    _searchQuery?: string,
+    limit = 0,
+    offset = 0,
+    source = "",
+    sources: string[] = [],
+    searchQuery = "",
     _sort: FeedSort = "date",
   ): Promise<FeedItem[]> {
-    return [];
+    this.listFeedItemsCalls.push({
+      limit,
+      offset,
+      source,
+      sources,
+      searchQuery,
+    });
+    return limit > 0
+      ? this.likeResults.slice(offset, offset + limit)
+      : this.likeResults;
+  }
+
+  async searchItemsByFts(
+    query: string,
+    limit: number,
+    source: string,
+    sources: string[],
+  ): Promise<FeedItem[]> {
+    this.searchItemsByFtsCalls.push({ query, limit, source, sources });
+    if (this.ftsError) throw this.ftsError;
+    return this.ftsResults.slice(0, limit);
   }
 
   async listItemStatHistory(
@@ -157,11 +214,16 @@ export class FakeFeedRepository implements FeedRepository {
     return out;
   }
 
-  async listFeedItemsForRanking(): Promise<{
+  async listFeedItemsForRanking(
+    limit: number,
+    source: string,
+    sources: string[],
+  ): Promise<{
     items: FeedItem[];
     embeddings: Map<string, number[]>;
   }> {
-    return { items: [], embeddings: new Map() };
+    this.listFeedItemsForRankingCalls.push({ limit, source, sources });
+    return this.rankingPool;
   }
 
   async listClusterPool(limit: number): Promise<FeedItem[]> {
