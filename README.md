@@ -30,7 +30,7 @@
 
 `signal.` is server-rendered HTML with vanilla JS/CSS — no framework runtime, no client hydration, no bundler payload. That keeps it genuinely tiny and fast, not just "fast for a SPA."
 
-The home page has no render-blocking asset requests: the stylesheet and pre-paint theme bootstrap are inlined into the HTML, and the response is edge-cached per URL for five minutes. The browser-facing copy is `private, no-store`; the five-minute cache lives in the Worker Cache API. Versioned static assets are served with immutable browser caching; see [`web-static/_headers`](web-static/_headers).
+The home page has no render-blocking asset requests: the stylesheet and pre-paint theme bootstrap are inlined into the HTML, and the response is edge-cached per URL for five minutes. The browser-facing copy is `private, no-store`; the five-minute cache lives in the Worker Cache API. Versioned static assets are served with immutable browser caching; see [`web-static/_headers`](web-static/_headers). SSR responses also carry a Content Security Policy (hash-locked inline script, nonce-based inline styles) plus `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and `Cross-Origin-Opener-Policy`; static assets carry the same baseline headers. The CSP ships report-only by default and enforces when `SIGNAL_CSP_REPORT_ONLY=false` — see [`docs/RUNBOOK.md`](docs/RUNBOOK.md#security-headers-content-security-policy-and-trusted-types).
 
 Lighthouse against the production deployment (mobile, simulated throttling):
 
@@ -238,6 +238,8 @@ Bindings configured in `platforms/cloudflare/wrangler.toml`:
 - `SELF` — service binding back to the same Worker for per-source refresh fan-out
 - `AI` — Workers AI binding for personalization, the daily digest, and the Markdown preview fallback
 - `BROWSER` — Browser Run binding for the JavaScript-rendered preview fallback
+- `PREVIEW_RATE_LIMITER` — Cloudflare Rate Limiting binding for preview cache misses (20 per 60s per IP)
+- `PERSONALIZE_RATE_LIMITER` — Cloudflare Rate Limiting binding for personalization cache misses (10 per 60s per IP)
 
 Runtime configuration:
 
@@ -248,6 +250,8 @@ Runtime configuration:
 | `SIGNAL_AI_PREVIEW_FALLBACK` |           `true` | Workers AI Markdown fallback for PDFs/Office documents and empty previews; `false` disables it |
 | `SIGNAL_BROWSER_PREVIEW_FALLBACK` |      `true` | Browser Run fallback for JavaScript-rendered HTML previews; `false` disables it |
 | `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per refresh window, surfaced by the header notifications dropdown, `GET /api/notifications`, and the `/notifications` page; `false` disables generation and those surfaces |
+| `SIGNAL_CSP_REPORT_ONLY`      |           `true` | Serves the Content Security Policy report-only; `false` enforces it (see `docs/RUNBOOK.md`) |
+| `SIGNAL_TRUSTED_TYPES_REPORT_ONLY` |      `true` | Adds the Trusted Types report-only policy while vendored Mermaid still uses string `innerHTML` |
 | `SIGNAL_WEBSUB_HUB`           |          _unset_ | https WebSub hub advertised in every published feed and pinged best-effort after a successful refresh; unset disables advertising and pings |
 | `SIGNAL_PUBLIC_URL`           |          _unset_ | Public origin used to build WebSub ping topic URLs (e.g. `https://signal.boringcode.dev`); required when `SIGNAL_WEBSUB_HUB` is set |
 | `SIGNAL_MAX_STALENESS_HOURS`  | `hackernews=2,github=2,huggingface=26` | Freshness SLO per source (hours) used by `/status` and the feed's stale filter badges; comma-separated `source=hours` overrides |
@@ -453,7 +457,7 @@ Presentation-layer note:
 - the article currently being previewed is highlighted in the feed; the preview header shows the card’s stats/date metadata without repeating the title
 - previous/next buttons at the bottom of the panel move through the currently rendered feed or Saved list; when the last rendered card is previewed, Next stays enabled if more pages exist and loads the next page before advancing
 - previews are fetched by the Worker via `GET /api/preview?url=…`; only URLs already stored as feed items are accepted, and upstream HTML is never injected into the page
-- successful previews are edge-cached for 30 minutes via the Cache API and browser-facing responses are `private, no-store`
+- successful previews are edge-cached for 30 minutes via the Cache API and browser-facing responses are `private, no-store`; cache-miss previews pass the Cloudflare Rate Limiting binding (20 per minute per IP)
 - on screens wider than 900px the preview panel is an aside fixed on the right at about 65% of the width and 0.8rem top/bottom insets, with the bookmark, `…`, and Close controls in its header; the page keeps its normal scroll behavior
 - at 900px or narrower the borderless panel covers the full viewport and the footer places the bookmark, `…`, and Close after Previous/Next (in both portrait and landscape). Above 900px the aside header holds the bookmark, `…`, and Close. The `…` button opens a settings-style dialog headed by the article title with its source icon/host and a close button, with the actions stacked as full-width rows over the standard backdrop (dismiss with the close button, backdrop, Escape, or by choosing an action). Content respects left/right safe-area insets in iPhone landscape; while the panel covers the viewport the `theme-color` tint matches the panel surface so the status-bar strip blends with it
 - on phones, the glass preview header and footer slide away while scrolling down and return when scrolling up; the desktop aside keeps its chrome visible

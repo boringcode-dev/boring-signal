@@ -30,8 +30,9 @@ We will acknowledge your report within 48 hours and work with you to understand 
 ### Public exposure
 
 - the signal. UI is read-only for normal users, but `POST /api/refresh` triggers upstream refresh work
-- if abuse becomes a concern on a public deployment, add Cloudflare rate limiting, WAF rules, or access controls around refresh traffic
+- `/api/preview` and `/api/personalize` cache misses are rate-limited by Cloudflare Rate Limiting bindings; if abuse becomes a concern on a public deployment, add the zone-level WAF rate rule (and optionally Turnstile) described in [`docs/RUNBOOK.md`](docs/RUNBOOK.md#edge-rate-limiting-and-waf)
 - do not add broader write endpoints without a deliberate authentication design
+- SSR responses carry a Content Security Policy and baseline security headers (report-only by default); see [`docs/RUNBOOK.md`](docs/RUNBOOK.md#security-headers-content-security-policy-and-trusted-types) before flipping enforcement
 
 ### Data and runtime
 

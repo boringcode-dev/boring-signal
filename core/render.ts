@@ -40,6 +40,10 @@ export interface PageData {
    * independent of the asset pipeline. */
   inlineCss: string;
   themeInitScript: string;
+  /** Per-response CSP nonce. The platform layer puts the same value in the
+   * Content-Security-Policy header; app.js reads it from the root element's
+   * data-csp-nonce attribute for the Mermaid style elements it injects. */
+  nonce: string;
   /** Present when the notifications feature is enabled; renders the header
    * bell and its dropdown. */
   notificationsHref?: string;
@@ -265,7 +269,7 @@ export function renderIndexPage(data: PageData): string {
     : "";
 
   return `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-csp-nonce="${escapeHtml(data.nonce)}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -299,9 +303,9 @@ export function renderIndexPage(data: PageData): string {
     <link rel="manifest" href="/site.webmanifest?v=20" />
     <link rel="icon" href="/favicon.svg?v=9" sizes="any" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
-    <script>${data.themeInitScript}</script>
-    <style>${data.inlineCss}</style>
-    <script src="/static/app.js?v=130" defer></script>
+    <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
+    <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
+    <script src="/static/app.js?v=131" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -873,6 +877,8 @@ export interface NotificationsPageData {
   appVersion: string;
   inlineCss: string;
   themeInitScript: string;
+  /** Same per-response CSP nonce as PageData. */
+  nonce: string;
 }
 
 /**
@@ -914,7 +920,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
         </button>
       </div>`;
   return `<!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-csp-nonce="${escapeHtml(data.nonce)}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -934,9 +940,9 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
     <link rel="manifest" href="/site.webmanifest?v=20" />
     <link rel="icon" href="/favicon.svg?v=9" sizes="any" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
-    <script>${data.themeInitScript}</script>
-    <style>${data.inlineCss}</style>
-    <script src="/static/notifications.js?v=1" defer></script>
+    <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
+    <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
+    <script src="/static/notifications.js?v=2" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <header class="shell page-header notifications-header">
