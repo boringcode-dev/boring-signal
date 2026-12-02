@@ -50,13 +50,23 @@ import { CloudflareLlmRanker } from "./llmRanker.ts";
 import { CloudflareEmbedder } from "./embedder.ts";
 import { createPreviewFallback } from "./previewFallbackChain.ts";
 import {
-  PERSONALIZE_RATE_LIMIT_PER_MINUTE,
-  PREVIEW_RATE_LIMIT_PER_MINUTE,
   SYNC_READ_RATE_LIMIT_PER_MINUTE,
   SYNC_WRITE_RATE_LIMIT_PER_MINUTE,
   requestClientIp,
   takeRateLimit,
 } from "./rateLimit.ts";
+import {
+  rateLimitKey,
+  takeBindingRateLimit,
+} from "./rateLimitBinding.ts";
+import {
+  applyCspHeaders,
+  booleanFlag,
+  buildContentSecurityPolicy,
+  generateCspNonce,
+  sha256Base64,
+  withBaseSecurityHeaders,
+} from "./securityHeaders.ts";
 import { previewCacheTtlSeconds } from "./previewCachePolicy.ts";
 import { buildLlmsTxt } from "../../../core/llms.ts";
 import { digestEnabled, loadConfig } from "./config.ts";
@@ -130,85 +140,97 @@ const HOME_EDGE_CACHE_CONTROL = `public, max-age=${HOME_CACHE_TTL_SECONDS}`;
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url);
-    const repo = new D1Repository(env.DB);
-    const sources = build();
-
-    if (url.pathname === "/") return handleHome(url, env, repo, sources);
-    if (url.pathname === "/notifications") {
-      return handleNotifications(url, env, repo);
-    }
-    if (url.pathname === "/notifications/list") {
-      return handleNotificationsList(url, env, repo);
-    }
-    if (url.pathname === "/briefings") {
-      return Response.redirect(
-        `${url.origin}/notifications${url.search}`,
-        308,
-      );
-    }
-    if (url.pathname === "/briefings/list") {
-      return Response.redirect(
-        `${url.origin}/notifications/list${url.search}`,
-        308,
-      );
-    }
-    if (url.pathname === "/healthz") return handleHealthz(sources, repo);
-    if (url.pathname === "/api/items") return handleItemsApi(url, repo);
-    if (url.pathname === "/api/notifications") {
-      return handleNotificationsApi(url, env, repo);
-    }
-    if (url.pathname === "/api/state") return handleState(request, repo);
-    if (url.pathname === "/api/preview") {
-      return handlePreview(url, env, repo, request);
-    }
-    if (url.pathname === "/api/version") return handleVersion(env);
-    if (url.pathname === "/llms.txt") return handleLlmsTxt(url, env);
-    if (url.pathname === "/mcp") {
-      return handleMcpRequest(request, {
-        repo,
-        sources,
-        version: currentAppVersion(env),
-      });
-    }
-    if (url.pathname === "/api/personalize") {
-      if (request.method !== "POST") {
-        return new Response("method not allowed", {
-          status: 405,
-          headers: { Allow: "POST" },
-        });
-      }
-      return handlePersonalize(request, env, repo);
-    }
-    if (url.pathname === "/api/refresh") {
-      if (request.method !== "POST") {
-        return new Response("method not allowed", {
-          status: 405,
-          headers: { Allow: "POST" },
-        });
-      }
-      return handleRefresh(env, sources);
-    }
-    if (url.pathname.startsWith("/internal/refresh/")) {
-      return handleInternalRefresh(request, env, repo, sources, url);
-    }
-    return new Response("not found", { status: 404 });
+    const response = await routeRequest(request, env);
+    return withBaseSecurityHeaders(response);
   },
 
   async scheduled(event: ScheduledController, env: Env): Promise<void> {
-    const repo = new D1Repository(env.DB);
-    if (isWeeklyPruneWindow(event.scheduledTime)) {
-      const { maxItemsPerSource } = loadConfig(env);
-      const deleted = await repo.pruneOldItems(maxItemsPerSource);
-      console.log(
-        `pruneOldItems: deleted ${deleted} item(s) beyond ${maxItemsPerSource} per source`,
-      );
-    }
-    const sources = build();
-    await fanOutRefresh(env, sources);
-    await generateDigestForCurrentWindow(env, repo, sources);
+    await handleScheduled(event, env);
   },
 };
+
+async function routeRequest(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const repo = new D1Repository(env.DB);
+  const sources = build();
+
+  if (url.pathname === "/") return handleHome(url, env, repo, sources);
+  if (url.pathname === "/notifications") {
+    return handleNotifications(url, env, repo);
+  }
+  if (url.pathname === "/notifications/list") {
+    return handleNotificationsList(url, env, repo);
+  }
+  if (url.pathname === "/briefings") {
+    return Response.redirect(`${url.origin}/notifications${url.search}`, 308);
+  }
+  if (url.pathname === "/briefings/list") {
+    return Response.redirect(
+      `${url.origin}/notifications/list${url.search}`,
+      308,
+    );
+  }
+  if (url.pathname === "/healthz") return handleHealthz(sources, repo);
+  if (url.pathname === "/api/items") return handleItemsApi(url, repo);
+  if (url.pathname === "/api/notifications") {
+    return handleNotificationsApi(url, env, repo);
+  }
+  if (url.pathname === "/api/state") return handleState(request, repo);
+  if (url.pathname === "/api/preview") {
+    return handlePreview(url, env, repo, request);
+  }
+  if (url.pathname === "/api/version") return handleVersion(env);
+  if (url.pathname === "/llms.txt") return handleLlmsTxt(url, env);
+  if (url.pathname === "/mcp") {
+    return handleMcpRequest(request, {
+      repo,
+      sources,
+      version: currentAppVersion(env),
+    });
+  }
+  if (url.pathname === "/api/personalize") {
+    if (request.method !== "POST") {
+      return new Response("method not allowed", {
+        status: 405,
+        headers: { Allow: "POST" },
+      });
+    }
+    return handlePersonalize(request, env, repo);
+  }
+  if (url.pathname === "/api/refresh") {
+    if (request.method !== "POST") {
+      return new Response("method not allowed", {
+        status: 405,
+        headers: { Allow: "POST" },
+      });
+    }
+    return handleRefresh(env, sources);
+  }
+  if (url.pathname.startsWith("/internal/refresh/")) {
+    return handleInternalRefresh(request, env, repo, sources, url);
+  }
+  return new Response("not found", { status: 404 });
+}
+
+async function handleScheduled(
+  event: ScheduledController,
+  env: Env,
+): Promise<void> {
+  const repo = new D1Repository(env.DB);
+  if (isWeeklyPruneWindow(event.scheduledTime)) {
+    const { maxItemsPerSource } = loadConfig(env);
+    const deleted = await repo.pruneOldItems(maxItemsPerSource);
+    console.log(
+      `pruneOldItems: deleted ${deleted} item(s) beyond ${maxItemsPerSource} per source`,
+    );
+  }
+  const sources = build();
+  await fanOutRefresh(env, sources);
+  await generateDigestForCurrentWindow(env, repo, sources);
+}
 
 async function handleHome(
   url: URL,
@@ -253,6 +275,7 @@ async function handleHome(
     })),
   );
 
+  const { nonce, cspHeaders } = await htmlSecurityHeaders(env, themeInitScript);
   const html = renderIndexPage({
     cards: buildCards(items, 0),
     errors,
@@ -269,23 +292,67 @@ async function handleHome(
     appVersion,
     inlineCss,
     themeInitScript,
+    nonce,
     notificationsHref: digestEnabled(env) ? "/notifications" : undefined,
   });
-  const clientHeaders = {
+  const clientHeaders = withHeaders(cspHeaders, {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": PRIVATE_NO_STORE,
-  };
+  });
   if (!homeCacheEnabled) {
     return new Response(html, { headers: clientHeaders });
   }
   const cacheResponse = new Response(html, {
-    headers: {
+    headers: withHeaders(cspHeaders, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": HOME_EDGE_CACHE_CONTROL,
-    },
+    }),
   });
   await writeEdgeCache(cacheRequest, cacheResponse, HOME_CACHE_TTL_SECONDS);
   return new Response(html, { headers: clientHeaders });
+}
+
+/** CSP headers for one SSR HTML render. The nonce is embedded in the HTML,
+ * so the same Headers (including the report-only/enforce header names) must
+ * back both the edge-cache copy and the client copy. */
+async function htmlSecurityHeaders(
+  env: Env,
+  themeInitScript: string,
+): Promise<{ nonce: string; cspHeaders: Headers }> {
+  const nonce = generateCspNonce();
+  const cspHeaders = new Headers();
+  applyCspHeaders(
+    cspHeaders,
+    buildContentSecurityPolicy({
+      nonce,
+      scriptHashes: [await themeInitScriptHash(themeInitScript)],
+    }),
+    {
+      reportOnly: booleanFlag(env.SIGNAL_CSP_REPORT_ONLY, true),
+      trustedTypesReportOnly: booleanFlag(
+        env.SIGNAL_TRUSTED_TYPES_REPORT_ONLY,
+        true,
+      ),
+    },
+  );
+  return { nonce, cspHeaders };
+}
+
+/** One hash per isolate: loadInlineAsset already caches the exact text, and
+ * APP_VERSION-keys invalidate the edge cache on every deploy. */
+let themeInitHashPromise: Promise<string> | null = null;
+
+function themeInitScriptHash(script: string): Promise<string> {
+  themeInitHashPromise ??= sha256Base64(script);
+  return themeInitHashPromise;
+}
+
+function withHeaders(base: Headers, entries: Record<string, string>): Headers {
+  const headers = new Headers(base);
+  for (const [name, value] of Object.entries(entries)) {
+    headers.set(name, value);
+  }
+  return headers;
 }
 
 /** Rewrites a cached edge copy into the browser-facing copy. The Cache API
@@ -522,12 +589,14 @@ async function handlePreview(
   if (cached) return clientCacheResponse(cached);
 
   // Only cache misses can hit the upstream/AI/Browser Run path; cached
-  // previews stay unrestricted. The limiter is best-effort and per-colo.
+  // previews stay unrestricted. The Cloudflare Rate Limiting binding is
+  // configured in wrangler.toml (20 requests per 60s per key) and its
+  // counters are managed per location; see docs/RUNBOOK.md.
   if (
-    !(await takeRateLimit(caches.default, requestClientIp(request), {
-      namespace: "preview",
-      limit: PREVIEW_RATE_LIMIT_PER_MINUTE,
-    }))
+    !(await takeBindingRateLimit(
+      env.PREVIEW_RATE_LIMITER,
+      rateLimitKey("preview", requestClientIp(request)),
+    ))
   ) {
     console.warn(
       JSON.stringify({
@@ -831,6 +900,7 @@ async function handleNotifications(
     loadInlineAsset(env, "/static/style.css"),
     loadInlineAsset(env, "/static/theme-init.js"),
   ]);
+  const { nonce, cspHeaders } = await htmlSecurityHeaders(env, themeInitScript);
   const html = renderNotificationsPage({
     entries,
     offset,
@@ -842,17 +912,18 @@ async function handleNotifications(
     appVersion,
     inlineCss,
     themeInitScript,
+    nonce,
   });
-  const clientHeaders = {
+  const clientHeaders = withHeaders(cspHeaders, {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": PRIVATE_NO_STORE,
-  };
+  });
   if (!cacheEnabled) return new Response(html, { headers: clientHeaders });
   const cacheResponse = new Response(html, {
-    headers: {
+    headers: withHeaders(cspHeaders, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": `public, max-age=${NOTIFICATIONS_CACHE_TTL_SECONDS}`,
-    },
+    }),
   });
   await writeEdgeCache(
     cacheRequest,
@@ -1170,12 +1241,14 @@ async function handlePersonalize(
     rankedKeys = cached.rankedKeys;
     personalization = cached.personalization;
   } else {
-    // Cache hits skip the AI work, so only misses consume this bucket.
+    // Cache hits skip the AI work, so only misses consume this bucket. The
+    // Cloudflare Rate Limiting binding is configured in wrangler.toml
+    // (10 requests per 60s per key); see docs/RUNBOOK.md.
     if (
-      !(await takeRateLimit(caches.default, requestClientIp(request), {
-        namespace: "personalize",
-        limit: PERSONALIZE_RATE_LIMIT_PER_MINUTE,
-      }))
+      !(await takeBindingRateLimit(
+        env.PERSONALIZE_RATE_LIMITER,
+        rateLimitKey("personalize", requestClientIp(request)),
+      ))
     ) {
       console.warn(JSON.stringify({ event: "personalize_rate_limited" }));
       return Response.json(

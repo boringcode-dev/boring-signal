@@ -46,7 +46,7 @@ New migrations go in `platforms/cloudflare/migrations/` as `NNNN_description.sql
 
 **Neuron budget**: the LLM polish step (one chat-model call over up to ~30 item titles/summaries) dominates Workers AI spend, not the embedder (one batched embed call per source per refresh cycle, only for items missing a vector, plus one tiny embed call per personalize cache-miss request). Under budget pressure, the first lever to pull is `SIGNAL_PERSONALIZE_POLISH_POOL_SIZE`, not the embedding model.
 
-**Rate limit**: cache-miss `/api/personalize` requests are limited to 10 per minute per IP by the shared Cache API limiter (`platforms/cloudflare/src/rateLimit.ts`, namespace `personalize`). Cache hits bypass it. A blocked request returns `429` with `reason: "rate_limited"` and logs `personalize_rate_limited`; interests and client IPs are not logged. The same limiter protects preview cache misses under its own 20-per-minute bucket.
+**Rate limit**: cache-miss `/api/personalize` requests are limited to 10 per minute per IP by the Cloudflare Rate Limiting binding (`PERSONALIZE_RATE_LIMITER`; see "Edge rate limiting and WAF" below). Cache hits bypass it. A blocked request returns `429` with `reason: "rate_limited"` and logs `personalize_rate_limited`; interests and client IPs are not logged. The preview route uses a separate `PREVIEW_RATE_LIMITER` binding with its own 20-per-minute limit.
 
 **Manual verification** (no D1/Miniflare integration tests exist for this — same convention as the rest of `D1Repository`):
 
@@ -132,7 +132,82 @@ Before returning `unsupported_content_type` for a non-HTML response, `too_large`
 
 If the AI conversion returns nothing for an HTML page, the chain calls Browser Run's `markdown` Quick Action (`platforms/cloudflare/src/browserPreviewFallback.ts`) before returning `no_content`. It is limited to `no_content`; PDFs/Office documents, `too_large`, `blocked`, `timeout`, and rate-limited failures never reach it. Browser Run waits for `networkidle2` with 8-second navigation/action and 9-second outer timeouts, blocks images/media/fonts and literal private-host requests, and validates the rendered page status and final URL. Workers Free includes 10 browser-minutes/day and paces Quick Actions to one request per 10 seconds; a `429` is logged and treated as no preview. Set `SIGNAL_BROWSER_PREVIEW_FALLBACK=false` to disable it. Browser Run successes are cached for 30 minutes; the preview cache key is `preview:v11`.
 
-The Worker logs `preview_unavailable` and `preview_empty` events with the URL, reason, and upstream status; `preview_empty` also records `cache_ttl_seconds`. It logs a `preview_ai_fallback` event for each AI attempt (`kind`, `outcome` = `ok`/`empty`/`error`, `ms`, `blocks`, `tokens`, and a capped `error`), a `preview_browser_fallback` event for each Browser Run attempt (`outcome`, `status`, `page_status`, `browser_ms`, `blocks`, and a capped `error`), and `preview_rate_limited` when the local per-IP limiter rejects a cache miss. Successful previews, including AI- and Browser Run-converted ones, are edge-cached for 30 minutes; empty `no_content` results use a 5-minute TTL so a transient fallback failure can retry. Cache-miss previews pass a per-IP fixed-window limiter (Cache API, 20 per minute, per-colo, fail-open); cache hits bypass it. Because the in-Worker limiter is per-colo and fail-open, add a zone-level Cloudflare Rate Limiting rule for `/api/preview` if you need a global limit. The client retries a preview `503` once after 500 ms; `429`s are not retried because `Retry-After` is 60 seconds. Browser-facing responses are `private, no-store`. Transient upstream `429`/`5xx` responses are retried once with jitter. If bursts produce transient `503`s, check Workers Logs/CPU: the extractor runs in the request invocation, and sequential retries succeeding usually points at the Workers Free 10 ms CPU limit rather than a lasting upstream block. Hugging Face paper pages are parsed as `<head>`+`<main>` with one combined noise selector to keep them closer to that budget; if `exceededCpu` 503s recur for HF URLs, the next lever is the paper Markdown-content endpoint or a stored-summary fallback. Lowering `DEFAULT_MAX_BYTES` in `core/preview.ts` (400 KB today) reduces the parse cost.
+The Worker logs `preview_unavailable` and `preview_empty` events with the URL, reason, and upstream status; `preview_empty` also records `cache_ttl_seconds`. It logs a `preview_ai_fallback` event for each AI attempt (`kind`, `outcome` = `ok`/`empty`/`error`, `ms`, `blocks`, `tokens`, and a capped `error`), a `preview_browser_fallback` event for each Browser Run attempt (`outcome`, `status`, `page_status`, `browser_ms`, `blocks`, and a capped `error`), and `preview_rate_limited` when the `PREVIEW_RATE_LIMITER` binding rejects a cache miss. Successful previews, including AI- and Browser Run-converted ones, are edge-cached for 30 minutes; empty `no_content` results use a 5-minute TTL so a transient fallback failure can retry. Cache-miss previews pass the Cloudflare Rate Limiting binding (20 per 60s per IP key; see "Edge rate limiting and WAF" below); cache hits bypass it. The client retries a preview `503` once after 500 ms; `429`s are not retried because `Retry-After` is 60 seconds. Browser-facing responses are `private, no-store`. Transient upstream `429`/`5xx` responses are retried once with jitter. If bursts produce transient `503`s, check Workers Logs/CPU: the extractor runs in the request invocation, and sequential retries succeeding usually points at the Workers Free 10 ms CPU limit rather than a lasting upstream block. Hugging Face paper pages are parsed as `<head>`+`<main>` with one combined noise selector to keep them closer to that budget; if `exceededCpu` 503s recur for HF URLs, the next lever is the paper Markdown-content endpoint or a stored-summary fallback. Lowering `DEFAULT_MAX_BYTES` in `core/preview.ts` (400 KB today) reduces the parse cost.
+
+## Security headers, Content Security Policy, and Trusted Types
+
+SSR HTML and API responses are produced by the Worker, so `web-static/_headers` only covers static assets. Both layers are kept in sync:
+
+| Header | Value | Applies to |
+| --- | --- | --- |
+| `Content-Security-Policy` (or `-Report-Only`) | see below | SSR HTML (`/`, `/notifications`) |
+| `X-Content-Type-Options` | `nosniff` | every Worker response and static asset |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | every Worker response and static asset |
+| `Permissions-Policy` | camera, microphone, geolocation, payment, USB, etc. disabled | every Worker response and static asset |
+| `Cross-Origin-Opener-Policy` | `same-origin` | every Worker response and static asset |
+
+The policy is built by `platforms/cloudflare/src/securityHeaders.ts`:
+
+- `script-src 'self' 'sha256-…'` — the hash is computed at render time from the exact `theme-init.js` text the template inlines; `app.js`, `notifications.js`, and the lazily loaded Mermaid/DOMPurify bundles are same-origin.
+- `style-src` / `style-src-elem` — a per-response nonce covers the inlined `style.css` and the `<style>` elements Mermaid injects per diagram (app.js copies the nonce onto them). `style-src-attr 'unsafe-inline'` is required because Mermaid emits `style=""` attributes inside its SVG; nonces do not apply to style attributes.
+- `img-src 'self' data: https: http:` — article previews render images directly from the article's origin.
+- `connect-src 'self'`, `worker-src 'self'`, `manifest-src 'self'`, `font-src 'self'`, `media-src 'self'`.
+- `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`, `frame-src 'none'`, `frame-ancestors 'none'`.
+
+The nonce is embedded in the HTML (`<html data-csp-nonce>` and the inline tags) and in the CSP header, and both are stored together in the edge cache (`APP_VERSION` keys invalidate them on deploy), so a cached page always serves a matching nonce.
+
+### Report-only → enforce
+
+`SIGNAL_CSP_REPORT_ONLY` (default `"true"`) sends the policy as `Content-Security-Policy-Report-Only`, so violations appear in the browser console without blocking. The rollout procedure:
+
+1. Deploy with `SIGNAL_CSP_REPORT_ONLY = "true"`.
+2. Load `/`, open Settings, switch to Saved, open an article preview with Mermaid enabled, and check the DevTools console. The only expected reports are Trusted Types reports from the vendored Mermaid bundle (see below); CSP directive violations are bugs.
+3. Change the var to `"false"` and redeploy. Every inline style/script and same-origin fetch/image must still work; a violation now blocks the resource, so re-check the same views.
+4. To roll back, set the var back to `"true"` and redeploy.
+
+The target end state is enforcement; keeping report-only in `wrangler.toml` is only the initial rollout state.
+
+### Trusted Types
+
+`SIGNAL_TRUSTED_TYPES_REPORT_ONLY` (default `"true"`) adds a second report-only policy:
+
+```
+require-trusted-types-for 'script'; trusted-types signal dompurify 'allow-duplicates'
+```
+
+First-party DOM sinks in `app.js`/`notifications.js` route every `innerHTML`/`insertAdjacentHTML`/script-URL assignment through the `signal` Trusted Types policy, and DOMPurify creates its allowed `dompurify` policy. **Do not enforce `require-trusted-types-for` yet**: the vendored `mermaid.min.js` (11.17.2) still assigns strings to `innerHTML` internally. Those are the remaining reports when a diagram renders; they are expected and are the concrete blocker for enforcement. Revisit after upgrading or replacing Mermaid, then move the directive into the enforcing policy and remove the report-only header.
+
+## Edge rate limiting and WAF
+
+Two Cloudflare Rate Limiting bindings in `wrangler.toml` protect the routes that can spend Workers AI / Browser Run quota on a cache miss:
+
+| Binding | Limit | Used by |
+| --- | --- | --- |
+| `PREVIEW_RATE_LIMITER` (`namespace_id` 1001) | 20 requests / 60s per key | `/api/preview` cache misses |
+| `PERSONALIZE_RATE_LIMITER` (`namespace_id` 1002) | 10 requests / 60s per key | `/api/personalize` cache misses |
+
+The key is `<route>:<cf-connecting-ip>`; local requests without the header share `unknown`. Cache hits bypass the limiter. A rejected request returns `429` with `reason: "rate_limited"` and `Retry-After: 60`, and logs `preview_rate_limited` or `personalize_rate_limited`. The adapter fails open if the binding throws or is absent, matching the previous Cache API limiter. `/api/state` (sync) and `/mcp` still use the Cache API limiter in `platforms/cloudflare/src/rateLimit.ts` because they only touch D1.
+
+The binding's counters are maintained per Cloudflare location and are eventually consistent; they do not add up to one strict global quota (the same caveat as WAF rate limiting). `wrangler dev` emulates the binding locally, so the limits apply in local testing too. `period` only accepts `10` or `60`; keep the wrangler values in sync with the comments in `src/index.ts` and this table.
+
+### Manual zone-level WAF rule (not in this repo)
+
+Add a dashboard rule when a hard, global limit is needed. It cannot be represented in `wrangler.toml`.
+
+1. Dashboard → the `signal` zone → **Security → WAF → Rate limiting rules**.
+2. **Create rule**:
+   - Name: `signal expensive APIs`
+   - If incoming requests match: custom filter expression
+     `(http.request.uri.path eq "/api/preview") or (http.request.uri.path eq "/api/personalize") or (http.request.uri.path eq "/api/refresh") or (starts_with(http.request.uri.path, "/internal/refresh/"))`
+   - Rate: `60` requests per `1 minute`, counting by `IP`.
+   - Action: **Block** (or Managed Challenge if you want a softer cutoff).
+3. Deploy, then verify with a `curl -i` burst from one IP; the edge rule returns Cloudflare's `429` before the Worker runs. Use the zone's Security Events view to tune the threshold.
+
+The in-Worker binding remains the first line of defense; the WAF rule is the global backstop and also covers requests that never reach the Worker.
+
+### Turnstile (manual, not implemented)
+
+Turnstile is deliberately not wired into the Worker. If abuse still gets through, add it at the zone/WAF layer (Managed Challenge on `/api/refresh` and `/api/preview`) rather than shipping a site key in this repo. A future repo-side implementation would need a `TURNSTILE_SECRET` secret and a server-side `siteverify` call before the expensive path; keep it behind `REFRESH_SECRET`-style gating and never log the token.
 
 ## Local SSR smoke procedure
 
@@ -155,6 +230,8 @@ Before considering any `core/render.ts` change done:
 3. Load `http://127.0.0.1:8788` and verify:
    - the document has no external `style.css` or `theme-init.js` request; both are inlined in `<head>`
    - the response carries `Cache-Control: private, no-store` (the five-minute edge copy lives in the Cache API and is rewritten to this header on the way out)
+   - the response carries `Content-Security-Policy-Report-Only` (or `Content-Security-Policy` when `SIGNAL_CSP_REPORT_ONLY=false`), plus `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Cross-Origin-Opener-Policy: same-origin`; the CSP nonce matches `document.documentElement.dataset.cspNonce`
+   - the DevTools console has no CSP directive violations on home, Settings, Saved, or an open preview. Trusted Types reports from `mermaid.min.js` are expected while the vendored renderer still uses string `innerHTML`; see "Security headers, Content Security Policy, and Trusted Types"
    - in a regular browser tab the launch veil stays hidden (`display: none`) and is removed from the DOM; in an installed/standalone window it is visible and fades out within about a second
    - throttle the network, then change a source filter or run a search: skeleton cards appear after ~150 ms and are replaced by the new cards; `View more` appends three skeleton rows
    - enable article preview, throttle the network, and open a card: the preview skeleton appears immediately (title, byline, and body placeholders) and the provisional card title is not shown; the fetched title/content then fade in. A failed preview clears the skeleton, restores the card title, and shows the error status
@@ -166,7 +243,7 @@ Before considering any `core/render.ts` change done:
    - empty-state and error-banner markup still look sane
    - `View more` has its icon and its visibility matches whether another page exists
    - enabling article preview, clicking a card, and confirming the panel renders rich text links, images/captions (without contributor avatars), tables, reading metadata, and (for Hacker News) a Comments action in the `…` dialog; `Open source` points at the article; the active card is highlighted and previous/next move through the visible list, with Next loading the next page when the last rendered card is previewed and more pages exist
-   - enabling Mermaid rendering in Settings and opening a preview with a `mermaid` fence: the diagram renders in the active theme, **Source** toggles back to the fence, **Copy** copies the source, and switching themes re-renders the diagram
+   - enabling Mermaid rendering in Settings and opening a preview with a `mermaid` fence: the diagram renders in the active theme under both report-only and enforced CSP (the nonce carries Mermaid's injected styles), **Source** toggles back to the fence, **Copy** copies the source, and switching themes re-renders the diagram
    - card host-row actions: the `…` dialog shows Share, Comments only for Hacker News, and Open source, and every action works without opening the preview
    - Share uses the native share sheet on supporting browsers and copies the article link otherwise; verify it from both the card `…` dialog and the preview `…` dialog
    - on a viewport 900px or narrower the preview panel is fullscreen and its footer places the bookmark, `…`, and Close after Previous/Next in both orientations; above 900px the panel is an aside and those controls stay in its header. The `…` dialog is headed by the article title with its source icon/host and a close button, with full-width action rows over the standard backdrop; it closes on X, backdrop click/Escape and leaves the preview open

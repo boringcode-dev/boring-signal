@@ -3,6 +3,22 @@
 // newest seen notification so the header dot clears (app.js syncs that
 // timestamp across devices).
 (() => {
+  // Trusted Types policy for the server-rendered fragment appended below.
+  // Same pattern (and same policy name) as app.js; pages load one of the two
+  // files, and the CSP allowlists "signal" for when enforcement is flipped.
+  const trustedTypesPolicy = (() => {
+    try {
+      if (typeof window.trustedTypes?.createPolicy !== "function") return null;
+      return window.trustedTypes.createPolicy("signal", {
+        createHTML: (html) => html,
+      });
+    } catch {
+      return null;
+    }
+  })();
+  const trustedHtml = (html) =>
+    trustedTypesPolicy ? trustedTypesPolicy.createHTML(html) : html;
+
   // A plain feed link would push a new entry on top of /notifications, so a
   // back swipe from the feed reopens the list. Return through history when
   // the page was opened from the feed (restoring the feed's filters and
@@ -112,7 +128,7 @@
       const html = typeof payload.html === "string" ? payload.html : "";
       if (html) {
         // Server-rendered, escaped markup from the same origin.
-        list.insertAdjacentHTML("beforeend", html);
+        list.insertAdjacentHTML("beforeend", trustedHtml(html));
       }
       offset += Number(payload.count) || 0;
       button.dataset.offset = String(offset);

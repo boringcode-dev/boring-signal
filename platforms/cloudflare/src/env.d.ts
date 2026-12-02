@@ -10,6 +10,11 @@ export interface Env {
   AI: Ai;
   /** Browser Run binding backing the JavaScript-rendered preview fallback. */
   BROWSER: BrowserRun;
+  /** Cloudflare Rate Limiting bindings for the expensive cache-miss routes
+   * ([[ratelimits]] in wrangler.toml). Counters are per Cloudflare location;
+   * see platforms/cloudflare/src/rateLimitBinding.ts. */
+  PREVIEW_RATE_LIMITER: RateLimit;
+  PERSONALIZE_RATE_LIMITER: RateLimit;
   REFRESH_SECRET: string;
   APP_VERSION?: string;
   SIGNAL_ITEMS_PER_SOURCE?: string;
@@ -36,4 +41,9 @@ export interface Env {
    * generation in the refresh path, and the notification routes return 404
    * so the header bell is not rendered. See src/digestGenerator.ts. */
   SIGNAL_AI_DIGEST?: string;
+  /** "true" (default) serves the CSP as Content-Security-Policy-Report-Only;
+   * "false" enforces it. See docs/RUNBOOK.md. */
+  SIGNAL_CSP_REPORT_ONLY?: string;
+  /** "true" (default) adds the Trusted Types report-only policy. */
+  SIGNAL_TRUSTED_TYPES_REPORT_ONLY?: string;
 }

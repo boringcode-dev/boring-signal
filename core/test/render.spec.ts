@@ -24,6 +24,7 @@ function renderPage(cards: CardView[] = [], notificationsHref?: string): string 
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
+    nonce: "test-nonce",
     ...(notificationsHref ? { notificationsHref } : {}),
   });
 }
@@ -56,13 +57,39 @@ describe("renderIndexPage", () => {
 
   it("inlines the theme/bootstrap assets and versions app.js", () => {
     const html = renderPage();
-    expect(html).toContain("<style>:root{--bg:#000}</style>");
+    expect(html).toContain('<style nonce="test-nonce">:root{--bg:#000}</style>');
     expect(html).toContain(
-      "<script>document.documentElement.dataset.theme='dark';</script>",
+      '<script nonce="test-nonce">document.documentElement.dataset.theme=\'dark\';</script>',
     );
-    expect(html).toContain('/static/app.js?v=129');
+    expect(html).toContain('/static/app.js?v=130');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
+  });
+
+  it("exposes the CSP nonce to the inline assets and the client", () => {
+    const html = renderPage();
+    expect(html).toContain('data-csp-nonce="test-nonce"');
+    // The nonce attribute is escaped like every other interpolated value.
+    const escaped = renderIndexPage({
+      cards: [],
+      errors: [],
+      sourceFilters: [],
+      currentSource: "all",
+      searchQuery: "",
+      searchOpen: false,
+      emptyMessage: "No items yet.",
+      pageSize: 12,
+      hasNext: false,
+      currentYear: 2026,
+      canonicalUrl: "https://example.com/",
+      socialImageUrl: "https://example.com/og.png",
+      appVersion: "test",
+      inlineCss: ":root{}",
+      themeInitScript: "",
+      nonce: 'abc"def',
+    });
+    expect(escaped).toContain('data-csp-nonce="abc&quot;def"');
+    expect(escaped).toContain('<style nonce="abc&quot;def">:root{}</style>');
   });
 
   it("renders cross-source chips and a collapsible duplicate list", () => {
@@ -181,6 +208,7 @@ function renderNotifications(
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
+    nonce: "test-nonce",
     ...overrides,
   });
 }
@@ -239,7 +267,7 @@ describe("renderNotificationsPage", () => {
     expect(withMore).toContain('data-type="briefing"');
     expect(withMore).toContain("View more");
     expect(withMore).toContain("notifications-body has-more");
-    expect(withMore).toContain("notifications.js?v=1");
+    expect(withMore).toContain("notifications.js?v=2");
     expect(withMore).not.toContain('href="/notifications?offset=');
 
     const noMore = renderNotifications([briefingEntry()]);
