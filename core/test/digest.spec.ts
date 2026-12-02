@@ -7,7 +7,6 @@ import {
   buildDigestPrompt,
   isDigestBody,
   parseDigestResponse,
-  resolveDigestBullets,
   resolveDigestHistory,
   selectDigestItems,
 } from "../digest.ts";
@@ -275,47 +274,6 @@ describe("isDigestBody", () => {
     expect(
       isDigestBody({ headline: "x", bullets: [{ text: "y", itemKeys: [1] }] }),
     ).toBe(false);
-  });
-});
-
-describe("resolveDigestBullets", () => {
-  const body: DigestBody = {
-    headline: "Headline",
-    bullets: [
-      { text: "One", itemKeys: ["hackernews 1"] },
-      { text: "Two", itemKeys: ["github acme/repo"] },
-      { text: "Pruned", itemKeys: ["hackernews 404"] },
-    ],
-  };
-
-  it("resolves citations and drops bullets whose items are gone", () => {
-    const items = [
-      item({ externalId: "1", title: "Stored one", url: "https://a.example" }),
-      item({
-        source: "github",
-        externalId: "acme/repo",
-        title: "Stored two",
-        url: "https://b.example",
-      }),
-    ];
-    expect(resolveDigestBullets(body, items)).toEqual([
-      {
-        text: "One",
-        items: [
-          { source: "hackernews", title: "Stored one", url: "https://a.example" },
-        ],
-      },
-      {
-        text: "Two",
-        items: [
-          { source: "github", title: "Stored two", url: "https://b.example" },
-        ],
-      },
-    ]);
-  });
-
-  it("returns no bullets when nothing resolves", () => {
-    expect(resolveDigestBullets(body, [])).toEqual([]);
   });
 });
 

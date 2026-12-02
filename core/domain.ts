@@ -120,7 +120,7 @@ export interface DigestRecord {
 }
 
 /** A digest bullet resolved against currently stored items, ready for the
- * JSON API and the lead card — citations that no longer resolve are gone. */
+ * notifications page — citations that no longer resolve are gone. */
 export interface DigestBulletView {
   text: string;
   items: Array<{ source: string; title: string; url: string }>;

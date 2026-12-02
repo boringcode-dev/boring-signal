@@ -9,6 +9,7 @@ describe("buildLlmsTxt", () => {
 
   it("documents endpoints on the serving origin", () => {
     expect(text).toContain("https://signal.example/api/items");
+    expect(text).toContain("https://signal.example/api/notifications");
     expect(text).toContain("https://signal.example/mcp");
     expect(text).toContain("https://signal.example/llms.txt");
     expect(text).toContain("Server version: 1.2.3");

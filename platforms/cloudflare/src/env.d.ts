@@ -33,7 +33,7 @@ export interface Env {
    * rendered HTML previews. */
   SIGNAL_BROWSER_PREVIEW_FALLBACK?: string;
   /** Set to "false" to disable the daily AI briefing: no Workers AI digest
-   * generation in the refresh path, and GET /api/digest returns 404 so the
-   * lead card stays hidden. See src/digestGenerator.ts. */
+   * generation in the refresh path, and the notification routes return 404
+   * so the header bell is not rendered. See src/digestGenerator.ts. */
   SIGNAL_AI_DIGEST?: string;
 }

@@ -37,9 +37,9 @@ export interface PageData {
    * independent of the asset pipeline. */
   inlineCss: string;
   themeInitScript: string;
-  /** Present when the daily-briefing feature is enabled; renders the header
-   * link to the briefing history. */
-  briefingsHref?: string;
+  /** Present when the notifications feature is enabled; renders the header
+   * bell and its dropdown. */
+  notificationsHref?: string;
 }
 
 export function escapeHtml(value: unknown): string {
@@ -51,13 +51,12 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
-/** One glyph for every daily-briefing affordance: the header history link
- * and the settings toggle must read as the same feature. */
-function briefingsIcon(className: string): string {
+/** Bell glyph for the notifications affordances: the header button and the
+ * notifications page title. */
+function notificationsIcon(className: string): string {
   return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">
-              <rect x="4.5" y="5" width="15" height="14" rx="1.6"/>
-              <path d="M8 8.8h8v3H8z" stroke-width="1.5"/>
-              <path d="M8 14.8h8M8 17.2h5" stroke-width="1.5"/>
+              <path d="M12 3.5a5.5 5.5 0 0 0-5.5 5.5v3.1l-1.5 3a1 1 0 0 0 .9 1.5h12.2a1 1 0 0 0 .9-1.5l-1.5-3V9A5.5 5.5 0 0 0 12 3.5Z"/>
+              <path d="M9.8 18.6a2.3 2.3 0 0 0 4.4 0"/>
             </svg>`;
 }
 
@@ -222,12 +221,20 @@ export function renderIndexPage(data: PageData): string {
   const footerHiddenClass = data.cards.length === 0 ? " is-hidden" : "";
   const viewMoreHidden =
     data.cards.length === 0 || !data.hasNext ? " hidden" : "";
-  // Server-rendered so the card's dismiss control and the client display
-  // setting can never hide the history entry point.
-  const briefingsLink = data.briefingsHref
-    ? `<a class="icon-button briefings-button" href="${escapeHtml(data.briefingsHref)}" aria-label="Daily briefings" title="Daily briefings">
-            ${briefingsIcon("theme-icon")}
-          </a>`
+  // The header bell is server-rendered; its unread dot and dropdown items are
+  // filled in by app.js from GET /api/notifications.
+  const notificationsBlock = data.notificationsHref
+    ? `<div class="notifications-control" data-notifications>
+            <button class="icon-button notifications-button" type="button" data-notifications-button aria-label="Notifications" title="Notifications" aria-expanded="false" aria-controls="notifications-menu">
+              ${notificationsIcon("theme-icon")}
+              <span class="notification-dot is-hidden" data-notification-dot aria-hidden="true"></span>
+            </button>
+            <div class="notifications-menu is-hidden" id="notifications-menu" data-notifications-menu aria-label="Notifications">
+              <p class="notifications-menu-status" data-notifications-status>Loading notifications…</p>
+              <ul class="notifications-menu-list" data-notifications-list></ul>
+              <a class="notifications-menu-more is-hidden" href="${escapeHtml(data.notificationsHref)}" data-notifications-more>View more</a>
+            </div>
+          </div>`
     : "";
 
   return `<!doctype html>
@@ -266,7 +273,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
-    <script src="/static/app.js?v=128" defer></script>
+    <script src="/static/app.js?v=129" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -307,7 +314,7 @@ export function renderIndexPage(data: PageData): string {
             </svg>
             <span>Install</span>
           </button>
-          ${briefingsLink}
+          ${notificationsBlock}
           <button class="icon-button refresh-button" type="button" data-refresh-button aria-label="Refresh feed" title="Refresh feed">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
@@ -471,23 +478,6 @@ export function renderIndexPage(data: PageData): string {
             </label>
           </div>
         </section>
-        <section class="config-section" aria-labelledby="config-digest-title">
-          <div class="config-section-header">
-            <h3 id="config-digest-title" class="config-section-title">Daily briefing</h3>
-            <p class="config-section-copy">Show the AI-generated digest above the feed.</p>
-          </div>
-          <div class="config-options">
-            <label class="config-option">
-              <input type="checkbox" data-digest-toggle checked />
-              <span class="config-option-icon" aria-hidden="true">
-                ${briefingsIcon("choice-icon")}
-              </span>
-              <span class="config-option-body">
-                <span class="config-option-title">Show the daily briefing</span>
-              </span>
-            </label>
-          </div>
-        </section>
         <section class="config-section" aria-labelledby="config-personalization-title">
           <div class="config-section-header">
             <h3 id="config-personalization-title" class="config-section-title">AI personalization</h3>
@@ -639,15 +629,6 @@ export function renderIndexPage(data: PageData): string {
 ${errorsBlock}
     <main class="shell page-body" data-page-body>
       <div class="feed-column">
-      <section class="digest-card is-hidden" data-digest-card aria-label="Today's AI briefing">
-        <button class="digest-close" type="button" data-digest-close aria-label="Dismiss briefing" title="Dismiss briefing">
-          <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-          </svg>
-        </button>
-        <div data-digest-body></div>
-      </section>
       <p class="personalized-indicator is-hidden" data-personalized-indicator>
         <svg class="personalized-indicator-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.937A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L13.5 8.5a2 2 0 0 0 1.437 1.437l6.135 1.582a.5.5 0 0 1 0 .962L14.937 14.063A2 2 0 0 0 13.5 15.5l-1.582 6.135a.5.5 0 0 1-.963 0z"/>
@@ -851,11 +832,14 @@ export interface BriefingEntryData {
   bullets: DigestBulletView[];
 }
 
-export interface BriefingsPageData {
+export interface NotificationsPageData {
   entries: BriefingEntryData[];
   offset: number;
   pageSize: number;
   hasOlder: boolean;
+  /** Active notification-type filter. Daily briefings are the only
+   * notification type today. */
+  typeFilter: string;
   currentYear: number;
   canonicalUrl: string;
   appVersion: string;
@@ -864,10 +848,10 @@ export interface BriefingsPageData {
 }
 
 /**
- * Renders briefing entries for the page and for the View more fragment.
+ * Renders notification entries for the page and for the View more fragment.
  * Only the first page's newest entry starts open.
  */
-export function renderBriefingEntries(
+export function renderNotificationEntries(
   entries: BriefingEntryData[],
   options: { openFirst?: boolean } = {},
 ): string {
@@ -879,23 +863,22 @@ export function renderBriefingEntries(
 }
 
 /**
- * Server-rendered history of the AI daily briefings. Entries are plain
- * `<details>` elements, so expansion needs no JavaScript, and the newest
- * entry on the first page is open by default. Further pages append in place
- * through the homepage's View more control (briefings.js → /briefings/list),
- * so paging never navigates. Deliberately independent of the lead card's
- * dismiss control and the client display setting — this page is only gated
- * by the server-side feature flag.
+ * Server-rendered notifications list. Entries are plain `<details>` elements,
+ * so expansion needs no JavaScript, and the newest entry on the first page is
+ * open by default. Further pages append in place through the page's View more
+ * control (notifications.js → /notifications/list), so paging never
+ * navigates. Today the list holds only daily briefings; the filter chip row
+ * is the extension point for further notification types.
  */
-export function renderBriefingsPage(data: BriefingsPageData): string {
+export function renderNotificationsPage(data: NotificationsPageData): string {
   const entriesBlock =
     data.entries.length > 0
-      ? `<section class="briefings-list" data-briefings-list aria-label="Briefing history">
-        ${renderBriefingEntries(data.entries, { openFirst: data.offset === 0 })}
+      ? `<section class="notifications-list" data-notifications-list aria-label="Notifications">
+        ${renderNotificationEntries(data.entries, { openFirst: data.offset === 0 })}
       </section>`
-      : `<div class="empty-state briefings-empty">No briefings yet. The next hourly refresh will generate one.</div>`;
-  const moreBlock = `<div class="footer-actions${data.hasOlder ? "" : " is-hidden"}" data-briefings-footer>
-        <button class="view-more" type="button" data-briefings-view-more data-offset="${data.offset + data.entries.length}">
+      : `<div class="empty-state notifications-empty">No notifications yet. The next hourly refresh will add a briefing.</div>`;
+  const moreBlock = `<div class="footer-actions${data.hasOlder ? "" : " is-hidden"}" data-notifications-footer>
+        <button class="view-more" type="button" data-notifications-view-more data-offset="${data.offset + data.entries.length}" data-type="${escapeHtml(data.typeFilter)}">
           <span data-view-more-label>View more</span>
           <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
@@ -907,9 +890,9 @@ export function renderBriefingsPage(data: BriefingsPageData): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>signal. — daily briefings</title>
+    <title>signal. — notifications</title>
     <meta name="application-name" content="signal." />
-    <meta name="description" content="The history of signal.'s AI-written daily briefings." />
+    <meta name="description" content="Daily briefings and updates from signal." />
     <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#0e141b" />
@@ -924,13 +907,13 @@ export function renderBriefingsPage(data: BriefingsPageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
-    <script src="/static/briefings.js?v=2" defer></script>
+    <script src="/static/notifications.js?v=1" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
-    <header class="shell page-header briefings-header">
+    <header class="shell page-header notifications-header">
       <div class="header-top">
-        <h1 class="brand-heading"><a class="brand brand-link" href="/" aria-label="Back to the feed"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></a></h1>
-        <a class="pill-button briefings-back" href="/">
+        <h1 class="brand"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></h1>
+        <a class="pill-button notifications-back" href="/">
           <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M19.5 12H5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
             <path d="M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
@@ -939,12 +922,15 @@ export function renderBriefingsPage(data: BriefingsPageData): string {
         </a>
       </div>
     </header>
-    <main class="shell page-body briefings-body${data.hasOlder ? " has-more" : ""}">
-      <section class="briefings-panel" aria-labelledby="briefings-title">
-        <div class="briefings-heading">
-          <h2 class="briefings-title" id="briefings-title">${briefingsIcon("briefings-title-icon")}<span>Daily briefings</span></h2>
-          <p class="briefings-copy">AI-written summaries from each refresh window, newest first.</p>
+    <main class="shell page-body notifications-body${data.hasOlder ? " has-more" : ""}">
+      <section class="notifications-panel" aria-labelledby="notifications-title">
+        <div class="notifications-heading">
+          <h2 class="notifications-title" id="notifications-title">${notificationsIcon("notifications-title-icon")}<span>Notifications</span></h2>
+          <p class="notifications-copy">Daily briefings and updates, newest first.</p>
         </div>
+        <nav class="notification-filters" data-notification-filters aria-label="Notification filters">
+          <a class="notification-filter-chip${data.typeFilter === "briefing" ? " is-active" : ""}" href="/notifications?type=briefing"${data.typeFilter === "briefing" ? ' aria-current="true"' : ""} data-notification-filter="briefing">Daily briefings</a>
+        </nav>
         ${entriesBlock}
         ${moreBlock}
       </section>
@@ -977,7 +963,7 @@ function renderBriefingEntry(entry: BriefingEntryData, open: boolean): string {
             </li>`;
     })
     .join("");
-  return `<details class="briefing-entry" id="briefing-${entry.id}"${open ? " open" : ""}>
+  return `<details class="briefing-entry" id="briefing-${entry.id}" data-notification-type="briefing" data-created-at="${escapeHtml(entry.createdAt)}"${open ? " open" : ""}>
           <summary class="briefing-summary">
             <span class="briefing-chevron" aria-hidden="true"></span>
             <span class="briefing-summary-text">
