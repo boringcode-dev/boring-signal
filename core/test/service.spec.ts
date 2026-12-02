@@ -228,6 +228,38 @@ describe("refreshOne with embeddings", () => {
     expect(embedder.calls).toHaveLength(0);
     expect(repo.saveSnapshotCalls).toHaveLength(0);
   });
+
+  it("classifies a fetch failure before recording it", async () => {
+    const repo = new FakeFeedRepository();
+    const embedder = new FakeEmbedder(() => [[1, 0]]);
+
+    await refreshOne(
+      fakeSource(async () => {
+        throw new Error("fetch failed");
+      }),
+      repo,
+      embedder,
+    );
+
+    expect(repo.recordFailureCalls).toHaveLength(1);
+    expect(repo.recordFailureCalls[0]!.errorKind).toBe("unreachable");
+  });
+
+  it("records a zero-item refresh as a failure, classified as parse_error", async () => {
+    const repo = new FakeFeedRepository();
+    const embedder = new FakeEmbedder(() => []);
+
+    const outcome = await refreshOne(
+      fakeSource(async () => []),
+      repo,
+      embedder,
+    );
+
+    expect(outcome.ok).toBe(false);
+    expect(repo.saveSnapshotCalls).toHaveLength(0);
+    expect(repo.recordFailureCalls).toHaveLength(1);
+    expect(repo.recordFailureCalls[0]!.errorKind).toBe("parse_error");
+  });
 });
 
 describe("refreshOne clustering", () => {

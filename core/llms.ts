@@ -86,6 +86,15 @@ Response:
 
 Returns 404 when the daily briefing feature is disabled.
 
+### GET ${origin}/feed.xml, ${origin}/feed.atom, ${origin}/feed.json
+The stored feed published as RSS 2.0, Atom (RFC 4287), and JSON Feed 1.1.
+Per-source variants use /feed/<source>.xml|.atom|.json, where <source> is
+hackernews, github, or huggingface. Every entry's stable GUID is its
+server-rendered permalink at /item/<source>/<external_id>; that route returns
+HTML with canonical, Open Graph, and schema.org JSON-LD metadata. Feed
+responses carry ETag/Last-Modified seeded from the last successful refresh
+and answer conditional requests with 304.
+
 ### GET ${origin}/healthz
 Service health and per-source refresh status.
 

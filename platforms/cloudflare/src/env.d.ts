@@ -46,4 +46,19 @@ export interface Env {
   SIGNAL_CSP_REPORT_ONLY?: string;
   /** "true" (default) adds the Trusted Types report-only policy. */
   SIGNAL_TRUSTED_TYPES_REPORT_ONLY?: string;
+  /** WebSub hub URL (https). When set, the RSS/Atom/JSON feeds advertise it
+   * and each successful refresh pings it best-effort. Unset disables both.
+   * See src/webSub.ts and docs/RUNBOOK.md. */
+  SIGNAL_WEBSUB_HUB?: string;
+  /** Public origin used to build the topic URLs in a WebSub publish ping
+   * (e.g. https://signal.boringcode.dev). Required when SIGNAL_WEBSUB_HUB is
+   * set; the cron path has no request origin. */
+  SIGNAL_PUBLIC_URL?: string;
+  /** Freshness SLO overrides in hours, comma-separated source=hours pairs
+   * (for example "hackernews=3,github=2,huggingface=26"). Defaults live in
+   * core/health.ts: 2h for Hacker News and GitHub, 26h for Hugging Face. */
+  SIGNAL_MAX_STALENESS_HOURS?: string;
+  /** Consecutive failed refreshes before a health transition also logs an
+   * alert-level event. Default 3. See docs/RUNBOOK.md. */
+  SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD?: string;
 }

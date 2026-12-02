@@ -38,6 +38,32 @@ npm run db:migrate:remote   # deployed D1 database
 
 New migrations go in `platforms/cloudflare/migrations/` as `NNNN_description.sql`, following on from `0001_init.sql`.
 
+## Published feeds, permalinks, and WebSub
+
+`GET /feed.xml` (RSS 2.0), `GET /feed.atom` (Atom 1.0), and `GET /feed.json` (JSON Feed 1.1) publish the stored feed; `/feed/<source>.xml|.atom|.json` scopes a single source (`hackernews`, `github`, `huggingface`). Each item's GUID is its server-rendered permalink at `/item/<source>/<external_id>`, which returns canonical, Open Graph, and schema.org JSON-LD metadata. Feeds and permalinks serve only stored D1 rows.
+
+**Conditional requests and caching.** `ETag` and `Last-Modified` come from `sync_state.last_success_at` for the feed's scope (the latest success across sources for the combined feeds). A conditional request that matches returns `304` before any item query runs. The Cache API copy is keyed on the same refresh stamp plus origin, format, scope, `APP_VERSION`, and hub flag, so a successful refresh invalidates it; the 300-second TTL is only a backstop. Local `wrangler dev` pins `APP_VERSION` to `dev` and skips the feed cache (the Cache API is a no-op locally anyway), but ETag/304 still work.
+
+**Feed validation.** RSS and Atom were checked with the [W3C Feed Validation Service](https://validator.w3.org/feed/) ("valid RSS feed" / "valid Atom 1.0 feed"). Its recommendations are limited to the expected raw-submission self-URL mismatch (the document's `rel="self"` points at the deployment, not validator.w3.org) and its preference for hex character references in plain-text titles; neither affects validity or reader interoperability. JSON Feed structure (version, required `id`, absolute URLs) is covered by `core/test/feed.spec.ts`; `validator.jsonfeed.org` only accepts a public URL, so validate a deployed feed by entering `https://<deployment>/feed.json` there. Serializers are pure string builders — no I/O, no per-request AI — and `core/test/feed.spec.ts` covers control characters, quotes, ampersands, emoji, GUID stability, and hub advertisement.
+
+Manual check:
+
+```bash
+npm run db:migrate:local
+npm run dev
+curl -s -D - http://127.0.0.1:8788/feed.xml | head -20
+curl -s -D - -H 'If-None-Match: <etag from above>' http://127.0.0.1:8788/feed.xml   # 304
+curl -s http://127.0.0.1:8788/feed/github.json
+curl -s http://127.0.0.1:8788/item/hackernews/<external_id>
+```
+
+**WebSub (optional, external hub required).** Set both variables as Worker vars:
+
+- `SIGNAL_WEBSUB_HUB` — an https WebSub hub endpoint you trust (for production, a managed hub; for testing, a local or disposable WebSub service). Unset keeps hub links and pings off entirely.
+- `SIGNAL_PUBLIC_URL` — the deployment's public origin, e.g. `https://signal.boringcode.dev`. The cron path has no request origin, so this is what the ping's absolute topic URLs are built from. It must match the origin users fetch.
+
+When both are set, RSS/Atom advertise `<link rel="hub">`, JSON Feed carries a `_websub.hub` extension, and every response also sends `Link: <self>; rel="self", <hub>; rel="hub"`. After each successful per-source refresh, the Worker POSTs `hub.mode=publish` with the combined and per-source feed URLs as `hub.url` values. The ping runs through `ctx.waitUntil` with a 5-second timeout: it never blocks the refresh response and never fails a refresh. There is no retry beyond the hub's own behavior; failures log `websub_ping_failed` with the source and status (never the hub URL) and are dropped. A hub may ignore a ping when the feed content did not change; that is expected.
+
 ## "For You" embedding pipeline
 
 `/api/personalize` is retrieve-then-rerank, not a single LLM call: each item gets a `@cf/baai/bge-base-en-v1.5` embedding once at ingestion time (`core/service.ts`'s `refreshOne`, stored in `items.embedding_json`/`embedding_model`), and at request time only the interests string gets embedded — ranking the ~500-item pool by cosine similarity (`core/personalize/similarity.ts`) needs no LLM call. The existing `CloudflareLlmRanker` then runs only as an optional "polish" pass over the `SIGNAL_PERSONALIZE_POLISH_POOL_SIZE` candidates (default 30; set to `0` to disable the LLM step entirely and serve similarity order on its own — no redeploy needed, just a var change). Candidate selection (`selectCandidates`) reserves one page's worth of slots for the newest items, so a freshly ingested story is considered by the ranker instead of always falling below the polished block — without that reserve, pure similarity retrieval never picked up just-ingested items and they effectively never reached the first "For You" page.
@@ -114,6 +140,34 @@ A `403` means the request's `Origin` was not this deployment's origin or a local
 ## Reading cron execution history
 
 Use Cloudflare dashboard → Workers & Pages → `boring-signal` → Triggers → Cron Triggers, or `wrangler tail` while a scheduled run is expected, to confirm `sync_state.last_attempt_at` is updating without user-triggered traffic.
+
+## Source health and freshness SLOs
+
+`GET /status` is the server-rendered health dashboard (linked from the feed footer, `noindex`, `private, no-store`). It lists each source's derived state, last successful refresh, freshness SLO, last attempt, consecutive failed refreshes, and the classified last error. `GET /healthz` is unchanged: same JSON shape as before, for machines.
+
+**States** (`core/health.ts`, pure and unit-tested):
+
+- `ok` — the last success is inside the source's SLO and no attempt has failed since it. Item count and item churn are deliberately ignored, so a source that legitimately has no new items stays `ok` ("quiet but healthy").
+- `degraded` — the data is still inside the SLO, but the latest attempt failed. A partial or failed refresh is never reported as healthy.
+- `stalled` — no successful refresh has ever completed, or the last success is older than the SLO. This is the silent-staleness alert.
+
+**SLO defaults**: Hacker News 2h, GitHub 2h, Hugging Face daily papers 26h (one-hour grace over the daily window). Override per source in `wrangler.toml`'s `[vars]` with `SIGNAL_MAX_STALENESS_HOURS`, comma-separated `source=hours` pairs (for example `hackernews=3,github=2,huggingface=26`); malformed pairs are ignored individually. The feed's source-filter buttons show a dot and an "update overdue" label when a source is `stalled`; the badge is server-rendered into the home page and follows its five-minute cache.
+
+**Error classification**: `core/service.ts` classifies the raw error message (`rate_limited`, `http_error`, `parse_error`, `unreachable`) before `D1Repository.recordFailure` stores its 500-character copy, and persists it in `sync_state.last_error_kind` (migration `0007_sync_state_health.sql`). Unrecognised messages (for example a D1 write failure) are left unclassified rather than mislabelled. `source returned zero items` is a `parse_error` failure, not a successful quiet refresh. If the fan-out itself fails before an internal invocation runs (SELF binding error or non-2xx), the cron caller records that failure too, detected by `last_attempt_at` not advancing; already-recorded outcomes are not double-counted.
+
+**Transition logging**: after the hourly fan-out, `scheduled()` compares freshly derived health with the state persisted in `sync_state.health_state` and logs `source_health_transition` once per change (`event`, `source`, `from`, `to`, `stale`, `consecutive_failures`, `max_staleness_ms`, `last_success_at`, `last_attempt_at`, `last_error_kind`, `last_error`). A source that stays in the same state produces no log line and no D1 write; `health_state` is written only when it changes. `sync_state.consecutive_failures` is incremented by the existing failure write and reset by a successful snapshot, so this adds no per-tick writes either.
+
+**Alerting**: when a transition (or the failure counter crossing `SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD`, default 3) leaves a source `degraded`/`stalled` after at least N consecutive failures, the Worker also logs a `source_health_alert` event at warn level. Alert delivery is deliberately not implemented in the Worker: configure it outside the repo, for example a Cloudflare Logpush job shipping Workers Logs to your observability provider with an alert on `event = "source_health_alert"`, or a dashboard Workers Logs query. Alerts fire once per state change / threshold crossing, not every cron tick.
+
+**Manual verification**:
+
+```bash
+npm run db:migrate:local
+npx wrangler d1 execute boring-signal --local --config platforms/cloudflare/wrangler.toml \
+  --command "SELECT source, last_success_at, last_error_kind, consecutive_failures, health_state FROM sync_state"
+```
+
+Then load `/status` and confirm each source's state matches the timestamps (a source with a fresh success and no error is `ok`; a fresh success plus a newer failed attempt is `degraded`; a success older than the SLO is `stalled`). A local `wrangler dev` run needs `CLOUDFLARE_API_TOKEN` when the Workers AI binding is present, because AI has no local simulator.
 
 ## Article preview failures
 

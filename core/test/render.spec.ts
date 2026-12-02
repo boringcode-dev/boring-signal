@@ -5,13 +5,18 @@ import {
   renderNotificationsPage,
   type BriefingEntryData,
   type NotificationsPageData,
+  type SourceFilterView,
 } from "../render.ts";
 
-function renderPage(cards: CardView[] = [], notificationsHref?: string): string {
+function renderPage(
+  cards: CardView[] = [],
+  notificationsHref?: string,
+  sourceFilters: SourceFilterView[] = [],
+): string {
   return renderIndexPage({
     cards,
     errors: [],
-    sourceFilters: [],
+    sourceFilters,
     currentSource: "all",
     searchQuery: "",
     searchOpen: false,
@@ -55,13 +60,26 @@ describe("renderIndexPage", () => {
     expect(html).not.toContain("Show the daily briefing");
   });
 
+  it("advertises the published feeds as alternate links", () => {
+    const html = renderPage();
+    expect(html).toContain(
+      '<link rel="alternate" type="application/rss+xml" title="signal. — RSS" href="https://example.com/feed.xml" />',
+    );
+    expect(html).toContain(
+      '<link rel="alternate" type="application/atom+xml" title="signal. — Atom" href="https://example.com/feed.atom" />',
+    );
+    expect(html).toContain(
+      '<link rel="alternate" type="application/feed+json" title="signal. — JSON Feed" href="https://example.com/feed.json" />',
+    );
+  });
+
   it("inlines the theme/bootstrap assets and versions app.js", () => {
     const html = renderPage();
     expect(html).toContain('<style nonce="test-nonce">:root{--bg:#000}</style>');
     expect(html).toContain(
       '<script nonce="test-nonce">document.documentElement.dataset.theme=\'dark\';</script>',
     );
-    expect(html).toContain('/static/app.js?v=130');
+    expect(html).toContain('/static/app.js?v=131');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });
@@ -90,6 +108,30 @@ describe("renderIndexPage", () => {
     });
     expect(escaped).toContain('data-csp-nonce="abc&quot;def"');
     expect(escaped).toContain('<style nonce="abc&quot;def">:root{}</style>');
+  });
+
+  it("renders a stale badge on a source filter past its freshness SLO", () => {
+    const html = renderPage([], undefined, [
+      { key: "all", label: "For You", active: true },
+      {
+        key: "hackernews",
+        label: "Hacker News",
+        iconPath: "/static/source-icons/hackernews.svg",
+        active: false,
+        stale: true,
+      },
+      {
+        key: "github",
+        label: "GitHub Trending",
+        iconPath: "/static/source-icons/github.svg",
+        active: false,
+      },
+    ]);
+    expect(html).toContain("filter-button is-stale");
+    expect(html).toContain("filter-stale-dot");
+    expect(html).toContain("Hacker News — update overdue");
+    expect(html).not.toContain("GitHub Trending — update overdue");
+    expect(html).toContain('class="footer-link" href="/status"');
   });
 
   it("renders cross-source chips and a collapsible duplicate list", () => {
