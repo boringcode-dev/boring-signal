@@ -27,6 +27,13 @@ import {
   MOMENTUM_HISTORY_WINDOW_MS,
   momentumValue,
 } from "../../../core/momentum.ts";
+import {
+  parseStoredSavedPayload,
+  planSavedEvictions,
+  type SavedArticleLimits,
+  type SavedArticlePayload,
+  type SavedArticleSummary,
+} from "../../../core/saved.ts";
 import { itemKey } from "../../../core/personalize/rank.ts";
 import {
   fetchedAtForView,
@@ -105,6 +112,47 @@ export interface ClientStateRecord {
   blobJson: string;
   updatedAt: string;
   createdAt: string;
+}
+
+interface SavedArticleRow {
+  key_hash: string;
+  url: string;
+  item_key: string;
+  title: string;
+  source: string;
+  blocks_json: string;
+  archived_at: string;
+  size_bytes: number;
+}
+
+interface SavedArticleSummaryRow {
+  url: string;
+  title: string;
+  source: string;
+  archived_at: string;
+  size_bytes: number;
+}
+
+export interface SavedArticleRecord {
+  keyHash: string;
+  url: string;
+  itemKey: string;
+  title: string;
+  source: string;
+  payload: SavedArticlePayload;
+  archivedAt: string;
+  sizeBytes: number;
+}
+
+export interface SavedArticleWrite {
+  keyHash: string;
+  url: string;
+  itemKey: string;
+  title: string;
+  source: string;
+  payload: SavedArticlePayload;
+  archivedAt: string;
+  sizeBytes: number;
 }
 
 const ITEM_COLUMN_LIST = [
@@ -712,6 +760,159 @@ export class D1Repository implements FeedRepository {
       )
       .bind(keyHash, blobJson, updatedAt, updatedAt)
       .run();
+  }
+
+  /**
+   * Upserts one archived article for `write.keyHash` and then applies the
+   * per-key caps, deleting the oldest archives first. The just-written URL
+   * always survives (it is the newest row and is under the per-article cap).
+   * `saved_articles` is independent of `items`, so the weekly prune never
+   * touches archive rows.
+   */
+  async putSavedArticle(
+    write: SavedArticleWrite,
+    limits: Pick<SavedArticleLimits, "maxItems" | "maxBytes">,
+  ): Promise<void> {
+    await this.db
+      .prepare(
+        `
+      INSERT INTO saved_articles (
+        key_hash, url, item_key, title, source, blocks_json, archived_at, size_bytes
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(key_hash, url) DO UPDATE SET
+        item_key = excluded.item_key,
+        title = excluded.title,
+        source = excluded.source,
+        blocks_json = excluded.blocks_json,
+        archived_at = excluded.archived_at,
+        size_bytes = excluded.size_bytes
+    `,
+      )
+      .bind(
+        write.keyHash,
+        write.url,
+        write.itemKey,
+        write.title,
+        write.source,
+        JSON.stringify(write.payload),
+        write.archivedAt,
+        write.sizeBytes,
+      )
+      .run();
+
+    const { results } = await this.db
+      .prepare(
+        `SELECT url, archived_at, size_bytes FROM saved_articles WHERE key_hash = ?`,
+      )
+      .bind(write.keyHash)
+      .all<{ url: string; archived_at: string; size_bytes: number }>();
+    const evictions = planSavedEvictions(
+      results.map((row) => ({
+        url: row.url,
+        archivedAt: row.archived_at,
+        sizeBytes: row.size_bytes,
+      })),
+      limits,
+      write.url,
+    );
+    if (evictions.length === 0) return;
+    const chunkSize = 50;
+    for (let offset = 0; offset < evictions.length; offset += chunkSize) {
+      const chunk = evictions.slice(offset, offset + chunkSize);
+      await this.db
+        .prepare(
+          `DELETE FROM saved_articles WHERE key_hash = ? AND url IN (${chunk.map(() => "?").join(",")})`,
+        )
+        .bind(write.keyHash, ...chunk)
+        .run();
+    }
+  }
+
+  /** One archived article, or null when this key has none (or the stored
+   * payload no longer validates). */
+  async getSavedArticle(
+    keyHash: string,
+    url: string,
+  ): Promise<SavedArticleRecord | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT key_hash, url, item_key, title, source, blocks_json, archived_at, size_bytes
+         FROM saved_articles WHERE key_hash = ? AND url = ? LIMIT 1`,
+      )
+      .bind(keyHash, url)
+      .first<SavedArticleRow>();
+    if (!row) return null;
+    const payload = parseStoredSavedPayload(row.blocks_json);
+    if (!payload) return null;
+    return {
+      keyHash: row.key_hash,
+      url: row.url,
+      itemKey: row.item_key,
+      title: row.title,
+      source: row.source,
+      payload,
+      archivedAt: row.archived_at,
+      sizeBytes: row.size_bytes,
+    };
+  }
+
+  /** This key's archive, newest first, optionally filtered by a search over
+   * titles and archived block text. */
+  async listSavedArticles(
+    keyHash: string,
+    query: string,
+    limit: number,
+  ): Promise<SavedArticleSummary[]> {
+    const conditions = ["key_hash = ?"];
+    const args: unknown[] = [keyHash];
+    for (const term of searchTermsSql(query)) {
+      conditions.push(
+        "(lower(title) LIKE ? ESCAPE '\\' OR lower(blocks_json) LIKE ? ESCAPE '\\')",
+      );
+      const pattern = likePattern(term);
+      args.push(pattern, pattern);
+    }
+    const { results } = await this.db
+      .prepare(
+        `
+      SELECT url, title, source, archived_at, size_bytes FROM saved_articles
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY archived_at DESC, url DESC
+      LIMIT ?
+    `,
+      )
+      .bind(...args, limit > 0 ? limit : -1)
+      .all<SavedArticleSummaryRow>();
+    return results.map((row) => ({
+      url: row.url,
+      title: row.title,
+      source: row.source,
+      archivedAt: row.archived_at,
+      sizeBytes: row.size_bytes,
+    }));
+  }
+
+  /** Row count and stored bytes for one key, for the caps shown to clients. */
+  async savedArticleStats(
+    keyHash: string,
+  ): Promise<{ count: number; totalBytes: number }> {
+    const row = await this.db
+      .prepare(
+        `SELECT COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS total_bytes
+         FROM saved_articles WHERE key_hash = ?`,
+      )
+      .bind(keyHash)
+      .first<{ count: number; total_bytes: number }>();
+    return { count: row?.count ?? 0, totalBytes: row?.total_bytes ?? 0 };
+  }
+
+  /** Removes one archived article. Idempotent; returns the deleted row count. */
+  async deleteSavedArticle(keyHash: string, url: string): Promise<number> {
+    const { meta } = await this.db
+      .prepare(`DELETE FROM saved_articles WHERE key_hash = ? AND url = ?`)
+      .bind(keyHash, url)
+      .run();
+    return meta.changes ?? 0;
   }
 
   async listEmbeddedKeys(

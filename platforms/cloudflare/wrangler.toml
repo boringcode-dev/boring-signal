@@ -191,6 +191,14 @@ SIGNAL_MAX_STALENESS_HOURS = "hackernews=2,github=2,huggingface=26"
 # Consecutive failed refreshes before a health transition also logs an
 # alert-level `source_health_alert` event. See docs/RUNBOOK.md.
 SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD = "3"
+# Full-text read-later archive (issue #48), stored in D1 scoped to the
+# client's sync key hash. One archived article's JSON must fit
+# SIGNAL_SAVED_MAX_ARTICLE_BYTES; a key keeps at most SIGNAL_SAVED_MAX_ITEMS
+# articles and SIGNAL_SAVED_MAX_BYTES total, evicting the oldest archives
+# first. See core/saved.ts and docs/RUNBOOK.md.
+SIGNAL_SAVED_MAX_ARTICLE_BYTES = "131072"
+SIGNAL_SAVED_MAX_ITEMS = "200"
+SIGNAL_SAVED_MAX_BYTES = "16777216"
 
 # REFRESH_SECRET is a secret, not a var — set it with:
 #   wrangler secret put REFRESH_SECRET --config platforms/cloudflare/wrangler.toml

@@ -1,8 +1,12 @@
-const SHELL_CACHE = "signal-shell-v166";
+const SHELL_CACHE = "signal-shell-v167";
 const ITEMS_CACHE = "signal-items-v25";
+// Saved read-later payloads (GET /api/saved) are cached here so a saved
+// article opens with full text while offline. Deletions clear this cache
+// through the "saved-forget" message below.
+const SAVED_CACHE = "signal-saved-v1";
 const CORE_ASSETS = [
   "/",
-  "/static/app.js?v=137",
+  "/static/app.js?v=138",
   "/static/source-icons/hackernews.svg",
   "/static/source-icons/github.svg",
   "/static/source-icons/huggingface.svg",
@@ -36,7 +40,7 @@ self.addEventListener("activate", (event) => {
           .filter(
             (key) =>
               (key.startsWith("reader-") || key.startsWith("signal-")) &&
-              ![SHELL_CACHE, ITEMS_CACHE].includes(key),
+              ![SHELL_CACHE, ITEMS_CACHE, SAVED_CACHE].includes(key),
           )
           .map((key) => caches.delete(key)),
       );
@@ -66,6 +70,11 @@ self.addEventListener("fetch", (event) => {
 
   if (url.pathname === "/api/items") {
     event.respondWith(handleItemsRequest(request));
+    return;
+  }
+
+  if (url.pathname === "/api/saved") {
+    event.respondWith(handleSavedRequest(request));
     return;
   }
 
@@ -132,6 +141,53 @@ async function handleItemsRequest(request) {
     );
   }
 }
+
+async function handleSavedRequest(request) {
+  const cache = await caches.open(SAVED_CACHE);
+  try {
+    const response = await fetch(request);
+    if (response.ok) {
+      cache.put(request, response.clone());
+    }
+    return response;
+  } catch {
+    const cached = await cache.match(request);
+    if (cached) {
+      return cached;
+    }
+    // A single archived payload (the request carries ?url=) must fail like a
+    // missing archive so the client can fall back to the live preview; a
+    // list request gets an empty offline result.
+    const single = new URL(request.url).searchParams.has("url");
+    return new Response(
+      JSON.stringify({
+        items: [],
+        offline: true,
+        cache_miss: true,
+        ...(single ? { error: "not archived offline" } : {}),
+      }),
+      {
+        status: single ? 503 : 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        },
+      },
+    );
+  }
+}
+
+// A bookmark deletion removes the archived copy; drop cached payloads so an
+// offline open can never serve an article that is no longer saved.
+self.addEventListener("message", (event) => {
+  if (event.data?.type !== "saved-forget") return;
+  event.waitUntil(
+    caches.open(SAVED_CACHE).then(async (cache) => {
+      const keys = await cache.keys();
+      await Promise.all(keys.map((key) => cache.delete(key)));
+    }),
+  );
+});
 
 async function handleStaticAssetRequest(request) {
   const cache = await caches.open(SHELL_CACHE);

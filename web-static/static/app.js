@@ -206,6 +206,9 @@
     "[data-card-menu-comments]",
   );
   const cardMenuOpenLink = document.querySelector("[data-card-menu-open]");
+  const cardMenuDownloadButton = document.querySelector(
+    "[data-card-menu-download]",
+  );
   const previewSourceIcon = document.querySelector("[data-preview-source-icon]");
   const previewSourceLabel = document.querySelector(
     "[data-preview-source-label]",
@@ -296,6 +299,10 @@
   const installPromptHiddenStorageKey = `${STORAGE_PREFIX}installPromptHidden`;
   const syncKeyStorageKey = `${STORAGE_PREFIX}syncKey`;
   const syncTombstonesStorageKey = `${STORAGE_PREFIX}removedBookmarks`;
+  // Read-later archive (issue #48): when sync is off, archives are scoped to
+  // a locally generated key so the saved bodies stay personal to this device.
+  const archiveKeyStorageKey = `${STORAGE_PREFIX}archiveKey`;
+  const pendingArchiveDeletesStorageKey = `${STORAGE_PREFIX}pendingArchiveDeletes`;
   const syncKeyPattern = /^[A-Za-z0-9_-]{32,128}$/;
   const syncDebounceMs = 1500;
   const syncPullIntervalMs = 30 * 1000;
@@ -322,6 +329,12 @@
   let articlePreviewEnabled = loadArticlePreviewEnabled();
   let mermaidEnabled = loadMermaidEnabled();
   let currentPreviewBlocks = [];
+  let currentPreviewPayload = null;
+  let archiveKeyCache = loadArchiveKey();
+  let pendingArchiveDeletes = loadPendingArchiveDeletes();
+  let savedArchiveQuery = null;
+  let savedArchiveMatches = null;
+  let savedSearchSequence = 0;
   let personalizedActive = false;
   let notificationsLoaded = false;
   let notificationsLoading = false;
@@ -843,8 +856,244 @@
   function toggleBookmarkFromCard(card) {
     const data = bookmarkDataFromCard(card);
     if (!data) return;
+    const wasSaved = isBookmarked(data.url);
     const saved = toggleBookmark(data);
     showToast(saved ? "Saved for later" : "Removed from saved");
+    if (saved && !wasSaved) void archiveSavedArticle(data);
+    if (!saved && wasSaved) void deleteArchivedArticle(data.url);
+  }
+
+  // ---------------------------------------------------------------------
+  // Read-later archive (issue #48)
+  //
+  // Saving a bookmark archives its extracted preview blocks in D1, scoped to
+  // the sync key (or a locally generated archive key while sync is off), so
+  // the saved body is never public and opens without a connection. Opening a
+  // saved article reads the archive before the live preview; the service
+  // worker caches those payloads. Removing the bookmark removes the archive.
+  // ---------------------------------------------------------------------
+
+  function loadArchiveKey() {
+    try {
+      const stored = (localStorage.getItem(archiveKeyStorageKey) || "").trim();
+      return syncKeyPattern.test(stored) ? stored : "";
+    } catch {
+      return "";
+    }
+  }
+
+  function persistArchiveKey(next) {
+    try {
+      if (next) {
+        localStorage.setItem(archiveKeyStorageKey, next);
+      } else {
+        localStorage.removeItem(archiveKeyStorageKey);
+      }
+    } catch {
+      // Storage unavailable: the archive key stays in memory for this page.
+    }
+  }
+
+  function savedArchiveKey() {
+    if (isValidSyncKey(syncKey)) return syncKey;
+    if (isValidSyncKey(archiveKeyCache)) return archiveKeyCache;
+    archiveKeyCache = generateSyncKey();
+    persistArchiveKey(archiveKeyCache);
+    return archiveKeyCache;
+  }
+
+  function savedRequestHeaders(extra = {}) {
+    return {
+      Accept: "application/json",
+      "X-Sync-Key": savedArchiveKey(),
+      ...extra,
+    };
+  }
+
+  function fetchSavedArchive(rawUrl, signal) {
+    return fetch(`/api/saved?url=${encodeURIComponent(rawUrl)}`, {
+      headers: savedRequestHeaders(),
+      signal,
+    });
+  }
+
+  function loadPendingArchiveDeletes() {
+    try {
+      const parsed = JSON.parse(
+        localStorage.getItem(pendingArchiveDeletesStorageKey) || "null",
+      );
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .map((value) => normalizeVisitedHref(value))
+        .filter(Boolean)
+        .slice(-100);
+    } catch {
+      return [];
+    }
+  }
+
+  function persistPendingArchiveDeletes() {
+    try {
+      localStorage.setItem(
+        pendingArchiveDeletesStorageKey,
+        JSON.stringify(pendingArchiveDeletes),
+      );
+    } catch {
+      // A full localStorage just means an offline delete is retried later.
+    }
+  }
+
+  function queueArchiveDelete(url) {
+    if (pendingArchiveDeletes.includes(url)) return;
+    pendingArchiveDeletes = [...pendingArchiveDeletes, url].slice(-100);
+    persistPendingArchiveDeletes();
+  }
+
+  // Offline bookmark removals cannot reach D1 immediately; the URL stays
+  // queued and is deleted on the next online transition or page load.
+  async function flushPendingArchiveDeletes() {
+    if (!browserOnline || pendingArchiveDeletes.length === 0) return;
+    const urls = pendingArchiveDeletes;
+    pendingArchiveDeletes = [];
+    persistPendingArchiveDeletes();
+    for (const url of urls) {
+      try {
+        const response = await fetch(
+          `/api/saved?url=${encodeURIComponent(url)}`,
+          {
+            method: "DELETE",
+            headers: savedRequestHeaders(),
+            cache: "no-store",
+          },
+        );
+        if (!response.ok && response.status !== 404) queueArchiveDelete(url);
+      } catch {
+        queueArchiveDelete(url);
+      }
+    }
+  }
+
+  function forgetSavedCache() {
+    try {
+      navigator.serviceWorker?.controller?.postMessage({ type: "saved-forget" });
+    } catch {
+      // No service worker (insecure context): network-first requests remain.
+    }
+  }
+
+  function resetSavedArchiveState() {
+    savedArchiveQuery = null;
+    savedArchiveMatches = null;
+    forgetSavedCache();
+  }
+
+  async function deleteArchivedArticle(rawUrl) {
+    const url = normalizeVisitedHref(rawUrl);
+    if (!url) return;
+    resetSavedArchiveState();
+    queueArchiveDelete(url);
+    await flushPendingArchiveDeletes();
+  }
+
+  // When the preview is already open, its fetched blocks are archived
+  // as-is instead of asking /api/preview for the same article again.
+  function previewPayloadForArchive(url) {
+    return currentPreviewPayload &&
+      normalizeVisitedHref(currentPreviewPayload.url) === url &&
+      Array.isArray(currentPreviewPayload.blocks) &&
+      currentPreviewPayload.blocks.length > 0
+      ? currentPreviewPayload
+      : null;
+  }
+
+  async function archiveSavedArticle(bookmark) {
+    const url = normalizeVisitedHref(bookmark?.url);
+    if (!url) return false;
+    try {
+      let payload = previewPayloadForArchive(url);
+      if (!payload) {
+        const previewResponse = await fetchPreviewWithRetry(url);
+        if (!previewResponse.ok) return false;
+        payload = await previewResponse.json();
+      }
+      if (
+        !payload ||
+        !Array.isArray(payload.blocks) ||
+        payload.blocks.length === 0
+      ) {
+        return false;
+      }
+      // A quick save-then-remove can finish its delete before this fetch
+      // returns; never write an archive for an article that is no longer
+      // bookmarked, and clean up if the removal lands mid-write.
+      if (!isBookmarked(url)) return false;
+      const response = await fetch("/api/saved", {
+        method: "PUT",
+        headers: savedRequestHeaders({ "Content-Type": "application/json" }),
+        body: JSON.stringify({
+          url,
+          title: payload.title || bookmark.title || "",
+          site_name: payload.site_name || "",
+          byline: payload.byline ?? null,
+          published_at: payload.published_at ?? null,
+          reading_minutes: payload.reading_minutes ?? null,
+          blocks: payload.blocks,
+        }),
+      });
+      if (!response.ok) return false;
+      if (!isBookmarked(url)) {
+        void deleteArchivedArticle(url);
+        return false;
+      }
+      savedArchiveQuery = null;
+      savedArchiveMatches = null;
+      // Warm the service worker cache so the archived copy opens offline
+      // even if the reader never opens the article before losing the network.
+      try {
+        await fetchSavedArchive(url);
+      } catch {
+        // The archive is stored server-side; caching is best effort.
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function downloadArticleForOffline(bookmark) {
+    const archived = await archiveSavedArticle(bookmark);
+    showToast(
+      archived ? "Downloaded for offline" : "Could not download this article",
+      archived ? undefined : "error",
+    );
+  }
+
+  // Full-text search over this key's archived blocks. Local title/brief
+  // matching renders immediately; the server result adds bookmarks whose
+  // saved body matches but whose snapshot text does not.
+  async function refreshSavedArchiveSearch(query) {
+    if (!browserOnline) return;
+    const requestId = ++savedSearchSequence;
+    try {
+      const response = await fetch(
+        `/api/saved?q=${encodeURIComponent(query)}`,
+        { headers: savedRequestHeaders() },
+      );
+      if (!response.ok) return;
+      const payload = await response.json();
+      if (requestId !== savedSearchSequence) return;
+      savedArchiveQuery = query;
+      savedArchiveMatches = new Set(
+        (Array.isArray(payload.items) ? payload.items : [])
+          .map((item) => normalizeVisitedHref(item?.url))
+          .filter(Boolean),
+      );
+      if (activeFilter === "saved" && activeQuery === query) {
+        renderSavedFeed({ query });
+      }
+    } catch {
+      // Offline: the local Saved search remains available.
+    }
   }
 
   function savedMatchesQuery(bookmark, query) {
@@ -2395,6 +2644,12 @@
     if (cardMenuOpenLink) {
       cardMenuOpenLink.href = data.url || "#";
     }
+    if (cardMenuDownloadButton) {
+      cardMenuDownloadButton.classList.toggle(
+        "is-hidden",
+        !bookmarksEnabled || !isBookmarked(data.url),
+      );
+    }
     currentCardActionButton?.setAttribute("aria-expanded", "true");
     if (typeof cardActionsDialog.showModal === "function") {
       cardActionsDialog.showModal();
@@ -3590,6 +3845,7 @@
     previewLastScrollTop = 0;
     syncThemeColor();
     currentPreviewBlocks = [];
+    currentPreviewPayload = null;
     mermaidContainers.clear();
     previewContent?.replaceChildren();
     relatedAbortController?.abort();
@@ -3654,15 +3910,32 @@
         signal,
       });
     return request().then((response) => {
-      if (response.status !== 503 || signal.aborted) return response;
+      if (response.status !== 503 || signal?.aborted) return response;
       void response.body?.cancel().catch(() => {});
       return new Promise((resolve) =>
         window.setTimeout(resolve, previewRetryDelayMs),
       ).then(() => {
-        if (signal.aborted) return response;
+        if (signal?.aborted) return response;
         return request();
       });
     });
+  };
+
+  // Saved articles open from their archived copy first: it survives the
+  // weekly prune and the service worker caches it, so the read-later view
+  // works with no connection. Anything not archived (or a live-only failure)
+  // falls back to the normal preview path.
+  const fetchPreviewPayloadWithArchive = async (previewUrl, signal) => {
+    if (isBookmarked(previewUrl)) {
+      try {
+        const archived = await fetchSavedArchive(previewUrl, signal);
+        if (archived.ok) return archived;
+        if (!browserOnline && archived.status !== 404) return archived;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+      }
+    }
+    return fetchPreviewWithRetry(previewUrl, signal);
   };
 
   const openArticlePreview = ({
@@ -3726,6 +3999,7 @@
       previewMenuOpenLink.href = url;
     }
     currentPreviewBlocks = [];
+    currentPreviewPayload = null;
     previewContent?.replaceChildren();
     setPreviewStatus("Loading preview…", { visuallyHidden: true });
     previewScroll?.scrollTo({ top: 0 });
@@ -3735,7 +4009,7 @@
     // preview failure never hides an otherwise valid strip.
     loadPreviewRelated(url);
 
-    fetchPreviewWithRetry(url, controller.signal)
+    fetchPreviewPayloadWithArchive(url, controller.signal)
       .then(async (response) => {
         if (requestId !== previewRequestSequence) return null;
         if (!response.ok) {
@@ -3756,6 +4030,7 @@
         if (!payload || requestId !== previewRequestSequence) return;
         const blocks = Array.isArray(payload.blocks) ? payload.blocks : [];
         currentPreviewBlocks = blocks;
+        currentPreviewPayload = { ...payload, blocks };
         const nextTitle =
           typeof payload.title === "string" && payload.title.trim() !== ""
             ? payload.title
@@ -3838,8 +4113,12 @@
 
   const toggleCurrentPreviewBookmark = () => {
     if (!currentPreviewItem) return;
-    const saved = toggleBookmark(currentPreviewItem);
+    const item = currentPreviewItem;
+    const wasSaved = isBookmarked(item.url);
+    const saved = toggleBookmark(item);
     showToast(saved ? "Saved for later" : "Removed from saved");
+    if (saved && !wasSaved) void archiveSavedArticle(item);
+    if (!saved && wasSaved) void deleteArchivedArticle(item.url);
   };
 
   if (previewBookmarkButton) {
@@ -3903,6 +4182,12 @@
   });
   cardMenuOpenLink?.addEventListener("click", () => {
     closeCardActionsDialog();
+  });
+
+  cardMenuDownloadButton?.addEventListener("click", () => {
+    const data = currentCardActionData;
+    closeCardActionsDialog({ restoreFocus: true });
+    if (data) void downloadArticleForOffline(data);
   });
 
   cardActionsDialog?.addEventListener("click", (event) => {
@@ -4092,8 +4377,14 @@
   };
 
   const renderSavedFeed = ({ query = "" } = {}) => {
+    const archiveMatches =
+      savedArchiveQuery === query ? savedArchiveMatches : null;
     const saved = bookmarks
-      .filter((bookmark) => savedMatchesQuery(bookmark, query))
+      .filter(
+        (bookmark) =>
+          savedMatchesQuery(bookmark, query) ||
+          (archiveMatches !== null && archiveMatches.has(bookmark.url)),
+      )
       .sort((a, b) => b.savedAt.localeCompare(a.savedAt));
     loadedCount = saved.length;
     hasNext = false;
@@ -4131,6 +4422,9 @@
       updatePreviewNavigation();
     }
     renderFeedBody();
+    if (query.trim() !== "" && savedArchiveQuery !== query) {
+      void refreshSavedArchiveSearch(query);
+    }
   };
 
   const fetchItems = async ({
@@ -4605,6 +4899,9 @@
 
   function applySyncedState(rawBlob) {
     if (!rawBlob || typeof rawBlob !== "object") return;
+    const previousBookmarkUrls = new Set(
+      bookmarks.map((bookmark) => bookmark.url),
+    );
     const nextBookmarks = (
       Array.isArray(rawBlob.bookmarks) ? rawBlob.bookmarks : []
     )
@@ -4645,6 +4942,13 @@
     try {
       bookmarks = nextBookmarks;
       persistBookmarks();
+      // A removal synced from another device removes this key's archive too.
+      const nextBookmarkUrls = new Set(
+        nextBookmarks.map((bookmark) => bookmark.url),
+      );
+      for (const url of previousBookmarkUrls) {
+        if (!nextBookmarkUrls.has(url)) void deleteArchivedArticle(url);
+      }
       syncTombstones = nextTombstones;
       persistSyncTombstones();
       visitedLinks = nextVisited;
@@ -5202,6 +5506,7 @@
     syncGenerateKeyButton.addEventListener("click", () => {
       syncKey = generateSyncKey();
       persistSyncKey(syncKey);
+      resetSavedArchiveState();
       syncSyncControls();
       showToast("Sync key created");
       void runSync({ push: true });
@@ -5231,6 +5536,7 @@
       }
       syncKey = next;
       persistSyncKey(syncKey);
+      resetSavedArchiveState();
       syncSyncControls();
       showToast("Sync key saved");
       // Pushing merges with the key's stored blob server-side, so entering a
@@ -5247,6 +5553,7 @@
       }
       syncKey = "";
       persistSyncKey("");
+      resetSavedArchiveState();
       syncSyncControls();
       showToast("Sync disabled on this device");
     });
@@ -5556,6 +5863,7 @@
     browserOnline = true;
     renderConnectionIndicator();
     refetchCurrentViewAfterReconnect().catch(() => {});
+    flushPendingArchiveDeletes().catch(() => {});
   });
 
   // Sync is opportunistic: pull when the app becomes visible again, when the
@@ -5653,6 +5961,7 @@
   dismissBootVeil();
   syncSyncControls();
   maybeSyncNow();
+  void flushPendingArchiveDeletes();
 
   if (shouldBootstrapRefetch) {
     refetchCurrentView({ loadingMessage: "Loading feed…" }).catch(() => {

@@ -34,6 +34,9 @@ const config: Config = {
   clusterTokenOverlap: 0.5,
   sourceMaxStalenessMs: { hackernews: 2 * HOUR },
   healthFailureAlertThreshold: 3,
+  savedMaxArticleBytes: 128 * 1024,
+  savedMaxItems: 200,
+  savedMaxBytes: 16 * 1024 * 1024,
 };
 
 class FakeHealthWriter implements SourceHealthStateWriter {

@@ -343,7 +343,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
     <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
-    <script src="/static/app.js?v=137" defer></script>
+    <script src="/static/app.js?v=138" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sourceRegistry))}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -964,6 +964,18 @@ ${errorsBlock}
                 <span class="config-option-title">Open source</span>
               </span>
             </a>
+            <button class="config-option preview-actions-dialog-option is-hidden" type="button" data-card-menu-download aria-label="Download for offline" title="Download for offline">
+              <span class="config-option-icon" aria-hidden="true">
+                <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 3.5v10.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+                  <path d="M7.8 10.7l4.2 4.2 4.2-4.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+                  <path d="M4.5 18.2h15" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+                </svg>
+              </span>
+              <span class="config-option-body">
+                <span class="config-option-title">Download for offline</span>
+              </span>
+            </button>
           </div>
         </div>
       </dialog>

@@ -19,6 +19,7 @@
 | [`core/previewMarkdown.ts`](../core/previewMarkdown.ts)                               | Validated Markdown-to-`PreviewBlock` mapping for the optional platform fallback.              |
 | [`core/digest.ts`](../core/digest.ts)                                                 | Daily-briefing prompt building and structured-output validation, including the citation guard. |
 | [`core/sync.ts`](../core/sync.ts)                                                     | Anonymous sync blob validation, key hashing, and merge rules (bookmarks, visited, preferences). |
+| [`core/saved.ts`](../core/saved.ts)                                                   | Read-later archive payload validation, per-key storage caps, and oldest-first eviction.        |
 | [`core/mcp.ts`](../core/mcp.ts)                                                       | Read-only MCP JSON-RPC handling, protocol negotiation, and tool mapping.                      |
 | [`core/llms.ts`](../core/llms.ts)                                                     | `/llms.txt` generator documenting the public API for agents.                                  |
 | [`core/sources/`](../core/sources)                                                    | Upstream source adapters plus shared HTTP/HTML parsing helpers.                                |
@@ -28,7 +29,7 @@
 | [`platforms/cloudflare/src/maintenanceWorkflow.ts`](../platforms/cloudflare/src/maintenanceWorkflow.ts) | `WorkflowEntrypoint` that runs prune -> embedding backfill -> digest after a completed cron run. |
 | [`platforms/cloudflare/src/maintenanceSteps.ts`](../platforms/cloudflare/src/maintenanceSteps.ts) | Testable step ordering/summary for the maintenance Workflow.                                  |
 | [`platforms/cloudflare/src/embeddingBackfill.ts`](../platforms/cloudflare/src/embeddingBackfill.ts) | Bounded re-embed of rows still missing a stored vector.                                       |
-| [`platforms/cloudflare/src/repository.ts`](../platforms/cloudflare/src/repository.ts) | D1-backed `FeedRepository` implementation plus refresh locks and embedding backfill writes.   |
+| [`platforms/cloudflare/src/repository.ts`](../platforms/cloudflare/src/repository.ts) | D1-backed `FeedRepository` implementation plus refresh locks, embedding backfill writes, and the saved-article archive. |
 | [`platforms/cloudflare/src/previewFallback.ts`](../platforms/cloudflare/src/previewFallback.ts) | Workers AI `toMarkdown` adapter for document/empty previews.                         |
 | [`platforms/cloudflare/src/browserPreviewFallback.ts`](../platforms/cloudflare/src/browserPreviewFallback.ts) | Browser Run markdown adapter for JavaScript-rendered pages.                   |
 | [`platforms/cloudflare/src/digestGenerator.ts`](../platforms/cloudflare/src/digestGenerator.ts) | Workers AI daily-briefing generator, run once per refresh window from the maintenance Workflow. |
@@ -43,7 +44,7 @@
 
 ## Runtime flow
 
-1. The Worker handles `/`, `/notifications`, `/notifications/list`, `/status`, `/api/items`, `/api/notifications`, `/api/state`, `/api/preview`, `/api/related`, `/api/refresh`, `/api/feeds` (plus `/discover`, `/opml`, and `/:id`), `/feed.xml`, `/feed.atom`, `/feed.json`, `/feed/:source.:format`, `/item/:source/:externalId`, `/healthz`, `/mcp`, and `/llms.txt`. Old `/briefings` URLs redirect to `/notifications`.
+1. The Worker handles `/`, `/notifications`, `/notifications/list`, `/status`, `/api/items`, `/api/notifications`, `/api/state`, `/api/saved`, `/api/preview`, `/api/related`, `/api/refresh`, `/api/feeds` (plus `/discover`, `/opml`, and `/:id`), `/feed.xml`, `/feed.atom`, `/feed.json`, `/feed/:source.:format`, `/item/:source/:externalId`, `/healthz`, `/mcp`, and `/llms.txt`. Old `/briefings` URLs redirect to `/notifications`.
 2. Source adapters fetch upstream content and normalize it into `FeedItem` values. The registry (`core/sources/index.ts` `build(feeds)`) contains the three built-ins plus one `RssSource` per enabled user feed, so a custom feed is refreshed by exactly the same pipeline.
 3. Snapshots are upserted into D1 by `(source, external_id)`.
 4. The service layer turns stored items into card summaries and HTML/JSON responses.
@@ -58,7 +59,7 @@
 
 ## Client state
 
-Browser-only preferences and reading state live in `localStorage`: theme preference (including Auto, which follows the device), density, visible sources, the article-preview and bookmark-visibility settings, visited links, and saved articles. Bookmarks store a display snapshot, so they survive source pruning and offline use.
+Browser-only preferences and reading state live in `localStorage`: theme preference (including Auto, which follows the device), density, visible sources, the article-preview and bookmark-visibility settings, visited links, and saved articles. Bookmarks store a display snapshot, so they survive source pruning and offline use. Saved article bodies live server-side in `saved_articles`, scoped to the sync key's hash (or a locally generated archive key while sync is off); the client reads them through `GET /api/saved` before the live preview, and the service worker caches those payloads so a saved article opens with full text while offline.
 
 `localStorage` stays the offline-first source of truth with no account involved. Settings → Sync can generate a random sync key that enables anonymous multi-device sync through `GET`/`PUT /api/state`; the key travels only in the `X-Sync-Key` header (never a URL) and D1 stores just its SHA-256 hash, so an unknown key returns no data and nothing is enumerable. Each PUT sends the local blob and the Worker merges it with the stored copy via `core/sync.ts` — bookmarks union by URL (with removal tombstones so deletions propagate), visited links union, and interests/preferences last-write-wins on `preferencesUpdatedAt` — then returns the merged blob for the client to apply. Without a key, or while offline, the app works entirely on-device. Settings → Sync also exports and imports that state as JSON; OPML export is not implemented yet. The server embeds the current source registry (built-ins plus user feeds) on `body[data-source-registry]`, so the client's filter bar and Settings source toggles include custom feeds without a second request. Settings → Sources lists feeds from `GET /api/feeds`, and its add/discover/OPML/remove controls call the feeds API directly; a server-side change re-renders the client registry so the filter bar updates without a reload.
 
@@ -174,6 +175,14 @@ The optional article preview is served by `GET /api/preview?url=…`.
 - Successful previews are edge-cached for 30 minutes (empty results for 5 minutes) via the Cache API; cache-miss requests are limited to 20 per minute per IP by the `PREVIEW_RATE_LIMITER` Rate Limiting binding. The browser-facing response is `private, no-store`, so the CDN cannot extend the client TTL.
 
 See [RUNBOOK.md](RUNBOOK.md) for failure modes.
+
+## Read-later archive
+
+Saving a bookmark archives the article body, not just the link. The client PUTs the preview payload it already has open (or fetches `/api/preview` first) to `PUT /api/saved`; `core/saved.ts` re-validates every block against the same shapes the extractor emits (text/segments, code, image, table), drops unknown blocks and non-public link/image URLs, rejects an empty preview with `422`, and rejects a payload over `SIGNAL_SAVED_MAX_ARTICLE_BYTES` with `413`. Blocked, empty, and unsupported previews never carry blocks and are therefore never archived.
+
+Rows are stored in `saved_articles` (`key_hash`, `url`, `item_key`, `title`, `source`, `blocks_json`, `archived_at`, `size_bytes`), keyed by the SHA-256 hash of the client's `X-Sync-Key` plus the article URL. The key is the only credential: an unknown key returns `404`/an empty list, and archived bodies are not rendered on any public route. The table has no relation to `items`, so the weekly prune cannot delete an archive.
+
+Each write applies per-key caps (`SIGNAL_SAVED_MAX_ITEMS`, `SIGNAL_SAVED_MAX_BYTES`): `planSavedEvictions` keeps the article just written and deletes the oldest archives until the key is back under both caps. The client removes the archive when its bookmark is removed (offline removals are queued in localStorage and retried). Opening a saved article reads `GET /api/saved?url=…` first, so it works offline from the service-worker cache; the `Saved` search also asks `GET /api/saved?q=…` so archived body text, not just the bookmark snapshot, is searchable. Reads/writes are `private, no-store` and rate-limited by the Cache API limiter.
 
 ## MCP endpoint
 

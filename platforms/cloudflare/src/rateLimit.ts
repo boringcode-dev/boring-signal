@@ -13,6 +13,10 @@ export const PERSONALIZE_RATE_LIMIT_PER_MINUTE = 10;
 // pushes local changes.
 export const SYNC_READ_RATE_LIMIT_PER_MINUTE = 60;
 export const SYNC_WRITE_RATE_LIMIT_PER_MINUTE = 30;
+// The read-later archive reads/writes D1 only; the write bucket also bounds
+// "Download for offline" sweeps over a Saved list.
+export const SAVED_READ_RATE_LIMIT_PER_MINUTE = 60;
+export const SAVED_WRITE_RATE_LIMIT_PER_MINUTE = 30;
 export const MCP_RATE_LIMIT_PER_MINUTE = 60;
 
 /** Cloudflare supplies this header; do not trust client-forwarded headers.

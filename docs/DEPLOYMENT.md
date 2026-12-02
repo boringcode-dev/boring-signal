@@ -64,7 +64,7 @@ The deploy workflow in [`.github/workflows/deploy-cloudflare.yml`](../.github/wo
 
 ## Configuration
 
-See the configuration table in [README.md](../README.md#configuration) — this doc intentionally does not duplicate it.
+See the configuration table in [README.md](../README.md#configuration) — this doc intentionally does not duplicate it. The read-later archive (migration `0012_saved_articles.sql`) adds three caps there: `SIGNAL_SAVED_MAX_ARTICLE_BYTES` (one payload), `SIGNAL_SAVED_MAX_ITEMS` and `SIGNAL_SAVED_MAX_BYTES` (one sync key). No new binding is required — archived payloads are stored in the existing D1 database, so there is nothing extra to provision before deploying.
 
 ## CI/CD flow
 
@@ -82,7 +82,7 @@ The checked-in `wrangler.toml` config does not hardcode a route. Domain attachme
 
 ## Free-tier limits to watch
 
-- D1: 5GB storage, 5M row reads/day, 100k row writes/day.
+- D1: 5GB storage, 5M row reads/day, 100k row writes/day. The read-later archive shares this database but is capped per sync key at 200 articles / 16 MiB by default; the oldest archives are evicted on write, so an individual key cannot grow unbounded. Saving or downloading one article costs one UPSERT, one read of that key's archive rows for eviction, and (for a new save) one preview fetch; opening a saved article costs one indexed D1 read. Writes are limited to 30 per minute per IP.
 - Workers: 100k requests/day, 10ms CPU time per invocation, 50 subrequests per request.
 - Queues (Free): 10K operations/day. Message retention is fixed at 24 hours and cannot be raised. Each hourly run produces and delivers one message per source — 3 built-ins plus every enabled user feed (at most 20), so at most 23 produces + 23 deliveries (+ retries) per run, a bit over 1.1K operations per day at full capacity. The dead-letter queue stores failures for at most 24 hours.
 - Workflows (Free): 3,000 steps/day. The maintenance Workflow uses 2 steps on an hourly run and 3 on the weekly run (at most ~72/day), each with a small retry budget.

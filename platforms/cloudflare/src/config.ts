@@ -11,6 +11,11 @@ import {
   DEFAULT_CLUSTER_OPTIONS,
   DEFAULT_CLUSTER_POOL_SIZE,
 } from "../../../core/personalize/cluster.ts";
+import {
+  MAX_SAVED_ARTICLES_PER_KEY,
+  MAX_SAVED_ARTICLE_BYTES,
+  MAX_SAVED_TOTAL_BYTES_PER_KEY,
+} from "../../../core/saved.ts";
 import type { Env } from "./env.d.ts";
 
 export interface Config {
@@ -26,6 +31,12 @@ export interface Config {
   /** Consecutive failed refreshes after which a health transition also logs
    * an alert-level event (see docs/RUNBOOK.md). */
   healthFailureAlertThreshold: number;
+  /** Read-later archive caps (issue #48): one stored article's JSON, one
+   * archive key's row count, and one key's total stored bytes. Writes above
+   * the item caps are rejected; the per-key caps evict the oldest archives. */
+  savedMaxArticleBytes: number;
+  savedMaxItems: number;
+  savedMaxBytes: number;
 }
 
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -64,6 +75,18 @@ export function loadConfig(env: Env): Config {
     healthFailureAlertThreshold: positiveInt(
       env.SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD,
       DEFAULT_ALERT_FAILURE_THRESHOLD,
+    ),
+    savedMaxArticleBytes: positiveInt(
+      env.SIGNAL_SAVED_MAX_ARTICLE_BYTES,
+      MAX_SAVED_ARTICLE_BYTES,
+    ),
+    savedMaxItems: positiveInt(
+      env.SIGNAL_SAVED_MAX_ITEMS,
+      MAX_SAVED_ARTICLES_PER_KEY,
+    ),
+    savedMaxBytes: positiveInt(
+      env.SIGNAL_SAVED_MAX_BYTES,
+      MAX_SAVED_TOTAL_BYTES_PER_KEY,
     ),
   };
 }

@@ -68,11 +68,14 @@ import {
   normalizeSyncBlob,
   parseStoredSyncBlob,
 } from "../../../core/sync.ts";
+import { buildSavedArticlePayload } from "../../../core/saved.ts";
 import { D1Repository } from "./repository.ts";
 import { CloudflareLlmRanker } from "./llmRanker.ts";
 import { CloudflareEmbedder } from "./embedder.ts";
 import { createPreviewFallback } from "./previewFallbackChain.ts";
 import {
+  SAVED_READ_RATE_LIMIT_PER_MINUTE,
+  SAVED_WRITE_RATE_LIMIT_PER_MINUTE,
   SYNC_READ_RATE_LIMIT_PER_MINUTE,
   SYNC_WRITE_RATE_LIMIT_PER_MINUTE,
   requestClientIp,
@@ -440,6 +443,9 @@ async function routeRequest(
     return handleNotificationsApi(url, env, repo);
   }
   if (url.pathname === "/api/state") return handleState(request, repo);
+  if (url.pathname === "/api/saved") {
+    return handleSaved(request, url, env, repo);
+  }
   if (url.pathname === "/api/preview") {
     return handlePreview(url, env, repo, request);
   }
@@ -1040,6 +1046,203 @@ function stateTooLarge(): Response {
       error: "state blob too large",
       reason: "too_large",
       max_bytes: MAX_SYNC_BLOB_BYTES,
+    },
+    413,
+  );
+}
+
+/**
+ * Full-text read-later archive (issue #48). When a bookmark is saved, the
+ * client PUTs the preview payload it already has (or fetched first); this
+ * endpoint validates the blocks with core/saved.ts, stores them in D1, and
+ * evicts the key's oldest archives past the per-key caps. All methods are
+ * gated by the X-Sync-Key header and scoped to that key's SHA-256 hash, so
+ * an archived body is never public and never readable with another key.
+ * GET with `url` returns one payload (the client uses it before the live
+ * preview so saved articles open offline); GET without `url` lists this
+ * key's archive and supports full-text `q`; DELETE removes one archive.
+ * Rows live in `saved_articles`, which the weekly prune never touches.
+ */
+async function handleSaved(
+  request: Request,
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+): Promise<Response> {
+  if (
+    request.method !== "GET" &&
+    request.method !== "PUT" &&
+    request.method !== "DELETE"
+  ) {
+    return new Response("method not allowed", {
+      status: 405,
+      headers: { Allow: "GET, PUT, DELETE" },
+    });
+  }
+
+  const archiveKey = (request.headers.get("X-Sync-Key") ?? "").trim();
+  if (!isValidSyncKey(archiveKey)) {
+    return savedJson({ error: "missing or invalid sync key" }, 401);
+  }
+
+  const writing = request.method !== "GET";
+  if (
+    !(await takeRateLimit(caches.default, requestClientIp(request), {
+      namespace: writing ? "saved-write" : "saved-read",
+      limit: writing
+        ? SAVED_WRITE_RATE_LIMIT_PER_MINUTE
+        : SAVED_READ_RATE_LIMIT_PER_MINUTE,
+    }))
+  ) {
+    console.warn(
+      JSON.stringify({
+        event: "saved_rate_limited",
+        mode: writing ? "write" : "read",
+      }),
+    );
+    return Response.json(
+      { error: "too many saved requests", reason: "rate_limited" },
+      {
+        status: 429,
+        headers: { "Cache-Control": PRIVATE_NO_STORE, "Retry-After": "60" },
+      },
+    );
+  }
+
+  const keyHash = await hashSyncKey(archiveKey);
+  const config = loadConfig(env);
+
+  if (request.method === "GET") {
+    const requestedUrl = (url.searchParams.get("url") ?? "").trim();
+    if (requestedUrl !== "") {
+      const record = await repo.getSavedArticle(keyHash, requestedUrl);
+      if (!record) {
+        return savedJson({ error: "not archived", reason: "not_found" }, 404);
+      }
+      return savedJson({
+        ...record.payload,
+        url: record.url,
+        title: record.title,
+        source: record.source,
+        archived_at: record.archivedAt,
+        size_bytes: record.sizeBytes,
+      });
+    }
+    const query = (url.searchParams.get("q") ?? "").trim().slice(0, 200);
+    const [items, stats] = await Promise.all([
+      repo.listSavedArticles(keyHash, query, config.savedMaxItems),
+      repo.savedArticleStats(keyHash),
+    ]);
+    return savedJson({
+      items: items.map((item) => ({
+        url: item.url,
+        title: item.title,
+        source: item.source,
+        archived_at: item.archivedAt,
+        size_bytes: item.sizeBytes,
+      })),
+      count: stats.count,
+      total_bytes: stats.totalBytes,
+      max_items: config.savedMaxItems,
+      max_bytes: config.savedMaxBytes,
+    });
+  }
+
+  if (request.method === "DELETE") {
+    const requestedUrl = (url.searchParams.get("url") ?? "").trim();
+    if (requestedUrl === "") {
+      return savedJson({ error: "url is required" }, 400);
+    }
+    const removed = await repo.deleteSavedArticle(keyHash, requestedUrl);
+    return savedJson({ ok: true, removed });
+  }
+
+  const maxBodyBytes = config.savedMaxArticleBytes + 4096;
+  const declaredLength = Number(request.headers.get("content-length") ?? "");
+  if (Number.isFinite(declaredLength) && declaredLength > maxBodyBytes) {
+    return savedTooLarge(config.savedMaxArticleBytes);
+  }
+  const rawBody = await request.text();
+  if (new TextEncoder().encode(rawBody).length > maxBodyBytes) {
+    return savedTooLarge(config.savedMaxArticleBytes);
+  }
+
+  let body: unknown;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return savedJson({ error: "invalid JSON body" }, 400);
+  }
+  const record =
+    typeof body === "object" && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  if (!record) return savedJson({ error: "invalid JSON body" }, 400);
+
+  const requestedUrl = typeof record.url === "string" ? record.url.trim() : "";
+  if (requestedUrl === "") return savedJson({ error: "url is required" }, 400);
+  // Same guard as /api/preview: only URLs that are currently stored feed
+  // items can be archived, so this endpoint can't be used as arbitrary
+  // storage or a URL oracle. A row already archived survives pruning.
+  const item = await repo.findItemByUrl(requestedUrl);
+  if (!item) return savedJson({ error: "unknown article" }, 404);
+
+  const result = buildSavedArticlePayload(
+    { ...record, url: item.url },
+    item.title,
+    {
+      maxArticleBytes: config.savedMaxArticleBytes,
+      maxItems: config.savedMaxItems,
+      maxBytes: config.savedMaxBytes,
+    },
+  );
+  if (!result.ok) {
+    if (result.reason === "too_large") {
+      return savedTooLarge(config.savedMaxArticleBytes);
+    }
+    return savedJson(
+      {
+        error: "preview has no readable content to archive",
+        reason: result.reason,
+      },
+      422,
+    );
+  }
+
+  const archivedAt = new Date().toISOString();
+  await repo.putSavedArticle(
+    {
+      keyHash,
+      url: item.url,
+      itemKey: itemKey(item),
+      title: result.payload.title,
+      source: item.source,
+      payload: result.payload,
+      archivedAt,
+      sizeBytes: result.sizeBytes,
+    },
+    { maxItems: config.savedMaxItems, maxBytes: config.savedMaxBytes },
+  );
+  return savedJson({
+    ok: true,
+    archived_at: archivedAt,
+    size_bytes: result.sizeBytes,
+  });
+}
+
+function savedJson(payload: unknown, status = 200): Response {
+  return Response.json(payload, {
+    status,
+    headers: { "Cache-Control": PRIVATE_NO_STORE },
+  });
+}
+
+function savedTooLarge(maxBytes: number): Response {
+  return savedJson(
+    {
+      error: "archived article is too large",
+      reason: "too_large",
+      max_bytes: maxBytes,
     },
     413,
   );
