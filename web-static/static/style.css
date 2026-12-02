@@ -3723,6 +3723,7 @@ body.is-dialog-open {
   flex: 0 0 auto;
   gap: 0.2rem;
   margin-left: 0.15rem;
+  margin-bottom: -0.35rem;
   padding: 0.05rem 0.4rem;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -3769,7 +3770,7 @@ body.is-dialog-open {
 
 .item-duplicate {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.4rem;
   min-width: 0;
   font-size: 0.8rem;
