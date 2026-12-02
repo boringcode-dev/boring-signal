@@ -3566,6 +3566,47 @@ body.is-dialog-open {
   }
 }
 
+/* Server-rendered item permalinks (/item/:source/:externalId). Reuses the
+   card/footer primitives; only the page-scale heading and spacing are new. */
+.item-page-body {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 6rem);
+}
+
+.item-page-card {
+  cursor: default;
+  gap: 0.6rem;
+  padding-top: 1.1rem;
+  padding-bottom: 1.3rem;
+}
+
+.item-page-card:hover,
+.item-page-card:active,
+.item-page-card:focus-within {
+  background: transparent;
+  box-shadow: none;
+}
+
+.item-page-title {
+  display: block;
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+  line-height: 1.22;
+}
+
+.item-page-source {
+  margin-top: 0;
+}
+
+.item-page-host,
+.item-page-date {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
 /* Source status page (#55): server-rendered health dashboard, no client JS. */
 .status-header {
   padding-bottom: var(--notifications-gap);
@@ -3607,6 +3648,29 @@ body.is-dialog-open {
   font-size: 0.66rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.item-page-summary {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.6;
+}
+
+.item-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.35rem 0 0;
+}
+
+.item-page-body .site-footer {
+  margin-top: auto;
+}
+
+.brand a {
+  color: inherit;
+  text-decoration: none;
 }
 
 .status-list {

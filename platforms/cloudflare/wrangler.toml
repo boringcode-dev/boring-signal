@@ -96,6 +96,13 @@ SIGNAL_BROWSER_PREVIEW_FALLBACK = "true"
 # dropdown and the /notifications page. Set to "false" to disable generation
 # and hide the header bell. See src/digestGenerator.ts.
 SIGNAL_AI_DIGEST = "true"
+# WebSub: set both to advertise the hub in every published feed and ping it
+# best-effort after each successful refresh. SIGNAL_WEBSUB_HUB must be https.
+# SIGNAL_PUBLIC_URL supplies the absolute topic URLs for the ping (the cron
+# path has no request origin). Either one unset disables advertising and
+# pings. See src/webSub.ts and docs/RUNBOOK.md.
+# SIGNAL_WEBSUB_HUB = "https://hub.example/"
+# SIGNAL_PUBLIC_URL = "https://signal.boringcode.dev"
 # Source health (#55): freshness SLO per source in hours, as source=hours
 # pairs. The defaults in core/health.ts are 2h for Hacker News and GitHub
 # (hourly feeds) and 26h for Hugging Face daily papers (one-hour grace over

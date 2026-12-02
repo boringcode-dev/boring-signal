@@ -54,6 +54,21 @@ export function escapeHtml(value: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
+/** Feed discovery links for the server-rendered pages. Absolute when the
+ * page's canonical URL is absolute (production always is); relative
+ * otherwise. */
+export function renderAlternateFeedLinks(canonicalUrl: string): string {
+  let origin = "";
+  try {
+    origin = new URL(canonicalUrl).origin;
+  } catch {
+    origin = "";
+  }
+  return `<link rel="alternate" type="application/rss+xml" title="signal. — RSS" href="${escapeHtml(`${origin}/feed.xml`)}" />
+    <link rel="alternate" type="application/atom+xml" title="signal. — Atom" href="${escapeHtml(`${origin}/feed.atom`)}" />
+    <link rel="alternate" type="application/feed+json" title="signal. — JSON Feed" href="${escapeHtml(`${origin}/feed.json`)}" />`;
+}
+
 /** Bell glyph for the notifications affordances: the header button and the
  * notifications page title. */
 function notificationsIcon(className: string): string {
@@ -63,7 +78,7 @@ function notificationsIcon(className: string): string {
             </svg>`;
 }
 
-function sourceIconPath(source: string): string {
+export function sourceIconPath(source: string): string {
   switch (source) {
     case "hackernews":
       return "/static/source-icons/hackernews.svg";
@@ -76,7 +91,7 @@ function sourceIconPath(source: string): string {
   }
 }
 
-function sourceLabel(source: string): string {
+export function sourceLabel(source: string): string {
   switch (source) {
     case "hackernews":
       return "Hacker News";
@@ -258,6 +273,7 @@ export function renderIndexPage(data: PageData): string {
     <meta name="application-name" content="signal." />
     <meta name="description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
     <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />
+    ${renderAlternateFeedLinks(data.canonicalUrl)}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="signal." />
     <meta property="og:title" content="signal. — engineering and research signals" />
@@ -906,6 +922,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
     <meta name="application-name" content="signal." />
     <meta name="description" content="Daily briefings and updates from signal." />
     <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />
+    ${renderAlternateFeedLinks(data.canonicalUrl)}
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#0e141b" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e141b" />

@@ -10,6 +10,10 @@ describe("buildLlmsTxt", () => {
   it("documents endpoints on the serving origin", () => {
     expect(text).toContain("https://signal.example/api/items");
     expect(text).toContain("https://signal.example/api/notifications");
+    expect(text).toContain("https://signal.example/feed.xml");
+    expect(text).toContain("https://signal.example/feed.atom");
+    expect(text).toContain("https://signal.example/feed.json");
+    expect(text).toContain("/item/<source>/<external_id>");
     expect(text).toContain("https://signal.example/mcp");
     expect(text).toContain("https://signal.example/llms.txt");
     expect(text).toContain("Server version: 1.2.3");

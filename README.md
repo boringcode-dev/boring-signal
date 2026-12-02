@@ -51,6 +51,8 @@ npx lighthouse https://signal.boringcode.dev --view
   - GitHub Trending
   - Hugging Face Trending Papers
 - **Persistent edge storage** with Cloudflare D1
+- **Published feeds** in RSS 2.0 (`/feed.xml`), Atom (`/feed.atom`), and JSON Feed 1.1 (`/feed.json`), plus per-source variants under `/feed/<source>.xml|.atom|.json`; entries use stable permalink GUIDs, absolute URLs, `ETag`/`Last-Modified` seeded from the last successful refresh, edge caching, and optional WebSub hub advertisement
+- **Server-rendered item permalinks** at `/item/:source/:externalId` with canonical URLs, Open Graph tags, and schema.org JSON-LD (`Article` or `DiscussionForumPosting`)
 - **Incremental fetch model** that keeps older items in the database
 - **Cross-source story clustering** groups the same story across Hacker News, GitHub, and Hugging Face: the `All` view shows one card with `Also on` source chips and a duplicate toggle, while explicit source views keep every item
 - **Server-backed incremental loading**: first page loads 12 items, first-load bootstrap/filter/search/refresh show a toast-based loading state, and `View more` appends more items in place
@@ -246,6 +248,8 @@ Runtime configuration:
 | `SIGNAL_AI_PREVIEW_FALLBACK` |           `true` | Workers AI Markdown fallback for PDFs/Office documents and empty previews; `false` disables it |
 | `SIGNAL_BROWSER_PREVIEW_FALLBACK` |      `true` | Browser Run fallback for JavaScript-rendered HTML previews; `false` disables it |
 | `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per refresh window, surfaced by the header notifications dropdown, `GET /api/notifications`, and the `/notifications` page; `false` disables generation and those surfaces |
+| `SIGNAL_WEBSUB_HUB`           |          _unset_ | https WebSub hub advertised in every published feed and pinged best-effort after a successful refresh; unset disables advertising and pings |
+| `SIGNAL_PUBLIC_URL`           |          _unset_ | Public origin used to build WebSub ping topic URLs (e.g. `https://signal.boringcode.dev`); required when `SIGNAL_WEBSUB_HUB` is set |
 | `SIGNAL_MAX_STALENESS_HOURS`  | `hackernews=2,github=2,huggingface=26` | Freshness SLO per source (hours) used by `/status` and the feed's stale filter badges; comma-separated `source=hours` overrides |
 | `SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD` | `3` | Consecutive failed refreshes after which a health transition also logs a `source_health_alert` event |
 | `REFRESH_SECRET`              | _required secret_ | Shared secret for internal per-source refresh fan-out routes   |
@@ -290,6 +294,16 @@ Query params:
 - `q` — optional case-insensitive search query across title, summary, author, URL host/path, and stored metadata
 - `limit` — page size
 - `offset` — pagination offset
+
+### `GET /feed.xml`, `GET /feed.atom`, `GET /feed.json`
+
+The stored feed published as RSS 2.0, Atom (RFC 4287), and JSON Feed 1.1. Per-source variants are `/feed/hackernews.xml`, `/feed/github.json`, and the `.atom` equivalents (source keys: `hackernews`, `github`, `huggingface`). Every entry's GUID is its stable permalink at `/item/<source>/<external_id>`, and item links point at the original absolute URL.
+
+Responses carry `ETag`/`Last-Modified` seeded from the scope's `sync_state.last_success_at` and answer `If-None-Match`/`If-Modified-Since` with `304`. The Cache API copy is keyed on the same refresh stamp, so a successful refresh invalidates it without a manual purge. Set `SIGNAL_WEBSUB_HUB` and `SIGNAL_PUBLIC_URL` to advertise a WebSub hub in the feeds and ping it after successful refreshes; when unset, nothing is advertised or pinged.
+
+### `GET /item/:source/:externalId`
+
+Server-rendered permalink for one stored item: canonical URL, Open Graph tags, and schema.org JSON-LD (`DiscussionForumPosting` for Hacker News, `Article` for GitHub and Hugging Face). Unknown or pruned items return `404`; the route never fetches the external URL.
 
 ### `GET /api/preview`
 
