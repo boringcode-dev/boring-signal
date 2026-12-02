@@ -92,7 +92,6 @@
     ];
   }
   const filterNav = document.querySelector("[data-filter-nav]");
-  const sortToggle = document.querySelector("[data-sort-toggle]");
   const controlsRow = document.querySelector("[data-controls-row]");
   const configOpenButton = document.querySelector("[data-source-config-open]");
   const configDialog = document.querySelector("[data-source-config-dialog]");
@@ -125,6 +124,9 @@
     "[data-article-preview-toggle]",
   );
   const mermaidToggle = document.querySelector("[data-mermaid-toggle]");
+  const momentumSortToggle = document.querySelector(
+    "[data-momentum-sort-toggle]",
+  );
   const bookmarksToggle = document.querySelector("[data-bookmarks-toggle]");
   const notificationsRoot = document.querySelector("[data-notifications]");
   const notificationsButton = document.querySelector(
@@ -317,6 +319,7 @@
   const aiPersonalizationStorageKey = `${STORAGE_PREFIX}aiPersonalizationEnabled`;
   const articlePreviewStorageKey = `${STORAGE_PREFIX}articlePreviewEnabled`;
   const mermaidStorageKey = `${STORAGE_PREFIX}mermaidEnabled`;
+  const momentumSortStorageKey = `${STORAGE_PREFIX}momentumSortEnabled`;
   const interestsMaxLength = 300;
   const defaultInterests =
     "startups, engineering, open-source, Artificial Intelligence (AI), Machine Learning (ML)";
@@ -356,7 +359,8 @@
     initialView === "saved"
       ? "saved"
       : cardsGrid?.dataset.currentSource || "all";
-  let activeSort = cardsGrid?.dataset.sort === "momentum" ? "momentum" : "date";
+  let momentumSortEnabled = loadMomentumSortEnabled();
+  let activeSort = momentumSortEnabled ? "momentum" : "date";
   let selectedSources = loadSelectedSources();
   let uiDensity = loadUIDensity();
   let themePreference = loadThemePreference();
@@ -1579,6 +1583,20 @@
     markPreferencesChanged();
   }
 
+  // Device-local by design, like keyboard preferences: the momentum opt-in
+  // is not part of the sync or export schema.
+  function loadMomentumSortEnabled() {
+    try {
+      return localStorage.getItem(momentumSortStorageKey) === "true";
+    } catch {
+      return false;
+    }
+  }
+
+  function persistMomentumSortEnabled(next) {
+    localStorage.setItem(momentumSortStorageKey, next ? "true" : "false");
+  }
+
   // Single-character shortcuts (WCAG 2.1.4). Slash and question mark are
   // fixed; the four article keys are remappable and the whole set can be
   // turned off, both persisted in localStorage.
@@ -1725,16 +1743,14 @@
     );
   }
 
-  function renderSortToggle() {
-    if (!sortToggle) return;
-    const active = activeSort === "momentum";
-    sortToggle.classList.toggle("is-active", active);
-    sortToggle.setAttribute("aria-pressed", String(active));
-    const label = active
-      ? "Sorted by momentum — switch to latest"
-      : "Sort by momentum";
-    sortToggle.setAttribute("aria-label", label);
-    sortToggle.setAttribute("title", label);
+  // The momentum opt-in gates both the sort and the card badges; the badges
+  // are always in the SSR payload and CSS hides them until this root class
+  // is present.
+  function applyMomentumUiState() {
+    root.classList.toggle("is-momentum-enabled", momentumSortEnabled);
+    if (momentumSortToggle) {
+      momentumSortToggle.checked = momentumSortEnabled;
+    }
   }
 
   function renderFilters() {
@@ -2646,11 +2662,6 @@
       url.searchParams.set("q", activeQuery);
     } else {
       url.searchParams.delete("q");
-    }
-    if (activeSort === "momentum") {
-      url.searchParams.set("sort", "momentum");
-    } else {
-      url.searchParams.delete("sort");
     }
     history.replaceState({}, "", `${url.pathname}${url.search}`);
   };
@@ -5568,6 +5579,7 @@
     syncPersonalizationOptions();
     syncArticlePreviewOption();
     syncMermaidOption();
+    applyMomentumUiState();
     syncShortcutControls();
     syncSyncControls();
     void loadFeeds();
@@ -5685,6 +5697,7 @@
     nextArticlePreviewEnabled,
     nextMermaidEnabled,
     nextBookmarksEnabled,
+    nextMomentumSortEnabled,
   ) {
     const normalizedSources = normalizeSelectedSources(nextSources);
     if (normalizedSources.length === 0) {
@@ -5717,6 +5730,8 @@
     const mermaidEnabledChanged = nextMermaidEnabled !== mermaidEnabled;
     const bookmarksEnabledChanged =
       nextBookmarksEnabled !== bookmarksEnabled;
+    const momentumSortChanged =
+      nextMomentumSortEnabled !== momentumSortEnabled;
 
     if (themeChanged) {
       applyTheme(normalizedTheme);
@@ -5774,11 +5789,19 @@
       applyBookmarkState();
     }
 
+    if (momentumSortChanged) {
+      momentumSortEnabled = nextMomentumSortEnabled;
+      persistMomentumSortEnabled(momentumSortEnabled);
+      activeSort = momentumSortEnabled ? "momentum" : "date";
+      applyMomentumUiState();
+    }
+
     if (
       !sourcesChanged &&
       !interestsChanged &&
       !personalizationEnabledChanged &&
-      !bookmarkFilterChanged
+      !bookmarkFilterChanged &&
+      !momentumSortChanged
     ) {
       syncDensityOptions();
       closeConfigDialog();
@@ -5815,20 +5838,6 @@
           append: false,
           loadingMessage: "Loading feed…",
         });
-      } catch (error) {
-        showToast("Failed to load feed", "error");
-      }
-    });
-  }
-
-  if (sortToggle) {
-    sortToggle.addEventListener("click", async () => {
-      if (activeFilter === "saved") return;
-      activeSort = activeSort === "momentum" ? "date" : "momentum";
-      renderSortToggle();
-      updateURL();
-      try {
-        await refetchCurrentView({ loadingMessage: "Sorting feed…" });
       } catch (error) {
         showToast("Failed to load feed", "error");
       }
@@ -5934,6 +5943,7 @@
           articlePreviewToggle?.checked ?? false,
           mermaidToggle?.checked ?? false,
           bookmarksToggle?.checked ?? false,
+          momentumSortToggle?.checked ?? false,
         );
       } catch (error) {
         showToast("Failed to apply settings", "error");
@@ -6626,6 +6636,7 @@
   syncDensityOptions();
   syncArticlePreviewOption();
   syncMermaidOption();
+  applyMomentumUiState();
   syncShortcutControls();
   applyArticlePreviewEnabledState();
   syncBookmarksOption();
@@ -6637,7 +6648,8 @@
   localizeBriefDates();
   const shouldBootstrapRefetch =
     activeFilter === "saved" ||
-    (shouldShowPersonalized() && activeSort !== "momentum") ||
+    activeSort === "momentum" ||
+    shouldShowPersonalized() ||
     (activeFilter === "all"
       ? selectedSources.length !== availableSourceKeys().length
       : !selectedSources.includes(activeFilter));
@@ -6647,7 +6659,6 @@
     updateURL();
   }
   renderFilters();
-  renderSortToggle();
   renderSearch();
   renderFeedBody();
   if (notificationsRoot) {

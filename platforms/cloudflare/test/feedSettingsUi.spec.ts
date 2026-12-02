@@ -133,6 +133,7 @@ interface Harness {
 function makeHarness(
   api: FakeApi,
   sourceRegistry: SourceRegistryEntry[] = [],
+  storage: Record<string, string> = {},
 ): Harness {
   const html = renderIndexPage({
     cards: [],
@@ -142,7 +143,6 @@ function makeHarness(
     currentSource: "all",
     searchQuery: "",
     searchOpen: false,
-    sort: "date",
     emptyMessage: "No items yet.",
     pageSize: 12,
     hasNext: false,
@@ -178,11 +178,28 @@ function makeHarness(
     removeEventListener() {},
   });
   window.scrollTo = () => {};
+  for (const [key, value] of Object.entries(storage)) {
+    window.localStorage.setItem(key, value);
+  }
   // Evaluates this repository's own app.js inside the throwaway jsdom DOM
   // (test scaffolding, not untrusted input); jsdom is not involved in
   // production.
   window.eval(APP_JS);
   return { window, document: window.document, api };
+}
+
+function openReadingSettings(harness: Harness): void {
+  harness.document.querySelector("[data-source-config-open]").click();
+  harness.document.querySelector('[data-config-tab="reading"]').click();
+}
+
+function itemsSortParam(callUrl: string): string | null {
+  try {
+    const url = new URL(callUrl);
+    return url.pathname === "/api/items" ? url.searchParams.get("sort") : null;
+  } catch {
+    return null;
+  }
 }
 
 async function waitFor(
@@ -401,5 +418,108 @@ describe("Settings → Sources feed management", () => {
     expect(feedButton.getAttribute("aria-label")).toContain(HOSTILE_TITLE);
     assertNoInjectedImage(nav);
     expect(harness.window.__feedXss).toBeUndefined();
+  });
+});
+
+describe("Settings → Reading momentum option", () => {
+  let activeWindow: { close(): void } | null = null;
+
+  afterEach(() => {
+    activeWindow?.close();
+    activeWindow = null;
+  });
+
+  it("leaves momentum off by default and keeps it out of the homepage", () => {
+    const harness = makeHarness(new FakeApi());
+    activeWindow = harness.window;
+
+    expect(harness.document.querySelector("[data-sort-toggle]")).toBeNull();
+    openReadingSettings(harness);
+    const toggle = harness.document.querySelector(
+      "[data-momentum-sort-toggle]",
+    );
+    expect(toggle.checked).toBe(false);
+    expect(
+      harness.document.documentElement.classList.contains(
+        "is-momentum-enabled",
+      ),
+    ).toBe(false);
+    expect(
+      harness.api.calls.some(
+        (call) => itemsSortParam(call.url) === "momentum",
+      ),
+    ).toBe(false);
+  });
+
+  it("sorts by momentum after enabling the Settings option", async () => {
+    const api = new FakeApi();
+    const harness = makeHarness(api);
+    activeWindow = harness.window;
+    openReadingSettings(harness);
+
+    harness.document.querySelector("[data-momentum-sort-toggle]").checked =
+      true;
+    harness.document.querySelector("[data-source-config-save]").click();
+
+    await waitFor(
+      harness.window,
+      () =>
+        api.calls.some((call) => itemsSortParam(call.url) === "momentum"),
+      "the momentum-sorted feed fetch",
+    );
+    expect(
+      harness.window.localStorage.getItem("signal.momentumSortEnabled"),
+    ).toBe("true");
+    expect(
+      harness.document.documentElement.classList.contains(
+        "is-momentum-enabled",
+      ),
+    ).toBe(true);
+  });
+
+  it("returns to date order after disabling the Settings option", async () => {
+    const api = new FakeApi();
+    const harness = makeHarness(api, [], {
+      "signal.momentumSortEnabled": "true",
+    });
+    activeWindow = harness.window;
+    await waitFor(
+      harness.window,
+      () =>
+        api.calls.some((call) => itemsSortParam(call.url) === "momentum"),
+      "the initial momentum-sorted fetch",
+    );
+    expect(
+      harness.document.documentElement.classList.contains(
+        "is-momentum-enabled",
+      ),
+    ).toBe(true);
+
+    api.calls.length = 0;
+    openReadingSettings(harness);
+    const toggle = harness.document.querySelector(
+      "[data-momentum-sort-toggle]",
+    );
+    expect(toggle.checked).toBe(true);
+    toggle.checked = false;
+    harness.document.querySelector("[data-source-config-save]").click();
+
+    await waitFor(
+      harness.window,
+      () =>
+        api.calls.some(
+          (call) =>
+            call.url.includes("/api/items") && itemsSortParam(call.url) === null,
+        ),
+      "the date-ordered feed fetch",
+    );
+    expect(
+      harness.window.localStorage.getItem("signal.momentumSortEnabled"),
+    ).toBe("false");
+    expect(
+      harness.document.documentElement.classList.contains(
+        "is-momentum-enabled",
+      ),
+    ).toBe(false);
   });
 });

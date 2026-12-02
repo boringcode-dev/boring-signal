@@ -21,7 +21,6 @@ function renderPage(
     currentSource: "all",
     searchQuery: "",
     searchOpen: false,
-    sort: "date",
     emptyMessage: "No items yet.",
     pageSize: 12,
     hasNext: false,
@@ -138,7 +137,6 @@ describe("renderIndexPage", () => {
       currentSource: "all",
       searchQuery: "",
       searchOpen: false,
-      sort: "date",
       emptyMessage: "No items yet.",
       pageSize: 12,
       hasNext: false,
@@ -242,31 +240,17 @@ describe("renderIndexPage", () => {
     expect(html).toContain("Star momentum: +67 in 24h, +312 in 7d");
   });
 
-  it("renders the momentum sort toggle and its pressed state", () => {
-    expect(renderPage()).toContain("data-sort-toggle");
-    expect(renderPage()).toContain('data-sort="date"');
-    const momentumHtml = renderIndexPage({
-      cards: [],
-      errors: [],
-      sourceFilters: [],
-      sourceRegistry: [],
-      currentSource: "all",
-      searchQuery: "",
-      searchOpen: false,
-      sort: "momentum",
-      emptyMessage: "No items yet.",
-      pageSize: 12,
-      hasNext: false,
-      currentYear: 2026,
-      canonicalUrl: "https://example.com/?sort=momentum",
-      socialImageUrl: "https://example.com/og.png",
-      appVersion: "test",
-      inlineCss: ":root{}",
-      themeInitScript: "",
-      nonce: "test-nonce",
-    });
-    expect(momentumHtml).toContain('data-sort="momentum"');
-    expect(momentumHtml).toContain('aria-pressed="true"');
+  it("keeps momentum out of the homepage and offers it in Settings off by default", () => {
+    const html = renderPage();
+    expect(html).not.toContain("data-sort-toggle");
+    expect(html).not.toContain('data-sort="');
+    expect(html).toContain("data-momentum-sort-toggle");
+    expect(html).toContain("Feed sorting");
+    const toggle = html.match(
+      /<input[^>]*data-momentum-sort-toggle[^>]*>/,
+    )?.[0];
+    expect(toggle).toBeDefined();
+    expect(toggle).not.toContain("checked");
   });
 
   it("uses the signal brand in browser and installed-app metadata", () => {
@@ -471,7 +455,6 @@ describe("source registry embedding", () => {
       currentSource: "all",
       searchQuery: "",
       searchOpen: false,
-      sort: "date",
       emptyMessage: "No items yet.",
       pageSize: 12,
       hasNext: false,

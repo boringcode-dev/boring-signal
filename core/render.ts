@@ -9,7 +9,6 @@ import type {
   DigestBulletView,
   DuplicateView,
   ErrorView,
-  FeedSort,
 } from "./domain.ts";
 
 export interface SourceFilterView {
@@ -38,7 +37,6 @@ export interface PageData {
   currentSource: string;
   searchQuery: string;
   searchOpen: boolean;
-  sort: FeedSort;
   emptyMessage: string;
   pageSize: number;
   hasNext: boolean;
@@ -290,10 +288,6 @@ function renderCard(card: CardView): string {
 }
 
 export function renderIndexPage(data: PageData): string {
-  const sortActive = data.sort === "momentum";
-  const sortToggleLabel = sortActive
-    ? "Sorted by momentum — switch to latest"
-    : "Sort by momentum";
   const searchOpenClass = data.searchOpen ? " is-search-active" : "";
   const searchFormOpenClass = data.searchOpen ? " is-open" : "";
   const searchToggleActiveClass = data.searchOpen ? " is-active" : "";
@@ -434,9 +428,6 @@ export function renderIndexPage(data: PageData): string {
           <nav class="segmented" data-filter-nav aria-label="Source filters">
             ${data.sourceFilters.map(renderFilterButton).join("\n            ")}
           </nav>
-          <button class="filter-button filter-button--sort${sortActive ? " is-active" : ""}" type="button" data-sort-toggle aria-pressed="${sortActive ? "true" : "false"}" aria-label="${escapeHtml(sortToggleLabel)}" title="${escapeHtml(sortToggleLabel)}">
-            <span class="filter-label">Momentum</span>
-          </button>
         </div>
         <div class="search-cluster">
           <form class="search-form${searchFormOpenClass}" data-search-form role="search" method="get" action="/">
@@ -552,6 +543,27 @@ export function renderIndexPage(data: PageData): string {
               <span class="config-option-body">
                 <span class="config-option-title">Render Mermaid diagrams</span>
                 <span class="config-option-copy">Renders diagram fences in previews. The renderer loads on first use.</span>
+              </span>
+            </label>
+          </div>
+        </section>
+        <section class="config-section" aria-labelledby="config-momentum-title">
+          <div class="config-section-header">
+            <h3 id="config-momentum-title" class="config-section-title">Feed sorting</h3>
+            <p class="config-section-copy">Rank GitHub and Hacker News by recent star and point velocity instead of publication date, and show the Δ24h/Δ7d badge on GitHub cards. Off by default.</p>
+          </div>
+          <div class="config-options">
+            <label class="config-option">
+              <input type="checkbox" data-momentum-sort-toggle />
+              <span class="config-option-icon" aria-hidden="true">
+                <svg class="choice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8">
+                  <path d="M4 17.5l5-5 3.5 3.5L20 8"/>
+                  <path d="M15 8h5v5"/>
+                </svg>
+              </span>
+              <span class="config-option-body">
+                <span class="config-option-title">Sort by momentum</span>
+                <span class="config-option-copy">Uses the velocity signal already records for GitHub stars and Hacker News points.</span>
               </span>
             </label>
           </div>
@@ -874,7 +886,7 @@ ${errorsBlock}
         Personalized by AI
       </p>
       <p class="sr-only" data-feed-status role="status" aria-live="polite"></p>
-      <section class="cards-grid${cardsHiddenClass}" data-card-grid data-current-source="${escapeHtml(data.currentSource)}" data-page-size="${data.pageSize}" data-has-next="${data.hasNext ? "true" : "false"}" data-sort="${escapeHtml(data.sort)}" aria-busy="false">
+      <section class="cards-grid${cardsHiddenClass}" data-card-grid data-current-source="${escapeHtml(data.currentSource)}" data-page-size="${data.pageSize}" data-has-next="${data.hasNext ? "true" : "false"}" aria-busy="false">
         ${data.cards.map(renderCard).join("\n        ")}
       </section>
 

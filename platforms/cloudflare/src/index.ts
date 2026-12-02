@@ -546,7 +546,6 @@ async function handleHome(
   const searchQuery = normalizeSearchQuery(
     url.searchParams.get("q") ?? protocolAction.query,
   );
-  const sort = normalizeFeedSort(url.searchParams.get("sort"));
   const querySource = source === "all" ? "" : source;
   const canonicalUrl = `${url.origin}${url.pathname}${url.search}`;
   const socialImageUrl = `${url.origin}/og-image.png?v=3`;
@@ -564,7 +563,7 @@ async function handleHome(
 
   const [{ items, hasNext }, states, inlineCss, themeInitScript] =
     await Promise.all([
-      feedItems(repo, PAGE_SIZE, 0, querySource, [], searchQuery, sort),
+      feedItems(repo, PAGE_SIZE, 0, querySource, [], searchQuery),
       repo.listSourceStates(),
       loadInlineAsset(env, "/static/style.css"),
       loadInlineAsset(env, "/static/theme-init.js"),
@@ -598,7 +597,6 @@ async function handleHome(
     currentSource: source,
     searchQuery,
     searchOpen: searchQuery !== "",
-    sort,
     emptyMessage: buildEmptyMessage(source, searchQuery, sources),
     sourceRegistry: sourceRegistry(sources),
     pageSize: PAGE_SIZE,

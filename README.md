@@ -59,7 +59,7 @@ npx lighthouse https://signal.boringcode.dev --view
 - **Server-backed incremental loading**: first page loads 12 items, first-load bootstrap/filter/search/refresh show a toast-based loading state, and `View more` appends more items in place
 - **Source-aware card summaries**
   - Hacker News cards show **points** and **comments**
-  - GitHub cards show **stars**, a **Δ24h/Δ7d star-momentum badge** computed from stored refresh snapshots, and **forks**
+  - GitHub cards show **stars** and **forks**; when Momentum is enabled in Settings they also show a **Δ24h/Δ7d badge** computed from stored refresh snapshots
   - GitHub repo titles are normalized to canonical `owner/repo` form from the repo URL path
   - Hugging Face cards show **upvotes**
   - published/fetched dates are formatted in the browser locale while preserving the stored UTC calendar date
@@ -429,7 +429,7 @@ configuration: built-in health surfaces (`/healthz`, `/status`, digests) stay
 scoped to the three built-in sources, per-feed status is exposed through
 `GET /api/feeds`, and MCP `list_sources` lists every configured source.
 
-The UI/API render items from the full stored set, ordered by article date descending by default; `?sort=momentum` ranks by star/point velocity from stored snapshot deltas and uses the date order as its tiebreak.
+The UI/API render items from the full stored set, ordered by article date descending by default. `GET /api/items?sort=momentum` ranks by star/point velocity from stored snapshot deltas and uses the date order as its tiebreak; the home feed opts into that order only after **Settings → Reading → Sort by momentum** is enabled (off by default). The setting also gates the GitHub Δ24h/Δ7d badges and is stored per device under `signal.momentumSortEnabled`.
 
 Read-later archives live in a separate `saved_articles` table (`key_hash`, `url`, `item_key`, `title`, `source`, `blocks_json`, `archived_at`, `size_bytes`). It has no relation to `items`, so the weekly prune never deletes a saved article. `blocks_json` holds the validated preview payload (`core/saved.ts`); `size_bytes` drives the per-key caps and oldest-first eviction.
 
@@ -439,7 +439,7 @@ Presentation-layer note:
 - the card-building layer turns that metadata into user-visible summary lines
 - current rendered metrics are:
   - Hacker News: points and comments
-  - GitHub: stars, Δ24h/Δ7d momentum, forks
+  - GitHub: stars, forks, and (when Momentum is enabled) Δ24h/Δ7d
   - Hugging Face Papers: upvotes
 - source icons are not embedded in the brief text itself
 - the current card layout renders the real source icon inline before the host/domain line
@@ -484,7 +484,7 @@ Presentation-layer note:
 - the configure button opens a `Settings` dialog
 - settings are grouped into tabs:
   - `Appearance` — Theme and UI density
-  - `Reading` — Article preview (including Mermaid diagrams), bookmarks, and AI personalization
+  - `Reading` — Article preview (including Mermaid diagrams), feed sorting (momentum), bookmarks, and AI personalization
   - `Sources` — visible built-in and custom sources, plus custom feed management
 - `Sources` also manages custom feeds: paste a feed or site URL and **Add feed** (a site URL is scanned for its RSS/Atom link first), **Import OPML** to add every `xmlUrl` outline in a file, and the × button removes a feed with its stored articles after a confirmation. Each row shows its last fetch time or latest refresh error; newly added feeds are selected automatically and their first refresh runs in the background. The 20-feed limit and the import counts (added, already present, skipped) are reported inline.
 - tabs support click, arrow keys, Home, and End; validation jumps to `Sources` or `Reading` when that tab needs attention
@@ -492,6 +492,7 @@ Presentation-layer note:
 - the selected theme is applied when the dialog is saved, and the settings form scrolls internally on short screens
 - clicking the dialog backdrop closes it
 - background page scrolling is locked while the dialog is open
+- momentum sorting is off by default and stored per device in `localStorage` under `signal.momentumSortEnabled`; enabling it re-fetches the feed with `sort=momentum` and reveals the GitHub Δ24h/Δ7d badges
 - selected sources are stored in `localStorage` under `signal.sources`
 - selected density is stored in `localStorage` under `signal.uiDensity`
 - selected theme is stored in `localStorage` under `signal.theme`; valid values are `system` (default), `dark`, `light`, `sepia`, `terminal`, `glacier`, and `ember`
