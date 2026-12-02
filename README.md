@@ -402,7 +402,7 @@ Each fetch:
 - updates refresh state in `sync_state`, including the classified failure kind, consecutive failure count, and last derived health state
 - preserves older items already in the database
 
-User feeds live in a separate `feeds` table (migration `0009_issue39_feeds.sql`):
+User feeds live in a separate `feeds` table (migration `0011_issue39_feeds.sql`):
 `id`, `url` (unique), `title`, `site_url`, `etag`, `last_modified`, `enabled`,
 `last_fetched_at`, `last_error`. A successful conditional refresh (`304`) or a
 valid feed with zero entries advances `last_fetched_at` and leaves the stored

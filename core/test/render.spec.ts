@@ -216,6 +216,7 @@ describe("renderIndexPage", () => {
       cards: [],
       errors: [],
       sourceFilters: [],
+      sourceRegistry: [],
       currentSource: "all",
       searchQuery: "",
       searchOpen: false,

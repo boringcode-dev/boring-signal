@@ -95,7 +95,7 @@ New migrations go in `platforms/cloudflare/migrations/` as `NNNN_description.sql
 
 ## Custom RSS/Atom feeds
 
-User feeds are rows in `feeds` (migration `0009_issue39_feeds.sql`). Each
+User feeds are rows in `feeds` (migration `0011_issue39_feeds.sql`). Each
 enabled row is a `feed:<id>` source in the registry; built-in health surfaces
 (`/healthz`, `/status`) deliberately exclude them, so a broken user feed never
 shows up as a built-in incident. The cap is 20 feeds per instance.
