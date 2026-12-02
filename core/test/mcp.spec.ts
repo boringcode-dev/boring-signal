@@ -148,6 +148,11 @@ class StubRepository implements FeedRepository {
     return new Map();
   }
 
+  async searchItemsByFts(): Promise<FeedItem[]> {
+    return [];
+  }
+  }
+
   async countTotalItems(): Promise<number> {
     return this.items.length;
   }

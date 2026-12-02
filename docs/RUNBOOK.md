@@ -86,6 +86,11 @@ npm run db:migrate:remote   # deployed D1 database
 
 New migrations go in `platforms/cloudflare/migrations/` as `NNNN_description.sql`, following on from `0001_init.sql`.
 
+`0010_issue44_fts.sql` adds the FTS5 virtual table `items_fts` behind hybrid search. Two operational notes:
+
+- D1 exports that contain virtual tables can only be read with the SQLite CLI and cannot be re-imported into D1. Restore a backup by importing the base tables first, then rebuild the index with `INSERT INTO items_fts(items_fts) VALUES ('rebuild')` (or let the migration's backfill `SELECT` run again).
+- Triggers keep the index in sync through normal refreshes and prunes. If the index is ever suspected of drift, `INSERT INTO items_fts(items_fts) VALUES ('integrity-check')` reports corruption; the rebuild command above repairs it. Never update an external-content FTS row in place — the update trigger deliberately deletes the old row first (`SQLITE_CORRUPT_VTAB` otherwise).
+
 ## Published feeds, permalinks, and WebSub
 
 `GET /feed.xml` (RSS 2.0), `GET /feed.atom` (Atom 1.0), and `GET /feed.json` (JSON Feed 1.1) publish the stored feed; `/feed/<source>.xml|.atom|.json` scopes a single source (`hackernews`, `github`, `huggingface`). Each item's GUID is its server-rendered permalink at `/item/<source>/<external_id>`, which returns canonical, Open Graph, and schema.org JSON-LD metadata. Feeds and permalinks serve only stored D1 rows.
@@ -329,14 +334,15 @@ First-party DOM sinks in `app.js`/`notifications.js` route every `innerHTML`/`in
 
 ## Edge rate limiting and WAF
 
-Two Cloudflare Rate Limiting bindings in `wrangler.toml` protect the routes that can spend Workers AI / Browser Run quota on a cache miss:
+Three Cloudflare Rate Limiting bindings in `wrangler.toml` protect the routes that can spend Workers AI / Browser Run quota on a cache miss:
 
 | Binding | Limit | Used by |
 | --- | --- | --- |
 | `PREVIEW_RATE_LIMITER` (`namespace_id` 1001) | 20 requests / 60s per key | `/api/preview` cache misses |
 | `PERSONALIZE_RATE_LIMITER` (`namespace_id` 1002) | 10 requests / 60s per key | `/api/personalize` cache misses |
+| `SEARCH_RATE_LIMITER` (`namespace_id` 1003) | 30 requests / 60s per key | semantic/hybrid `/api/items` search cache misses |
 
-The key is `<route>:<cf-connecting-ip>`; local requests without the header share `unknown`. Cache hits bypass the limiter. A rejected request returns `429` with `reason: "rate_limited"` and `Retry-After: 60`, and logs `preview_rate_limited` or `personalize_rate_limited`. The adapter fails open if the binding throws or is absent, matching the previous Cache API limiter. `/api/state` (sync) and `/mcp` still use the Cache API limiter in `platforms/cloudflare/src/rateLimit.ts` because they only touch D1.
+The key is `<route>:<cf-connecting-ip>`; local requests without the header share `unknown`. Cache hits bypass the limiter. A rejected preview or personalize request returns `429` with `reason: "rate_limited"` and `Retry-After: 60`, and logs `preview_rate_limited` or `personalize_rate_limited`; a rejected search request instead skips the embedding call and serves the FTS/LIKE ranking, logging `search_rate_limited`, so search never fails because of the limiter. The adapter fails open if the binding throws or is absent, matching the previous Cache API limiter. `/api/state` (sync) and `/mcp` still use the Cache API limiter in `platforms/cloudflare/src/rateLimit.ts` because they only touch D1.
 
 The binding's counters are maintained per Cloudflare location and are eventually consistent; they do not add up to one strict global quota (the same caveat as WAF rate limiting). `wrangler dev` emulates the binding locally, so the limits apply in local testing too. `period` only accepts `10` or `60`; keep the wrangler values in sync with the comments in `src/index.ts` and this table.
 

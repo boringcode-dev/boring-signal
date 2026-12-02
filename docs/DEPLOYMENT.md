@@ -26,6 +26,8 @@ npm run deploy
 
 `REFRESH_SECRET` gates the internal per-source refresh routes used by the manual refresh fan-out path. Any random high-entropy string is fine; it is only compared, never read back.
 
+Migration `0010_issue44_fts.sql` creates the FTS5 virtual table behind hybrid search, so migrations must run before the matching Worker deploy — hybrid/semantic search degrades to the LIKE fallback until it exists. D1 exports containing virtual tables are SQLite-CLI-only and cannot be re-imported into D1; see [RUNBOOK.md](RUNBOOK.md#d1-migrations) before restoring from an export.
+
 The two queues must exist before the first deploy — `wrangler deploy` validates that every queue named in `wrangler.toml` already exists and fails otherwise (it does not create them). `boring-signal-refresh-dlq` is declared both as a producer binding and as the consumer's `dead_letter_queue`. The `boring-signal-maintenance` Workflow itself is created/updated by `wrangler deploy`; no separate dashboard step is needed.
 
 Feed publishing needs no extra bindings. WebSub is opt-in: set `SIGNAL_WEBSUB_HUB` (https) and `SIGNAL_PUBLIC_URL` as vars to advertise a hub and ping it after successful refreshes; leave both unset to disable it. See [README.md](../README.md#configuration) and [RUNBOOK.md](RUNBOOK.md#published-feeds-permalinks-and-websub).

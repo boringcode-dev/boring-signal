@@ -96,6 +96,11 @@ const ITEM_COLUMNS =
 // base ITEM_COLUMNS list means the home page and /api/items don't pay for
 // reading every item's (multi-KB) vector on every request.
 const RANKING_ITEM_COLUMNS = `${ITEM_COLUMNS}, embedding_json`;
+// The FTS join makes title/summary/author/url ambiguous, so that query
+// qualifies every column with the items table name.
+const FTS_ITEM_COLUMNS = ITEM_COLUMNS.split(", ")
+  .map((column) => `items.${column}`)
+  .join(", ");
 
 export class D1Repository implements FeedRepository {
   constructor(private readonly db: D1Database) {}
@@ -386,6 +391,39 @@ export class D1Repository implements FeedRepository {
       source,
       sort,
     );
+  }
+
+  /**
+   * Lexical BM25 search over the FTS5 index (migration 0009). The MATCH
+   * expression is rebuilt from alphanumeric tokens only, so FTS5 operator
+   * characters in user input can never change the query's shape.
+   */
+  async searchItemsByFts(
+    query: string,
+    limit: number,
+    source: string,
+    sources: string[],
+  ): Promise<FeedItem[]> {
+    const match = ftsMatchExpression(query);
+    if (match === "" || limit <= 0) return [];
+    const { conditions, args } = sourceFilterClause(source, sources, "items.");
+    conditions.unshift("items_fts MATCH ?");
+    args.unshift(match);
+    const { results } = await this.db
+      .prepare(
+        `
+      SELECT ${FTS_ITEM_COLUMNS}
+      FROM items
+      JOIN items_fts ON items_fts.rowid = items.id
+      WHERE ${conditions.join(" AND ")}
+      ORDER BY bm25(items_fts, 20.0, 4.0, 1.0, 1.0) ASC,
+        items.source_rank ASC, items.source ASC, items.external_id ASC
+      LIMIT ?
+    `,
+      )
+      .bind(...args, limit)
+      .all<ItemRow>();
+    return results.map((row) => rowToFeedItem(row));
   }
 
   /** Attaches the hidden members of the page's clusters to their survivors,
@@ -1019,18 +1057,36 @@ function parseItemKey(key: string): [string, string] | null {
 function sourceFilterClause(
   source: string,
   sources: string[],
+  columnPrefix = "",
 ): { conditions: string[]; args: unknown[] } {
   const trimmedSource = source.trim();
   if (trimmedSource !== "") {
-    return { conditions: ["source = ?"], args: [trimmedSource] };
+    return {
+      conditions: [`${columnPrefix}source = ?`],
+      args: [trimmedSource],
+    };
   }
   if (sources.length > 0) {
     return {
-      conditions: [`source IN (${sources.map(() => "?").join(",")})`],
+      conditions: [
+        `${columnPrefix}source IN (${sources.map(() => "?").join(",")})`,
+      ],
       args: [...sources],
     };
   }
   return { conditions: [], args: [] };
+}
+
+// Tokens as the unicode61 tokenizer sees them. Every FTS5 operator character
+// (quotes, parentheses, '-', '*', NEAR/OR/AND) is a separator, so user input
+// can only produce a conjunction of quoted prefix terms.
+const FTS_TOKEN = /[\p{L}\p{N}]+/gu;
+
+/** Builds the MATCH expression for a raw user query; "" when there is no
+ * searchable token. */
+function ftsMatchExpression(raw: string): string {
+  const tokens = raw.toLowerCase().match(FTS_TOKEN) ?? [];
+  return tokens.map((token) => `"${token}"*`).join(" AND ");
 }
 
 function rowToFeedItem(row: ItemRow, viewSource = ""): FeedItem {

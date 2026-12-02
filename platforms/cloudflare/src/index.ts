@@ -11,7 +11,9 @@ import {
   feedItems,
   healthPayload,
   hostLabel,
+  searchFeedItems,
 } from "../../../core/service.ts";
+import type { SearchMode, SearchRanking } from "../../../core/search.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
 import {
   renderIndexPage,
@@ -156,7 +158,10 @@ const PERSONALIZE_CACHE_TTL_SECONDS = 21600;
 // source data refreshes (see latestSuccessAt), so this just bounds
 // staleness if a source somehow stops refreshing.
 const ITEMS_CACHE_TTL_SECONDS = 21600;
-const ITEMS_EDGE_CACHE_CONTROL = `public, max-age=${ITEMS_CACHE_TTL_SECONDS}`;
+// A hybrid/semantic search whose AI or FTS path was unavailable is cached
+// only briefly, so the next request retries the full path instead of
+// pinning a degraded (LIKE fallback) ranking for the items TTL.
+const SEARCH_FALLBACK_CACHE_TTL_SECONDS = 300;
 // Related reading is a pure cosine query over embeddings stored at
 // ingestion time — the endpoint never calls Workers AI. The candidate pool
 // is deliberately small because reading embedding_json is rows-read heavy,
@@ -368,7 +373,9 @@ async function routeRequest(
       loadAsset: (path) => loadInlineAsset(env, path),
     });
   }
-  if (url.pathname === "/api/items") return handleItemsApi(url, repo);
+  if (url.pathname === "/api/items") {
+    return handleItemsApi(url, env, repo, request);
+  }
   if (url.pathname === "/api/notifications") {
     return handleNotificationsApi(url, env, repo);
   }
@@ -1195,10 +1202,16 @@ function relatedCacheRequest(itemUrl: string, freshness: string): Request {
  * pattern) — no manual purge needed, and `generated_at` in the cached body
  * reflects when that snapshot was actually produced.
  */
-async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
+async function handleItemsApi(
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+  request: Request,
+): Promise<Response> {
   const source = normalizeSource(url.searchParams.get("source") ?? "");
   const searchQuery = normalizeSearchQuery(url.searchParams.get("q") ?? "");
   const sort = normalizeFeedSort(url.searchParams.get("sort"));
+  const mode = normalizeSearchMode(url.searchParams.get("mode"));
   const selectedSources = normalizeSourceList(
     url.searchParams.get("sources") ?? "",
   );
@@ -1214,6 +1227,7 @@ async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
     selectedSources,
     searchQuery,
     sort,
+    mode,
     limit,
     offset,
     freshness,
@@ -1222,16 +1236,35 @@ async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
   const cached = await readEdgeCache(cacheRequest);
   if (cached) return clientCacheResponse(cached);
 
-  const { items, hasNext } = await feedItems(
-    repo,
+  // The embedding call is the only metered work on this route, so only a
+  // cache miss in a semantic mode consumes the rate-limit bucket; when the
+  // bucket is empty the search degrades to FTS/LIKE instead of failing.
+  let embedder: CloudflareEmbedder | null = null;
+  if (searchQuery !== "" && mode !== "lexical" && searchQuery.length >= 2) {
+    if (
+      await takeBindingRateLimit(
+        env.SEARCH_RATE_LIMITER,
+        rateLimitKey("search", requestClientIp(request)),
+      )
+    ) {
+      embedder = new CloudflareEmbedder(env.AI);
+    } else {
+      console.warn(JSON.stringify({ event: "search_rate_limited", mode }));
+    }
+  }
+
+  // An empty query, or `mode=lexical`, delegates to the original feed/LIKE
+  // path inside searchFeedItems.
+  const result = await searchFeedItems(repo, embedder, {
     limit,
     offset,
-    querySource,
-    selectedSources,
-    searchQuery,
+    source: querySource,
+    sources: selectedSources,
+    query: searchQuery,
+    mode,
     sort,
-  );
-  const cards = buildCards(items, offset);
+  });
+  const cards = buildCards(result.items, offset);
 
   const payload = {
     generated_at: new Date().toISOString(),
@@ -1239,25 +1272,45 @@ async function handleItemsApi(url: URL, repo: D1Repository): Promise<Response> {
     sources: selectedSources,
     query: searchQuery,
     sort,
+    mode,
+    ranking: result.ranking,
     offset,
     limit,
-    has_next: hasNext,
+    has_next: result.hasNext,
     items: cardsToJson(cards),
   };
   const body = JSON.stringify(payload);
+  const cacheTtl = searchCacheTtl(mode, result.ranking, result.items.length);
   const cacheResponse = new Response(body, {
     headers: {
       "Content-Type": "application/json",
-      "Cache-Control": ITEMS_EDGE_CACHE_CONTROL,
+      "Cache-Control": `public, max-age=${cacheTtl}`,
     },
   });
-  await writeEdgeCache(cacheRequest, cacheResponse, ITEMS_CACHE_TTL_SECONDS);
+  await writeEdgeCache(cacheRequest, cacheResponse, cacheTtl);
   return new Response(body, {
     headers: {
       "Content-Type": "application/json",
       "Cache-Control": PRIVATE_NO_STORE,
     },
   });
+}
+
+/**
+ * A semantic/hybrid request that served a different ranking lost at least
+ * one retrieval path (AI, FTS, or both), and an empty result may be
+ * waiting on the embedding backfill, which does not advance
+ * `last_success_at` — both retry sooner than a healthy result. Unrequested
+ * modes (`lexical`) keep the items TTL.
+ */
+function searchCacheTtl(
+  mode: SearchMode,
+  ranking: SearchRanking,
+  resultCount: number,
+): number {
+  const degraded =
+    mode !== "lexical" && (ranking !== mode || resultCount === 0);
+  return degraded ? SEARCH_FALLBACK_CACHE_TTL_SECONDS : ITEMS_CACHE_TTL_SECONDS;
 }
 
 /**
@@ -1552,13 +1605,14 @@ function itemsCacheRequest(
   sources: string[],
   query: string,
   sort: FeedSort,
+  mode: SearchMode,
   limit: number,
   offset: number,
   freshness: string,
 ): Request {
-  // v4 invalidates cached responses produced before the sort parameter and
-  // card momentum deltas were added.
-  const raw = `items:v4:${source} ${sources.join(",")} ${query} ${sort} ${limit} ${offset} ${freshness}`;
+  // v5 combines the momentum sort parameter (v4 on main) and the search
+  // mode (v4 on the hybrid-search branch) into one key format.
+  const raw = `items:v5:${source} ${sources.join(",")} ${query} ${sort} ${mode} ${limit} ${offset} ${freshness}`;
   const url = `https://signal-internal.invalid/items-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
@@ -2024,6 +2078,14 @@ function normalizeSearchQuery(raw: string): string {
 
 function normalizeFeedSort(raw: string | null): FeedSort {
   return raw === "momentum" ? "momentum" : "date";
+}
+
+/** Search mode is opt-in: an absent or unknown value keeps the historical
+ * LIKE behaviour, and the web client asks for `hybrid` explicitly. */
+function normalizeSearchMode(raw: string | null): SearchMode {
+  const trimmed = (raw ?? "").trim().toLowerCase();
+  if (trimmed === "semantic" || trimmed === "hybrid") return trimmed;
+  return "lexical";
 }
 
 function normalizeProtocolAction(raw: string | null): {

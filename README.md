@@ -308,8 +308,9 @@ Query params:
 
 - `source` — optional source filter (`hackernews`, `github`, `huggingface`)
 - `sources` — optional comma-separated aggregate source set used when the client wants the `All` view scoped to enabled sources (for example `hackernews,github`)
-- `q` — optional case-insensitive search query across title, summary, author, URL host/path, and stored metadata
-- `sort` — `date` (default) or `momentum`; momentum ranks by GitHub `star_velocity` and Hacker News `points_velocity` from stored snapshot deltas, falling back to date order for items without velocity
+- `q` — optional case-insensitive search query across title, summary, author, URL host/path, and (in the default lexical mode) stored metadata
+- `sort` — `date` (default) or `momentum`; momentum ranks by GitHub `star_velocity` and Hacker News `points_velocity` from stored snapshot deltas, falling back to date order for items without velocity. It orders the plain feed and the lexical/LIKE search; fused hybrid and semantic rankings use relevance order
+- `mode` — optional search ranking for `q`: `hybrid` (FTS5 BM25 + embedding similarity fused with a small recency prior), `semantic` (embedding similarity only), or `lexical` (default: the LIKE scan). A hybrid/semantic request that cannot use the AI or FTS path serves the best available ranking and reports it in `ranking`
 - `limit` — page size
 - `offset` — pagination offset
 
@@ -404,6 +405,7 @@ Presentation-layer note:
 - clicking the search icon focuses the input
 - the input renders at `16px` to avoid common iOS Safari auto-zoom behavior
 - typing is debounced and only triggers the search API once the query reaches at least 2 characters
+- search requests ask for `mode=hybrid`: FTS5 BM25 and embedding similarity are fused with a small recency prior, and the server falls back to the LIKE scan when the AI or FTS path is unavailable
 - closing the search control clears the query and resets the feed only when an active query exists
 - closing an empty visible search box just hides the control and does not refetch `/api/items`
 - the browser's native `type="search"` clear button is suppressed so the app's search toggle/close control is the only clear affordance

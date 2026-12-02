@@ -20,13 +20,21 @@ import {
 import type { Embedder, FeedRepository } from "./ports.ts";
 import {
   assignClusters,
+  collapseClusterItems,
   DEFAULT_CLUSTER_POOL_SIZE,
   shortlistClusterPool,
   type ClusterCandidate,
   type ClusterOptions,
 } from "./personalize/cluster.ts";
 import { itemKey } from "./personalize/rank.ts";
+import { rankBySimilarity } from "./personalize/similarity.ts";
+import {
+  fuseSearchResults,
+  type SearchMode,
+  type SearchRanking,
+} from "./search.ts";
 import type { Source } from "./sources/index.ts";
+import { paginate } from "./sources/listInMemory.ts";
 
 const MAX_EMBEDDING_TEXT_LENGTH = 1000;
 
@@ -331,6 +339,186 @@ export async function feedItems(
     items = items.slice(0, limit);
   }
   return { items, hasNext };
+}
+
+/** Embedding pool semantic search reads, mirroring the "For You" full-pool
+ * cap ("the dataset is small"); it also bounds D1 rows-read per request. */
+export const SEARCH_POOL_LIMIT = 500;
+/** Candidates each retriever contributes to the fusion, best first. */
+export const SEARCH_CANDIDATE_LIMIT = 100;
+
+export interface SearchFeedParams {
+  limit: number;
+  offset: number;
+  source: string;
+  sources: string[];
+  query: string;
+  mode: SearchMode;
+  /** Feed ordering for the lexical/LIKE path; fused hybrid and semantic
+   * rankings use relevance order instead. */
+  sort?: FeedSort;
+}
+
+export interface SearchFeedResult {
+  items: FeedItem[];
+  hasNext: boolean;
+  ranking: SearchRanking;
+}
+
+/**
+ * Hybrid search over the stored feed (issue #44). Hybrid mode fuses the
+ * FTS5 BM25 ranking with embedding similarity over the stored pool;
+ * semantic mode uses only the embeddings; lexical mode is the original
+ * LIKE search. Each non-lexical mode degrades path by path — a failed
+ * embedder leaves the FTS ranking, a failed FTS index leaves the semantic
+ * ranking, and when both fail the caller gets the LIKE scan, which needs
+ * neither. `ranking` reports which order actually served the response.
+ *
+ * `embedder` is null when the platform decided not to spend an embedding
+ * call (rate limit, tiny query, AI binding disabled), which is treated the
+ * same as an embedding failure.
+ */
+export async function searchFeedItems(
+  repo: FeedRepository,
+  embedder: Embedder | null,
+  params: SearchFeedParams,
+  nowMs = Date.now(),
+): Promise<SearchFeedResult> {
+  const { limit, offset, source, sources, query, mode } = params;
+  const likeFallback = async (): Promise<SearchFeedResult> => ({
+    ...(await feedItems(
+      repo,
+      limit,
+      offset,
+      source,
+      sources,
+      query,
+      params.sort,
+    )),
+    ranking: "lexical",
+  });
+  if (mode === "lexical" || query.trim() === "") return likeFallback();
+
+  const lexical =
+    mode === "hybrid"
+      ? await tryLexicalSearch(repo, query, source, sources)
+      : null;
+  const semantic = await trySemanticSearch(
+    repo,
+    embedder,
+    query,
+    source,
+    sources,
+  );
+  const hasLexical = (lexical?.length ?? 0) > 0;
+  const hasSemantic = (semantic?.length ?? 0) > 0;
+
+  if (mode === "semantic") {
+    return hasSemantic
+      ? finishSearch(params, null, semantic, "semantic", nowMs)
+      : likeFallback();
+  }
+
+  if (lexical && semantic && (hasLexical || hasSemantic)) {
+    return finishSearch(params, lexical, semantic, "hybrid", nowMs);
+  }
+  if (hasLexical) {
+    return finishSearch(params, lexical, null, "lexical", nowMs);
+  }
+  if (hasSemantic) {
+    return finishSearch(params, null, semantic, "semantic", nowMs);
+  }
+  // Nothing was retrieved: FTS5's prefix terms can miss mid-word matches
+  // (e.g. "tini" in "TinyGo") that the LIKE scan finds, so the historical
+  // lexical path remains the safety net.
+  return likeFallback();
+}
+
+async function tryLexicalSearch(
+  repo: FeedRepository,
+  query: string,
+  source: string,
+  sources: string[],
+): Promise<FeedItem[] | null> {
+  try {
+    return await repo.searchItemsByFts(
+      query,
+      SEARCH_CANDIDATE_LIMIT,
+      source,
+      sources,
+    );
+  } catch {
+    return null;
+  }
+}
+
+async function trySemanticSearch(
+  repo: FeedRepository,
+  embedder: Embedder | null,
+  query: string,
+  source: string,
+  sources: string[],
+): Promise<FeedItem[] | null> {
+  // One-character queries are noise for an embedding model; the client
+  // already waits for two.
+  if (!embedder || query.trim().length < 2) return null;
+  try {
+    const [vector] = await embedder.embed([query]);
+    if (!vector || vector.length === 0) return null;
+    const { items, embeddings } = await repo.listFeedItemsForRanking(
+      SEARCH_POOL_LIMIT,
+      source,
+      sources,
+    );
+    if (items.length === 0) return null;
+    return rankBySimilarity(items, embeddings, vector)
+      .filter((item) => embeddings.has(itemKey(item)))
+      .slice(0, SEARCH_CANDIDATE_LIMIT);
+  } catch {
+    return null;
+  }
+}
+
+function finishSearch(
+  params: SearchFeedParams,
+  lexicalItems: FeedItem[] | null,
+  semanticItems: FeedItem[] | null,
+  ranking: SearchRanking,
+  nowMs: number,
+): SearchFeedResult {
+  const candidates = mergeSearchCandidates(lexicalItems, semanticItems);
+  const fused = fuseSearchResults(
+    candidates,
+    (lexicalItems ?? []).map(itemKey),
+    (semanticItems ?? []).map(itemKey),
+    { nowMs },
+  );
+  // Same collapse as the server-rendered All view: one card per story
+  // cluster, while explicit source views keep every stored item.
+  const ordered = params.source === "" ? collapseClusterItems(fused) : fused;
+  const page = paginate(ordered, params.limit, params.offset);
+  return {
+    items: page,
+    hasNext:
+      params.limit > 0 && params.offset + page.length < ordered.length,
+    ranking,
+  };
+}
+
+function mergeSearchCandidates(
+  ...groups: ReadonlyArray<FeedItem[] | null>
+): FeedItem[] {
+  const seen = new Set<string>();
+  const out: FeedItem[] = [];
+  for (const group of groups) {
+    for (const item of group ?? []) {
+      const key = itemKey(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+  }
+  return out;
 }
 
 export async function healthPayload(

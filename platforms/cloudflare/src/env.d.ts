@@ -24,6 +24,8 @@ export interface Env {
    * see platforms/cloudflare/src/rateLimitBinding.ts. */
   PREVIEW_RATE_LIMITER: RateLimit;
   PERSONALIZE_RATE_LIMITER: RateLimit;
+  /** Buckets cache-miss semantic/hybrid search embedding calls only. */
+  SEARCH_RATE_LIMITER: RateLimit;
   REFRESH_SECRET: string;
   APP_VERSION?: string;
   SIGNAL_ITEMS_PER_SOURCE?: string;
