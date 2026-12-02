@@ -1133,7 +1133,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
       ? `<section class="notifications-list" data-notifications-list aria-label="Notifications">
         ${renderNotificationEntries(data.entries, { openFirst: data.offset === 0 })}
       </section>`
-      : `<div class="empty-state notifications-empty">No notifications yet. The next hourly refresh will add a briefing.</div>`;
+      : `<div class="empty-state notifications-empty">No notifications yet. Briefings are generated twice a day.</div>`;
   const moreBlock = `<div class="footer-actions${data.hasOlder ? "" : " is-hidden"}" data-notifications-footer>
         <button class="view-more" type="button" data-notifications-view-more data-offset="${data.offset + data.entries.length}" data-type="${escapeHtml(data.typeFilter)}">
           <span data-view-more-label>View more</span>

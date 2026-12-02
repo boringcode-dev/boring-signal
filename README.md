@@ -263,7 +263,7 @@ Runtime configuration:
 | `SIGNAL_USER_AGENT`       |  `signal/0.1` | Outbound fetch user agent                                      |
 | `SIGNAL_AI_PREVIEW_FALLBACK` |           `true` | Workers AI Markdown fallback for PDFs/Office documents and empty previews; `false` disables it |
 | `SIGNAL_BROWSER_PREVIEW_FALLBACK` |      `true` | Browser Run fallback for JavaScript-rendered HTML previews; `false` disables it |
-| `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per refresh window, surfaced by the header notifications dropdown, `GET /api/notifications`, and the `/notifications` page; `false` disables generation and those surfaces |
+| `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per 12-hour window, surfaced by the header notifications dropdown, `GET /api/notifications`, and the `/notifications` page; `false` disables generation and those surfaces |
 | `SIGNAL_CSP_REPORT_ONLY`      |           `true` | Serves the Content Security Policy report-only; `false` enforces it (see `docs/RUNBOOK.md`) |
 | `SIGNAL_TRUSTED_TYPES_REPORT_ONLY` |      `true` | Adds the Trusted Types report-only policy while vendored Mermaid still uses string `innerHTML` |
 | `SIGNAL_WEBSUB_HUB`           |          _unset_ | https WebSub hub advertised in every published feed and pinged best-effort after a successful refresh; unset disables advertising and pings |

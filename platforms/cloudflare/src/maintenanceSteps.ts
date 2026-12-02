@@ -3,10 +3,10 @@
 // maintenanceWorkflow.ts adapts this to the WorkflowEntrypoint runtime.
 //
 // The Workflow runs once per completed cron refresh run. The prune step is
-// present only on the Sunday 16:00 UTC tick; backfill and digest run every
-// hour (the backfill is one indexed D1 query when nothing is missing, and the
-// digest itself no-ops when the stored briefing already covers the window).
-// Workflows bills per step, so the plan stays at 2-3 steps per run.
+// present only on the Sunday 16:00 UTC tick; backfill runs every hour (one
+// indexed D1 query when nothing is missing), and the digest step runs every
+// hour but no-ops until the 12-hour briefing window has elapsed. Workflows
+// bills per step, so the plan stays at 2-3 steps per run.
 
 export interface MaintenanceWorkflowParams {
   /** Epoch milliseconds of the cron tick that produced this run. */
