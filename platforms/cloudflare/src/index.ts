@@ -10,6 +10,7 @@ import {
   cardsToJson,
   feedItems,
   healthPayload,
+  hostLabel,
 } from "../../../core/service.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
 import {
@@ -25,6 +26,11 @@ import {
   PreviewUnavailableError,
 } from "../../../core/preview.ts";
 import { collapseClusterItems } from "../../../core/personalize/cluster.ts";
+import {
+  DEFAULT_RELATED_LIMIT,
+  DEFAULT_RELATED_POOL_SIZE,
+  relatedItems,
+} from "../../../core/personalize/related.ts";
 import {
   MAX_INTERESTS_LENGTH,
   itemKey,
@@ -151,6 +157,19 @@ const PERSONALIZE_CACHE_TTL_SECONDS = 21600;
 // staleness if a source somehow stops refreshing.
 const ITEMS_CACHE_TTL_SECONDS = 21600;
 const ITEMS_EDGE_CACHE_CONTROL = `public, max-age=${ITEMS_CACHE_TTL_SECONDS}`;
+// Related reading is a pure cosine query over embeddings stored at
+// ingestion time — the endpoint never calls Workers AI. The candidate pool
+// is deliberately small because reading embedding_json is rows-read heavy,
+// and the response is cached until the underlying sources next refresh.
+const RELATED_POOL_SIZE = DEFAULT_RELATED_POOL_SIZE;
+// Backstop only — the cache key already changes whenever the underlying
+// source data refreshes (see latestSuccessAt), so this just bounds
+// staleness if a source somehow stops refreshing.
+const RELATED_CACHE_TTL_SECONDS = 21600;
+// Empty results retry sooner: an embedding backfill runs after a refresh
+// without changing last_success_at, so a short TTL lets a newly embeddable
+// pool surface without waiting for the next hourly refresh.
+const RELATED_EMPTY_CACHE_TTL_SECONDS = 300;
 // Notifications are derived from the digests table. Their cache key includes
 // the digest row count, so a new briefing written by cron invalidates it; the
 // TTL is a one-hour backstop.
@@ -357,6 +376,7 @@ async function routeRequest(
   if (url.pathname === "/api/preview") {
     return handlePreview(url, env, repo, request);
   }
+  if (url.pathname === "/api/related") return handleRelated(url, repo);
   if (url.pathname === "/api/version") return handleVersion(env);
   if (url.pathname === "/llms.txt") return handleLlmsTxt(url, env);
   if (url.pathname === "/mcp") {
@@ -1067,6 +1087,78 @@ async function handlePreview(
   }
 }
 
+/**
+ * Related reading for the article preview strip. Like /api/preview, the
+ * requested URL must exactly match a stored item — this endpoint is a
+ * cosine query over rows already in D1, never an open proxy or a fetcher.
+ * Items are embedded once at ingestion time, so this path makes no Workers
+ * AI call; the response is edge-cached per item URL + source freshness and
+ * re-reads embeddings only on a cache miss.
+ */
+async function handleRelated(url: URL, repo: D1Repository): Promise<Response> {
+  const requestedUrl = (url.searchParams.get("url") ?? "").trim();
+  if (requestedUrl === "") {
+    return Response.json({ error: "url is required" }, { status: 400 });
+  }
+
+  const item = await repo.findItemByUrl(requestedUrl);
+  if (!item) {
+    return Response.json({ error: "unknown article" }, { status: 404 });
+  }
+
+  const states = await repo.listSourceStates();
+  const cacheRequest = relatedCacheRequest(
+    item.url,
+    latestSuccessAt(states, "", []),
+  );
+  const cached = await readEdgeCache(cacheRequest);
+  if (cached) return clientCacheResponse(cached);
+
+  const [{ items: pool, embeddings }, pivotEmbeddings] = await Promise.all([
+    repo.listRelatedCandidatePool(RELATED_POOL_SIZE),
+    repo.listItemEmbeddings([item]),
+  ]);
+  const related = relatedItems(
+    item,
+    pivotEmbeddings.get(itemKey(item)) ?? null,
+    pool.map((candidate) => ({
+      item: candidate,
+      embedding: embeddings.get(itemKey(candidate)) ?? null,
+    })),
+    { limit: DEFAULT_RELATED_LIMIT },
+  );
+
+  const body = JSON.stringify({
+    url: item.url,
+    items: related.map((entry) => ({
+      source: entry.source,
+      title: entry.title,
+      url: entry.url,
+      host: hostLabel(entry.url),
+    })),
+  });
+  const cacheTtl =
+    related.length === 0
+      ? RELATED_EMPTY_CACHE_TTL_SECONDS
+      : RELATED_CACHE_TTL_SECONDS;
+  await writeEdgeCache(
+    cacheRequest,
+    new Response(body, {
+      headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": `public, max-age=${cacheTtl}`,
+      },
+    }),
+    cacheTtl,
+  );
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/json",
+      "Cache-Control": PRIVATE_NO_STORE,
+    },
+  });
+}
+
 /** Synthetic GET request used purely as a Cache API key — never fetched.
  * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
  * use, so it's guaranteed not to collide with a real host. */
@@ -1077,6 +1169,16 @@ function previewCacheRequest(target: string): Request {
   // links, and v7 covered author bylines.
   const raw = `preview:v11:${target}`;
   const url = `https://signal-internal.invalid/preview-cache?k=${encodeURIComponent(raw)}`;
+  return new Request(url, { method: "GET" });
+}
+
+/** Synthetic GET request used purely as a Cache API key — never fetched.
+ * The item URL keys the strip and the freshness stamp invalidates it on the
+ * next successful source refresh, so embedding rows are re-read only on a
+ * cache miss. */
+function relatedCacheRequest(itemUrl: string, freshness: string): Request {
+  const raw = `related:v1:${itemUrl} ${freshness}`;
+  const url = `https://signal-internal.invalid/related-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
 

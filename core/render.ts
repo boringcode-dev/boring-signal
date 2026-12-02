@@ -305,7 +305,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
     <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
-    <script src="/static/app.js?v=131" defer></script>
+    <script src="/static/app.js?v=132" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -780,6 +780,10 @@ ${errorsBlock}
           <p class="preview-panel-reading-meta is-hidden" data-preview-reading-meta></p>
           <p class="preview-panel-status" data-preview-status>Select an article to preview it here.</p>
           <div class="preview-panel-content" data-preview-content></div>
+          <section class="preview-related is-hidden" data-preview-related aria-labelledby="preview-related-title">
+            <h3 class="preview-related-title" id="preview-related-title">Related reading</h3>
+            <ul class="preview-related-list" data-preview-related-list></ul>
+          </section>
         </div>
         <div class="preview-panel-footer">
           <button class="preview-panel-nav" type="button" data-preview-prev aria-label="Previous article" title="Previous article" disabled>

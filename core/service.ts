@@ -510,7 +510,9 @@ function normalizedSummary(summary: string | undefined): string | undefined {
   return summary.split(/\s+/).filter(Boolean).join(" ");
 }
 
-function hostLabel(rawUrl: string): string {
+/** Human-readable host for a stored item URL, shared by card rendering and
+ * the related-reading API. */
+export function hostLabel(rawUrl: string): string {
   let trimmed = rawUrl.trim();
   trimmed = trimmed.replace(/^https:\/\//, "").replace(/^http:\/\//, "");
   const host = (trimmed.split("/", 1)[0] ?? "")
