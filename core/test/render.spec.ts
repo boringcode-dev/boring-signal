@@ -30,6 +30,7 @@ function renderPage(
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
+    appScriptUrl: "/static/app.js",
     nonce: "test-nonce",
     ...(notificationsHref ? { notificationsHref } : {}),
   });
@@ -120,7 +121,7 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       '<script nonce="test-nonce">document.documentElement.dataset.theme=\'dark\';</script>',
     );
-    expect(html).toContain('/static/app.js?v=146');
+    expect(html).toContain('<script src="/static/app.js" defer></script>');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });
@@ -146,6 +147,7 @@ describe("renderIndexPage", () => {
       appVersion: "test",
       inlineCss: ":root{}",
       themeInitScript: "",
+      appScriptUrl: "/static/app.js",
       nonce: 'abc"def',
     });
     expect(escaped).toContain('data-csp-nonce="abc&quot;def"');
@@ -324,6 +326,7 @@ function renderNotifications(
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
+    notificationsScriptUrl: "/static/notifications.js",
     nonce: "test-nonce",
     ...overrides,
   });
@@ -383,7 +386,7 @@ describe("renderNotificationsPage", () => {
     expect(withMore).toContain('data-type="briefing"');
     expect(withMore).toContain("View more");
     expect(withMore).toContain("notifications-body has-more");
-    expect(withMore).toContain("notifications.js?v=2");
+    expect(withMore).toContain('src="/static/notifications.js"');
     expect(withMore).not.toContain('href="/notifications?offset=');
 
     const noMore = renderNotifications([briefingEntry()]);
@@ -464,6 +467,7 @@ describe("source registry embedding", () => {
       appVersion: "test",
       inlineCss: ":root{}",
       themeInitScript: "",
+      appScriptUrl: "/static/app.js",
       nonce: "test-nonce",
     });
     expect(html).toContain('data-source-registry="[{&quot;key&quot;:&quot;feed:7&quot;');

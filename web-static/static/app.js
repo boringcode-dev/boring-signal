@@ -95,11 +95,6 @@
   const controlsRow = document.querySelector("[data-controls-row]");
   const configOpenButton = document.querySelector("[data-source-config-open]");
   const configDialog = document.querySelector("[data-source-config-dialog]");
-  const configCloseButtons = Array.from(
-    document.querySelectorAll(
-      "[data-source-config-close], [data-source-config-cancel]",
-    ),
-  );
   const configSaveButton = document.querySelector("[data-source-config-save]");
   const feedList = document.querySelector("[data-feed-list]");
   const feedUrlInput = document.querySelector("[data-feed-url-input]");
@@ -245,9 +240,6 @@
   const refreshButton = document.querySelector("[data-refresh-button]");
   const installButton = document.querySelector("[data-install-button]");
   const installDialog = document.querySelector("[data-install-dialog]");
-  const installDialogCloseButtons = Array.from(
-    document.querySelectorAll("[data-install-dialog-close]"),
-  );
   const installConfirmButton = document.querySelector(
     "[data-install-dialog-confirm]",
   );
@@ -269,15 +261,6 @@
   const pageHeader = document.querySelector(".page-header");
   const feedColumn = document.querySelector(".feed-column");
   const shortcutsDialog = document.querySelector("[data-shortcuts-dialog]");
-  const shortcutsCloseButtons = Array.from(
-    document.querySelectorAll("[data-shortcuts-close]"),
-  );
-  const shortcutsOpenButtons = Array.from(
-    document.querySelectorAll("[data-shortcuts-open]"),
-  );
-  const shortcutsSettingsButton = document.querySelector(
-    "[data-shortcuts-open-settings]",
-  );
   const shortcutsToggle = document.querySelector(
     "[data-keyboard-shortcuts-toggle]",
   );
@@ -2866,6 +2849,18 @@
     hideToastLayer();
   };
 
+  // The action button outlives one toast, so its callback is kept here and
+  // one listener on the toast container dispatches every click.
+  let toastActionHandler = null;
+  toast?.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    if (!event.target.closest(".toast-action")) return;
+    const handler = toastActionHandler;
+    toastActionHandler = null;
+    hideToast();
+    if (handler) handler();
+  });
+
   const showToast = (
     message,
     kind = "success",
@@ -2883,15 +2878,14 @@
     const hasAction =
       typeof onAction === "function" && actionLabel.trim() !== "";
     if (hasAction) {
+      toastActionHandler = onAction;
       const button = document.createElement("button");
       button.type = "button";
       button.className = "toast-action";
       button.textContent = actionLabel;
-      button.addEventListener("click", () => {
-        hideToast();
-        onAction();
-      });
       toast.append(button);
+    } else {
+      toastActionHandler = null;
     }
     toast.classList.toggle("is-error", kind === "error");
     toast.classList.toggle("is-loading", kind === "loading");
@@ -3269,26 +3263,62 @@
   let mermaidRenderQueue = Promise.resolve();
   let mermaidRenderCount = 0;
 
-  const createPreviewCodeCopyButton = (source) => {
+  const previewCopyResetTimers = new WeakMap();
+
+  const createPreviewCodeCopyButton = () => {
     const copyButton = document.createElement("button");
     copyButton.className = "preview-panel-code-copy";
     copyButton.type = "button";
     copyButton.textContent = "Copy";
     copyButton.setAttribute("aria-label", "Copy code");
     copyButton.setAttribute("aria-live", "polite");
-    let resetTimer = 0;
-    copyButton.addEventListener("click", async () => {
-      const copied = await copyText(source);
-      copyButton.textContent = copied ? "Copied" : "Copy failed";
-      copyButton.classList.toggle("is-copied", copied);
-      window.clearTimeout(resetTimer);
-      resetTimer = window.setTimeout(() => {
-        copyButton.textContent = "Copy";
-        copyButton.classList.remove("is-copied");
-      }, 1600);
-    });
     return copyButton;
   };
+
+  const copyPreviewCode = async (copyButton) => {
+    const source =
+      copyButton.closest(".preview-panel-code")?.querySelector("pre code")
+        ?.textContent ?? "";
+    if (source === "") return;
+    const copied = await copyText(source);
+    copyButton.textContent = copied ? "Copied" : "Copy failed";
+    copyButton.classList.toggle("is-copied", copied);
+    window.clearTimeout(previewCopyResetTimers.get(copyButton));
+    const timer = window.setTimeout(() => {
+      copyButton.textContent = "Copy";
+      copyButton.classList.remove("is-copied");
+      previewCopyResetTimers.delete(copyButton);
+    }, 1600);
+    previewCopyResetTimers.set(copyButton, timer);
+  };
+
+  const togglePreviewMermaidSource = (sourceButton) => {
+    const wrapper = sourceButton.closest(".preview-panel-code");
+    const sourceWrap = wrapper?.querySelector(".preview-panel-mermaid-source");
+    const diagram = wrapper?.querySelector(".preview-panel-mermaid");
+    if (!sourceWrap || !diagram) return;
+    const showingSource = sourceButton.getAttribute("aria-pressed") === "true";
+    sourceButton.setAttribute("aria-pressed", String(!showingSource));
+    sourceButton.setAttribute(
+      "aria-label",
+      showingSource ? "Show Mermaid diagram" : "Show Mermaid source",
+    );
+    sourceWrap.classList.toggle("is-hidden", showingSource);
+    diagram.classList.toggle("is-hidden", !showingSource);
+  };
+
+  // Preview content is replaced wholesale on every open, so one listener on
+  // the container replaces the per-block Copy and Source buttons.
+  previewContent?.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const copyButton = event.target.closest(".preview-panel-code-copy");
+    if (copyButton) {
+      void copyPreviewCode(copyButton);
+      return;
+    }
+    const sourceButton = event.target.closest(".preview-panel-code-source");
+    if (sourceButton) togglePreviewMermaidSource(sourceButton);
+  });
 
   function loadMermaid() {
     if (window.mermaid) return Promise.resolve(window.mermaid);
@@ -3607,7 +3637,7 @@
     sourceButton.setAttribute("aria-pressed", "false");
     sourceButton.setAttribute("aria-label", "Show Mermaid source");
     actions.appendChild(sourceButton);
-    actions.appendChild(createPreviewCodeCopyButton(block.text));
+    actions.appendChild(createPreviewCodeCopyButton());
     header.appendChild(actions);
 
     const diagram = document.createElement("div");
@@ -3625,18 +3655,6 @@
     code.textContent = block.text;
     pre.appendChild(code);
     sourceWrap.appendChild(pre);
-
-    sourceButton.addEventListener("click", () => {
-      const showingSource =
-        sourceButton.getAttribute("aria-pressed") === "true";
-      sourceButton.setAttribute("aria-pressed", String(!showingSource));
-      sourceButton.setAttribute(
-        "aria-label",
-        showingSource ? "Show Mermaid diagram" : "Show Mermaid source",
-      );
-      sourceWrap.classList.toggle("is-hidden", showingSource);
-      diagram.classList.toggle("is-hidden", !showingSource);
-    });
 
     wrapper.append(header, diagram, sourceWrap);
     previewContent.appendChild(wrapper);
@@ -3672,7 +3690,7 @@
 
     const actions = document.createElement("span");
     actions.className = "preview-panel-code-actions";
-    actions.appendChild(createPreviewCodeCopyButton(block.text));
+    actions.appendChild(createPreviewCodeCopyButton());
     header.appendChild(actions);
 
     const pre = document.createElement("pre");
@@ -4261,22 +4279,10 @@
       hostElement.textContent = host;
       text.append(titleElement, hostElement);
       link.appendChild(text);
-      link.addEventListener("click", (event) => {
-        // Modified clicks keep the normal new-tab behavior; a plain click
-        // continues the reading session inside the preview panel.
-        if (
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        ) {
-          return;
-        }
-        event.preventDefault();
-        rememberVisitedLink(item.url);
-        openArticlePreview({ url: item.url, title, source, host });
-      });
+      link.dataset.previewUrl = item.url;
+      link.dataset.previewTitle = title;
+      link.dataset.previewSource = source;
+      link.dataset.previewHost = host;
       entry.appendChild(link);
       previewRelatedList.appendChild(entry);
     }
@@ -4285,6 +4291,35 @@
       previewRelatedList.childElementCount === 0,
     );
   };
+
+  // One listener for the whole related list; the link markup carries what
+  // openArticlePreview needs, so no per-item closure is retained.
+  previewRelatedList?.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    const link = event.target.closest("[data-preview-url]");
+    if (!link) return;
+    // Modified clicks keep the normal new-tab behavior; a plain click
+    // continues the reading session inside the preview panel.
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    const url = link.dataset.previewUrl || "";
+    if (!isHttpUrl(url)) return;
+    rememberVisitedLink(url);
+    openArticlePreview({
+      url,
+      title: link.dataset.previewTitle || "",
+      source: link.dataset.previewSource || "",
+      host: link.dataset.previewHost || "",
+    });
+  });
 
   const loadPreviewRelated = (previewUrl) => {
     if (!previewRelated || !previewRelatedList) return;
@@ -6008,18 +6043,24 @@
 
   articlePreviewToggle?.addEventListener("change", syncMermaidOptionState);
 
-  configCloseButtons.forEach((button) => {
-    button.addEventListener("click", () => {
-      closeConfigDialog();
-    });
-  });
-
-  shortcutsOpenButtons.forEach((button) => {
-    button.addEventListener("click", () => openShortcutsDialog());
-  });
-
-  shortcutsCloseButtons.forEach((button) => {
-    button.addEventListener("click", () => closeShortcutsDialog());
+  // The shortcuts dialog's open/close buttons live in several places (the
+  // header, the Settings keyboard tab, and the dialog itself). One delegated
+  // listener replaces a listener per button.
+  document.addEventListener("click", (event) => {
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest("[data-shortcuts-open]")) {
+      openShortcutsDialog();
+      return;
+    }
+    if (event.target.closest("[data-shortcuts-close]")) {
+      closeShortcutsDialog();
+      return;
+    }
+    if (event.target.closest("[data-shortcuts-open-settings]")) {
+      closeShortcutsDialog();
+      openConfigDialog();
+      activateConfigTab("keyboard", { focus: true });
+    }
   });
 
   if (shortcutsDialog) {
@@ -6039,14 +6080,6 @@
     });
   }
 
-  if (shortcutsSettingsButton) {
-    shortcutsSettingsButton.addEventListener("click", () => {
-      closeShortcutsDialog();
-      openConfigDialog();
-      activateConfigTab("keyboard", { focus: true });
-    });
-  }
-
   // Keyboard preferences apply immediately, independent of the Settings Save
   // button, so an invalid key can never block saving the other settings.
   shortcutsToggle?.addEventListener("change", () => {
@@ -6056,34 +6089,35 @@
     });
   });
 
-  shortcutInputs.forEach((input) => {
-    input.addEventListener("change", () => {
-      const action = input.dataset.shortcutInput;
-      if (!action) return;
-      const value = (input.value || "").trim();
-      if (!isValidShortcutKey(value)) {
-        showToast(
-          `Use a single character for the ${shortcutActionLabels[action]} shortcut`,
-          "error",
-        );
-        input.value = shortcutPreferences.keys[action] || "";
-        return;
-      }
-      const duplicate = shortcutActions.find(
-        (other) =>
-          other !== action &&
-          shortcutPreferences.keys[other].toLowerCase() ===
-            value.toLowerCase(),
+  // The remap inputs are created with the Settings dialog, so one delegated
+  // change listener covers all of them.
+  configDialog?.addEventListener("change", (event) => {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    const action = input.dataset.shortcutInput;
+    if (!action) return;
+    const value = (input.value || "").trim();
+    if (!isValidShortcutKey(value)) {
+      showToast(
+        `Use a single character for the ${shortcutActionLabels[action]} shortcut`,
+        "error",
       );
-      if (duplicate) {
-        showToast("Each shortcut needs a different key", "error");
-        input.value = shortcutPreferences.keys[action] || "";
-        return;
-      }
-      applyShortcutPreferences({
-        enabled: shortcutPreferences.enabled,
-        keys: { ...shortcutPreferences.keys, [action]: value },
-      });
+      input.value = shortcutPreferences.keys[action] || "";
+      return;
+    }
+    const duplicate = shortcutActions.find(
+      (other) =>
+        other !== action &&
+        shortcutPreferences.keys[other].toLowerCase() === value.toLowerCase(),
+    );
+    if (duplicate) {
+      showToast("Each shortcut needs a different key", "error");
+      input.value = shortcutPreferences.keys[action] || "";
+      return;
+    }
+    applyShortcutPreferences({
+      enabled: shortcutPreferences.enabled,
+      keys: { ...shortcutPreferences.keys, [action]: value },
     });
   });
 
@@ -6235,11 +6269,36 @@
     if (file) void importReadingState(file);
   });
 
-  configTabs.forEach((tab, index) => {
-    tab.addEventListener("click", () => {
-      activateConfigTab(tab.dataset.configTab);
+  if (configDialog) {
+    configDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeConfigDialog();
     });
-    tab.addEventListener("keydown", (event) => {
+
+    configDialog.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target === configDialog) {
+        closeConfigDialog();
+        return;
+      }
+      if (
+        target.closest("[data-source-config-close], [data-source-config-cancel]")
+      ) {
+        closeConfigDialog();
+        return;
+      }
+      const tab = target.closest("[data-config-tab]");
+      if (tab) activateConfigTab(tab.dataset.configTab);
+    });
+
+    configDialog.addEventListener("keydown", (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const tab = target.closest("[data-config-tab]");
+      if (!tab) return;
+      const index = configTabs.indexOf(tab);
+      if (index < 0) return;
       let nextIndex;
       if (event.key === "ArrowRight") {
         nextIndex = (index + 1) % configTabs.length;
@@ -6253,22 +6312,8 @@
         return;
       }
       event.preventDefault();
-      activateConfigTab(configTabs[nextIndex].dataset.configTab, {
-        focus: true,
-      });
-    });
-  });
-
-  if (configDialog) {
-    configDialog.addEventListener("cancel", (event) => {
-      event.preventDefault();
-      closeConfigDialog();
-    });
-
-    configDialog.addEventListener("click", (event) => {
-      if (event.target === configDialog) {
-        closeConfigDialog();
-      }
+      const next = configTabs[nextIndex];
+      if (next) activateConfigTab(next.dataset.configTab, { focus: true });
     });
   }
 
@@ -6277,12 +6322,6 @@
       openInstallDialog();
     });
   }
-
-  installDialogCloseButtons.forEach((button) => {
-    button.addEventListener("click", () => {
-      closeInstallDialog();
-    });
-  });
 
   if (installConfirmButton) {
     installConfirmButton.addEventListener("click", async () => {
@@ -6318,7 +6357,12 @@
     });
 
     installDialog.addEventListener("click", (event) => {
-      if (event.target === installDialog) {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (
+        target === installDialog ||
+        target.closest("[data-install-dialog-close]")
+      ) {
         closeInstallDialog();
       }
     });

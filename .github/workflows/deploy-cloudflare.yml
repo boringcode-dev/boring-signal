@@ -63,6 +63,9 @@ jobs:
         id: app_version
         run: echo "short_sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
+      - name: Build generated assets
+        run: npm run build:assets
+
       - name: Deploy Worker
         run: npx wrangler deploy --config platforms/cloudflare/wrangler.toml --var APP_VERSION:${{ steps.app_version.outputs.short_sha }}
         env:

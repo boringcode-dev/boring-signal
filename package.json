@@ -21,10 +21,13 @@
     "db:migrate:local": "wrangler d1 migrations apply boring-signal --local --config platforms/cloudflare/wrangler.toml",
     "db:migrate:remote": "wrangler d1 migrations apply boring-signal --remote --config platforms/cloudflare/wrangler.toml",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "build:assets": "node scripts/build-assets.mjs",
+    "check:assets": "node scripts/build-assets.mjs --check"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261113.1",
+    "esbuild": "0.28.2",
     "jsdom": "31.0.1",
     "typescript": "7.0.2",
     "vitest": "5.1.0",

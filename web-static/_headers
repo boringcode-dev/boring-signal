@@ -8,9 +8,11 @@
   Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), xr-spatial-tracking=()
   Cross-Origin-Opener-Policy: same-origin
 
-# Browser-cache static assets for a year. Every URL the HTML or manifest
-# references carries a ?v= build stamp, so replacing an asset requires bumping
-# that stamp. service-worker.js is intentionally excluded so updates land.
+# Browser-cache static assets for a year. The build writes the hand-written
+# JS/CSS under content-hashed names (`npm run build:assets`), so a changed
+# asset always gets a new URL. The image and web-manifest files below are not
+# hash-named; the HTML versions those URLs with a ?v= stamp.
+# service-worker.js is intentionally excluded so updates land.
 /static/*
   Cache-Control: public, max-age=31536000, immutable
 

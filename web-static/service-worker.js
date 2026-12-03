@@ -1,12 +1,15 @@
-const SHELL_CACHE = "signal-shell-v175";
-const ITEMS_CACHE = "signal-items-v25";
+const SHELL_CACHE = "signal-shell-v176";
+const ITEMS_CACHE = "signal-items-v26";
 // Saved read-later payloads (GET /api/saved) are cached here so a saved
 // article opens with full text while offline. Deletions clear this cache
 // through the "saved-forget" message below.
 const SAVED_CACHE = "signal-saved-v1";
+// Precached on install. The icon URLs keep the ?v= stamps the HTML also
+// uses: they are not content-hashed by the build, and matching the exact
+// request URL is what makes them available offline. The hashed app assets
+// are appended from /static/manifest.json by resolveShellAssets().
 const CORE_ASSETS = [
   "/",
-  "/static/app.js?v=146",
   "/static/source-icons/hackernews.svg",
   "/static/source-icons/github.svg",
   "/static/source-icons/huggingface.svg",
@@ -24,10 +27,59 @@ const STATIC_ASSET_PATHS = new Set([
   "/icon-192.png",
   "/icon-512.png",
 ]);
+// /api/items requests differ by source, query, sort, and offset; keep only
+// the most recently used pages so the cache cannot grow without bound.
+const ITEMS_CACHE_MAX_ENTRIES = 40;
+
+// The build's content-hashed file names. Each deploy produces new names, so
+// a successful install also drops the previous deploy's copies instead of
+// letting the shell cache grow by one generation per release.
+const GENERATED_ASSET_PATH =
+  /^\/static\/(?:app|notifications|style|theme-init)-[0-9a-f]{10}\.(?:js|css)$/;
+
+async function pruneStaleGeneratedAssets(cache, keepPaths) {
+  const requests = await cache.keys();
+  await Promise.all(
+    requests
+      .filter((request) => {
+        const { pathname } = new URL(request.url);
+        return GENERATED_ASSET_PATH.test(pathname) && !keepPaths.has(pathname);
+      })
+      .map((request) => cache.delete(request)),
+  );
+}
+
+// The build writes hashed file names, so the precache list is read from the
+// manifest at install time. Without a manifest (a source checkout that has
+// not run `npm run build:assets`) the unhashed app.js is still served by the
+// assets binding, so offline support keeps working in local dev.
+async function resolveShellAssets() {
+  try {
+    const response = await fetch("/static/manifest.json", {
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(`manifest ${response.status}`);
+    const manifest = await response.json();
+    const hashed = Object.values(manifest)
+      .filter((file) => typeof file === "string" && file !== "")
+      .map((file) => `/static/${file}`);
+    return [...CORE_ASSETS, ...hashed];
+  } catch {
+    return [...CORE_ASSETS, "/static/app.js"];
+  }
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(CORE_ASSETS)),
+    (async () => {
+      const assets = await resolveShellAssets();
+      const cache = await caches.open(SHELL_CACHE);
+      await cache.addAll(assets);
+      const keepPaths = new Set(
+        assets.map((url) => new URL(url, self.location.origin).pathname),
+      );
+      await pruneStaleGeneratedAssets(cache, keepPaths).catch(() => {});
+    })(),
   );
   self.skipWaiting();
 });
@@ -82,7 +134,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/static/") ||
     STATIC_ASSET_PATHS.has(url.pathname)
   ) {
-    event.respondWith(handleStaticAssetRequest(request));
+    event.respondWith(handleStaticAssetRequest(event));
   }
 });
 
@@ -111,12 +163,21 @@ async function handleNavigationRequest(event) {
   }
 }
 
+async function trimCache(cache, maxEntries) {
+  const keys = await cache.keys();
+  if (keys.length <= maxEntries) return;
+  await Promise.all(
+    keys.slice(0, keys.length - maxEntries).map((key) => cache.delete(key)),
+  );
+}
+
 async function handleItemsRequest(request) {
   const cache = await caches.open(ITEMS_CACHE);
   try {
     const response = await fetch(request);
     if (response.ok) {
-      cache.put(request, response.clone());
+      await cache.put(request, response.clone());
+      await trimCache(cache, ITEMS_CACHE_MAX_ENTRIES).catch(() => {});
     }
     return response;
   } catch {
@@ -212,15 +273,34 @@ self.addEventListener("message", (event) => {
   );
 });
 
-async function handleStaticAssetRequest(request) {
+// Stale-while-revalidate for static assets: a cached copy answers
+// immediately and the network refresh lands in the background, so an update
+// is picked up on the next load without ever blocking this one. Hashed files
+// are immutable, so they are returned from cache without a revalidation
+// request at all.
+function isImmutable(response) {
+  return (response.headers.get("Cache-Control") || "").includes("immutable");
+}
+
+async function handleStaticAssetRequest(event) {
+  const { request } = event;
   const cache = await caches.open(SHELL_CACHE);
   const cached = await cache.match(request);
-  if (cached) {
+  if (cached && isImmutable(cached)) {
     return cached;
   }
-  const response = await fetch(request);
-  if (response.ok) {
-    cache.put(request, response.clone());
+  const networkUpdate = fetch(request)
+    .then(async (response) => {
+      if (response.ok) {
+        await cache.put(request, response.clone());
+      }
+      return response;
+    })
+    .catch(() => null);
+  if (cached) {
+    event.waitUntil(networkUpdate);
+    return cached;
   }
-  return response;
+  const response = await networkUpdate;
+  return response || new Response("", { status: 504 });
 }

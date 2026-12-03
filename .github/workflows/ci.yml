@@ -30,6 +30,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check generated assets are current
+        run: |
+          npm run build:assets
+          if [ -n "$(git status --porcelain -- web-static)" ]; then
+            git status --porcelain -- web-static
+            echo "::error::Generated assets are stale. Run npm run build:assets and commit web-static/."
+            exit 1
+          fi
+
       - name: Type check
         run: npm run typecheck
 
