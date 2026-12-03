@@ -4,6 +4,7 @@ import {
   DIGEST_MAX_BULLETS,
   DIGEST_MIN_BULLETS,
   DIGEST_PROMPT_ITEM_LIMIT,
+  DIGEST_RECENT_HEADLINE_LIMIT,
   buildDigestPrompt,
   isDigestBody,
   isDigestDue,
@@ -76,6 +77,39 @@ describe("buildDigestPrompt", () => {
     expect(prompt).toContain("time anchors");
     expect(prompt).not.toContain("what matters today");
     expect(prompt).not.toContain("summarising the day");
+  });
+
+  it("bans formulaic headline openers", () => {
+    const prompt = buildDigestPrompt([item({ externalId: "100" })]);
+    expect(prompt).toContain("Never open with a formula");
+    expect(prompt).toContain("Developments in");
+    expect(prompt).toContain("Today's");
+    expect(prompt).toContain("start with different words");
+  });
+
+  it("shows recent headlines only so their openings can be avoided", () => {
+    const prompt = buildDigestPrompt([item({ externalId: "100" })], [
+      "Developments in edge runtimes",
+      "   ",
+      "Today's model releases",
+    ]);
+    expect(prompt).toContain("Headlines from earlier briefings");
+    expect(prompt).toContain("- Developments in edge runtimes");
+    expect(prompt).toContain("- Today's model releases");
+    expect(prompt).not.toContain("-    ");
+  });
+
+  it("caps recent headlines and omits the section when there are none", () => {
+    const many = Array.from(
+      { length: DIGEST_RECENT_HEADLINE_LIMIT + 2 },
+      (_, i) => `Earlier headline ${i}`,
+    );
+    const prompt = buildDigestPrompt([item({ externalId: "100" })], many);
+    expect(prompt).toContain(`- Earlier headline ${DIGEST_RECENT_HEADLINE_LIMIT - 1}`);
+    expect(prompt).not.toContain(`- Earlier headline ${DIGEST_RECENT_HEADLINE_LIMIT}`);
+    expect(buildDigestPrompt([item({ externalId: "100" })])).not.toContain(
+      "Headlines from earlier briefings",
+    );
   });
 });
 
