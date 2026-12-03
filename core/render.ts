@@ -618,27 +618,17 @@ export function renderIndexPage(data: PageData): string {
             <p class="config-section-copy">Show or hide sources in the filter bar and the combined feed view.</p>
           </div>
           <div class="config-options">
-            <label class="config-option">
-              <input type="checkbox" value="hackernews" data-source-option checked />
-              <img class="source-icon-image source-icon-image--dialog source-icon-image--hackernews" src="/static/source-icons/hackernews.svg" alt="" aria-hidden="true" />
+            ${data.sourceRegistry
+              .map(
+                (entry) => `<label class="config-option">
+              <input type="checkbox" value="${escapeHtml(entry.key)}" data-source-option checked />
+              <img class="source-icon-image source-icon-image--dialog source-icon-image--${escapeHtml(entry.key)}" src="${escapeHtml(entry.iconPath ?? "")}" alt="" aria-hidden="true" />
               <span class="config-option-body">
-                <span class="config-option-title">Hacker News</span>
+                <span class="config-option-title">${escapeHtml(entry.label)}</span>
               </span>
-            </label>
-            <label class="config-option">
-              <input type="checkbox" value="github" data-source-option checked />
-              <img class="source-icon-image source-icon-image--dialog source-icon-image--github" src="/static/source-icons/github.svg" alt="" aria-hidden="true" />
-              <span class="config-option-body">
-                <span class="config-option-title">GitHub Trending</span>
-              </span>
-            </label>
-            <label class="config-option">
-              <input type="checkbox" value="huggingface" data-source-option checked />
-              <img class="source-icon-image source-icon-image--dialog source-icon-image--huggingface" src="/static/source-icons/huggingface.svg" alt="" aria-hidden="true" />
-              <span class="config-option-body">
-                <span class="config-option-title">Hugging Face Trending Papers</span>
-              </span>
-            </label>
+            </label>`,
+              )
+              .join("\n            ")}
           </div>
         </section>
         </div>
