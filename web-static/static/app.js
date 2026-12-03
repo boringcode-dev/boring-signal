@@ -5209,25 +5209,32 @@
     if (file) void importReadingState(file);
   });
 
-  configTabs.forEach((tab, index) => {
+  configTabs.forEach((tab) => {
     tab.addEventListener("click", () => {
       activateConfigTab(tab.dataset.configTab);
     });
     tab.addEventListener("keydown", (event) => {
+      // Tabs can be hidden by CSS (e.g. Keyboard on touch devices); move only
+      // across tabs that are actually rendered.
+      const visibleTabs = configTabs.filter(
+        (candidate) => candidate.getClientRects().length > 0,
+      );
+      const index = visibleTabs.indexOf(tab);
+      if (index === -1) return;
       let nextIndex;
       if (event.key === "ArrowRight") {
-        nextIndex = (index + 1) % configTabs.length;
+        nextIndex = (index + 1) % visibleTabs.length;
       } else if (event.key === "ArrowLeft") {
-        nextIndex = (index - 1 + configTabs.length) % configTabs.length;
+        nextIndex = (index - 1 + visibleTabs.length) % visibleTabs.length;
       } else if (event.key === "Home") {
         nextIndex = 0;
       } else if (event.key === "End") {
-        nextIndex = configTabs.length - 1;
+        nextIndex = visibleTabs.length - 1;
       } else {
         return;
       }
       event.preventDefault();
-      activateConfigTab(configTabs[nextIndex].dataset.configTab, {
+      activateConfigTab(visibleTabs[nextIndex].dataset.configTab, {
         focus: true,
       });
     });

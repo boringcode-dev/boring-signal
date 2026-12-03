@@ -848,6 +848,15 @@ button {
   display: none;
 }
 
+/* Touch devices have no hardware keyboard to configure. */
+@media (pointer: coarse) {
+  #config-tab-keyboard,
+  #config-panel-keyboard,
+  #shortcuts-dialog [data-shortcuts-open-settings] {
+    display: none;
+  }
+}
+
 .install-dialog-screenshot {
   display: block;
   width: 100%;
