@@ -39,6 +39,16 @@ npm run db:migrate:local
 
 If you change GitHub Actions, migrations, or Worker wiring, run the migration smoke step too before calling the work done.
 
+## Generated client assets
+
+`web-static/static/app.min.js`, `notifications.min.js`, and `style.min.css` are checked-in esbuild output; edit their readable sources (`app.js`, `notifications.js`, `style.css`) and regenerate after any change:
+
+```bash
+npx --yes esbuild@0.25.12 web-static/static/app.js --minify --target=es2020 --outfile=web-static/static/app.min.js
+npx --yes esbuild@0.25.12 web-static/static/notifications.js --minify --target=es2020 --outfile=web-static/static/notifications.min.js
+npx --yes esbuild@0.25.12 web-static/static/style.css --minify --outfile=web-static/static/style.min.css
+```
+
 ## CI/CD
 
 - CI: `.github/workflows/ci.yml`

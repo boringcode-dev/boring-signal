@@ -1,12 +1,16 @@
-const SHELL_CACHE = "signal-shell-v175";
-const ITEMS_CACHE = "signal-items-v25";
+const SHELL_CACHE = "signal-shell-v176";
+const ITEMS_CACHE = "signal-items-v26";
+/** Caps how many distinct /api/items URLs stay offline-cached. Search terms
+ * and filters each produce their own key, so without a bound the cache grows
+ * with every query a reader types. */
+const ITEMS_CACHE_LIMIT = 24;
 // Saved read-later payloads (GET /api/saved) are cached here so a saved
 // article opens with full text while offline. Deletions clear this cache
 // through the "saved-forget" message below.
 const SAVED_CACHE = "signal-saved-v1";
 const CORE_ASSETS = [
   "/",
-  "/static/app.js?v=146",
+  "/static/app.min.js?v=147",
   "/static/source-icons/hackernews.svg",
   "/static/source-icons/github.svg",
   "/static/source-icons/huggingface.svg",
@@ -82,7 +86,7 @@ self.addEventListener("fetch", (event) => {
     url.pathname.startsWith("/static/") ||
     STATIC_ASSET_PATHS.has(url.pathname)
   ) {
-    event.respondWith(handleStaticAssetRequest(request));
+    event.respondWith(handleStaticAssetRequest(event));
   }
 });
 
@@ -116,7 +120,8 @@ async function handleItemsRequest(request) {
   try {
     const response = await fetch(request);
     if (response.ok) {
-      cache.put(request, response.clone());
+      await cache.put(request, response.clone());
+      await trimItemsCache(cache);
     }
     return response;
   } catch {
@@ -212,15 +217,34 @@ self.addEventListener("message", (event) => {
   );
 });
 
-async function handleStaticAssetRequest(request) {
+async function trimItemsCache(cache) {
+  const keys = await cache.keys();
+  const excess = keys.length - ITEMS_CACHE_LIMIT;
+  for (let index = 0; index < excess; index += 1) {
+    await cache.delete(keys[index]);
+  }
+}
+
+// Stale-while-revalidate: a cached asset answers immediately and refreshes in
+// the background, so a version bump never makes the shell wait on the network.
+async function handleStaticAssetRequest(event) {
+  const { request } = event;
   const cache = await caches.open(SHELL_CACHE);
   const cached = await cache.match(request);
+  const refreshed = fetch(request)
+    .then((response) => {
+      if (!response.ok) return response;
+      return cache
+        .put(request, response.clone())
+        .catch(() => {})
+        .then(() => response);
+    })
+    .catch(() => null);
   if (cached) {
+    // Keep the worker alive until the background refresh settles.
+    event.waitUntil(refreshed);
     return cached;
   }
-  const response = await fetch(request);
-  if (response.ok) {
-    cache.put(request, response.clone());
-  }
-  return response;
+  const response = await refreshed;
+  return response || Response.error();
 }

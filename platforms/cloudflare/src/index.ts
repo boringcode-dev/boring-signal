@@ -592,7 +592,7 @@ async function handleHome(
     await Promise.all([
       feedItems(repo, PAGE_SIZE, 0, querySource, [], searchQuery),
       repo.listSourceStates(),
-      loadInlineAsset(env, "/static/style.css"),
+      loadInlineAsset(env, "/static/style.min.css"),
       loadInlineAsset(env, "/static/theme-init.js"),
     ]);
   // The banner carries built-in source failures only; a user feed's error is
@@ -871,7 +871,7 @@ async function handleItemPage(
   if (!item) return new Response("not found", { status: 404 });
 
   const [inlineCss, themeInitScript] = await Promise.all([
-    loadInlineAsset(env, "/static/style.css"),
+    loadInlineAsset(env, "/static/style.min.css"),
     loadInlineAsset(env, "/static/theme-init.js"),
   ]);
   const html = renderItemPage({
@@ -903,7 +903,7 @@ async function handleHealthz(
 /** Lets the client (notably an installed PWA resuming from the background,
  * which never re-runs index.html's inline bootstrap) detect that a new
  * version has been deployed and prompt for a refresh — see
- * web-static/static/app.js's checkForUpdate(). Deliberately uncached: it
+ * web-static/static/app.js's checkForUpdate() (served minified). Deliberately uncached: it
  * must always reflect the currently-deployed APP_VERSION. */
 function handleVersion(env: Env): Response {
   return Response.json(
@@ -1787,7 +1787,7 @@ async function handleNotifications(
 
   const { entries, hasOlder } = await loadNotificationEntries(repo, offset);
   const [inlineCss, themeInitScript] = await Promise.all([
-    loadInlineAsset(env, "/static/style.css"),
+    loadInlineAsset(env, "/static/style.min.css"),
     loadInlineAsset(env, "/static/theme-init.js"),
   ]);
   const { nonce, cspHeaders } = await htmlSecurityHeaders(env, themeInitScript);
@@ -1935,7 +1935,7 @@ async function loadNotificationEntries(
   };
 }
 
-// The home page inlines style.css and theme-init.js so first paint doesn't
+// The home page inlines style.min.css and theme-init.js so first paint doesn't
 // wait on render-blocking requests. Both are read once per isolate from the
 // ASSETS binding (the files stay the single source of truth) and reused by
 // every subsequent render.

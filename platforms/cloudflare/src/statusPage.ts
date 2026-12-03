@@ -35,7 +35,7 @@ export async function handleStatusPage(
     { maxStalenessMs: config.sourceMaxStalenessMs },
   );
   const [inlineCss, themeInitScript] = await Promise.all([
-    loadAsset("/static/style.css"),
+    loadAsset("/static/style.min.css"),
     loadAsset("/static/theme-init.js"),
   ]);
   const html = renderStatusPage({

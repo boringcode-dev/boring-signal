@@ -95,11 +95,6 @@
   const controlsRow = document.querySelector("[data-controls-row]");
   const configOpenButton = document.querySelector("[data-source-config-open]");
   const configDialog = document.querySelector("[data-source-config-dialog]");
-  const configCloseButtons = Array.from(
-    document.querySelectorAll(
-      "[data-source-config-close], [data-source-config-cancel]",
-    ),
-  );
   const configSaveButton = document.querySelector("[data-source-config-save]");
   const feedList = document.querySelector("[data-feed-list]");
   const feedUrlInput = document.querySelector("[data-feed-url-input]");
@@ -174,9 +169,6 @@
   const previewActionsTitle = document.querySelector(
     "[data-preview-actions-title]",
   );
-  const previewActionsCloseButton = document.querySelector(
-    "[data-preview-actions-close]",
-  );
   const previewActionsSourceIcon = document.querySelector(
     "[data-preview-actions-source-icon]",
   );
@@ -185,9 +177,6 @@
   );
   const previewMenuCommentsLink = document.querySelector(
     "[data-preview-menu-comments]",
-  );
-  const previewMenuShareButton = document.querySelector(
-    "[data-preview-menu-share]",
   );
   const previewMenuOpenLink = document.querySelector("[data-preview-menu-open]");
   const cardActionsDialog = document.querySelector(
@@ -200,10 +189,6 @@
   const cardActionsSourceLabel = document.querySelector(
     "[data-card-actions-source-label]",
   );
-  const cardActionsCloseButton = document.querySelector(
-    "[data-card-actions-close]",
-  );
-  const cardMenuShareButton = document.querySelector("[data-card-menu-share]");
   const cardMenuCommentsLink = document.querySelector(
     "[data-card-menu-comments]",
   );
@@ -245,9 +230,6 @@
   const refreshButton = document.querySelector("[data-refresh-button]");
   const installButton = document.querySelector("[data-install-button]");
   const installDialog = document.querySelector("[data-install-dialog]");
-  const installDialogCloseButtons = Array.from(
-    document.querySelectorAll("[data-install-dialog-close]"),
-  );
   const installConfirmButton = document.querySelector(
     "[data-install-dialog-confirm]",
   );
@@ -269,15 +251,6 @@
   const pageHeader = document.querySelector(".page-header");
   const feedColumn = document.querySelector(".feed-column");
   const shortcutsDialog = document.querySelector("[data-shortcuts-dialog]");
-  const shortcutsCloseButtons = Array.from(
-    document.querySelectorAll("[data-shortcuts-close]"),
-  );
-  const shortcutsOpenButtons = Array.from(
-    document.querySelectorAll("[data-shortcuts-open]"),
-  );
-  const shortcutsSettingsButton = document.querySelector(
-    "[data-shortcuts-open-settings]",
-  );
   const shortcutsToggle = document.querySelector(
     "[data-keyboard-shortcuts-toggle]",
   );
@@ -2815,6 +2788,7 @@
   };
 
   let toastTimer = null;
+  let activeToastAction = null;
   // The toast is a manual popover so it renders in the top layer. A modal
   // <dialog> paints its backdrop above ordinary page content and clips fixed
   // children, so a plain toast shown while Settings is open was invisible
@@ -2863,6 +2837,7 @@
     );
     toast.textContent = "";
     activeToastKind = "";
+    activeToastAction = null;
     hideToastLayer();
   };
 
@@ -2882,15 +2857,12 @@
     toast.textContent = message;
     const hasAction =
       typeof onAction === "function" && actionLabel.trim() !== "";
+    activeToastAction = hasAction ? onAction : null;
     if (hasAction) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "toast-action";
       button.textContent = actionLabel;
-      button.addEventListener("click", () => {
-        hideToast();
-        onAction();
-      });
       toast.append(button);
     }
     toast.classList.toggle("is-error", kind === "error");
@@ -2909,6 +2881,17 @@
       hideToast();
     }, 2200);
   };
+
+  toast?.addEventListener("click", (event) => {
+    const target = event.target;
+    if (!(target instanceof Element) || !target.closest(".toast-action")) {
+      return;
+    }
+    const action = activeToastAction;
+    activeToastAction = null;
+    hideToast();
+    if (typeof action === "function") action();
+  });
 
   async function copyText(text) {
     try {
@@ -3269,6 +3252,11 @@
   let mermaidRenderQueue = Promise.resolve();
   let mermaidRenderCount = 0;
 
+  // Copy buttons are created per code block and per Mermaid diagram, so their
+  // source text and reset timer live in WeakMaps keyed by the button; one
+  // delegated click handler on the preview panel serves them all.
+  const previewCodeSources = new WeakMap();
+  const previewCodeCopyTimers = new WeakMap();
   const createPreviewCodeCopyButton = (source) => {
     const copyButton = document.createElement("button");
     copyButton.className = "preview-panel-code-copy";
@@ -3276,18 +3264,23 @@
     copyButton.textContent = "Copy";
     copyButton.setAttribute("aria-label", "Copy code");
     copyButton.setAttribute("aria-live", "polite");
-    let resetTimer = 0;
-    copyButton.addEventListener("click", async () => {
-      const copied = await copyText(source);
-      copyButton.textContent = copied ? "Copied" : "Copy failed";
-      copyButton.classList.toggle("is-copied", copied);
-      window.clearTimeout(resetTimer);
-      resetTimer = window.setTimeout(() => {
+    previewCodeSources.set(copyButton, source);
+    return copyButton;
+  };
+  const copyPreviewCode = async (copyButton) => {
+    const source = previewCodeSources.get(copyButton);
+    if (source === undefined) return;
+    const copied = await copyText(source);
+    copyButton.textContent = copied ? "Copied" : "Copy failed";
+    copyButton.classList.toggle("is-copied", copied);
+    window.clearTimeout(previewCodeCopyTimers.get(copyButton));
+    previewCodeCopyTimers.set(
+      copyButton,
+      window.setTimeout(() => {
         copyButton.textContent = "Copy";
         copyButton.classList.remove("is-copied");
-      }, 1600);
-    });
-    return copyButton;
+      }, 1600),
+    );
   };
 
   function loadMermaid() {
@@ -3585,6 +3578,22 @@
         )
       : null;
 
+  const togglePreviewMermaidSource = (sourceButton) => {
+    const wrapper = sourceButton.closest(".preview-panel-code--mermaid");
+    if (!wrapper) return;
+    const diagram = wrapper.querySelector(".preview-panel-mermaid");
+    const sourceWrap = wrapper.querySelector(".preview-panel-mermaid-source");
+    if (!diagram || !sourceWrap) return;
+    const showingSource = sourceButton.getAttribute("aria-pressed") === "true";
+    sourceButton.setAttribute("aria-pressed", String(!showingSource));
+    sourceButton.setAttribute(
+      "aria-label",
+      showingSource ? "Show Mermaid diagram" : "Show Mermaid source",
+    );
+    sourceWrap.classList.toggle("is-hidden", showingSource);
+    diagram.classList.toggle("is-hidden", !showingSource);
+  };
+
   const renderPreviewMermaidBlock = (block) => {
     const wrapper = document.createElement("div");
     wrapper.className = "preview-panel-code preview-panel-code--mermaid";
@@ -3625,18 +3634,6 @@
     code.textContent = block.text;
     pre.appendChild(code);
     sourceWrap.appendChild(pre);
-
-    sourceButton.addEventListener("click", () => {
-      const showingSource =
-        sourceButton.getAttribute("aria-pressed") === "true";
-      sourceButton.setAttribute("aria-pressed", String(!showingSource));
-      sourceButton.setAttribute(
-        "aria-label",
-        showingSource ? "Show Mermaid diagram" : "Show Mermaid source",
-      );
-      sourceWrap.classList.toggle("is-hidden", showingSource);
-      diagram.classList.toggle("is-hidden", !showingSource);
-    });
 
     wrapper.append(header, diagram, sourceWrap);
     previewContent.appendChild(wrapper);
@@ -4242,6 +4239,10 @@
       link.href = item.url;
       link.target = "_blank";
       link.rel = "noreferrer";
+      link.dataset.previewRelatedUrl = item.url;
+      link.dataset.previewRelatedTitle = title;
+      link.dataset.previewRelatedSource = source;
+      link.dataset.previewRelatedHost = host;
       const iconPath = sourceIconPaths[source] || "";
       if (iconPath !== "") {
         const icon = document.createElement("img");
@@ -4261,22 +4262,6 @@
       hostElement.textContent = host;
       text.append(titleElement, hostElement);
       link.appendChild(text);
-      link.addEventListener("click", (event) => {
-        // Modified clicks keep the normal new-tab behavior; a plain click
-        // continues the reading session inside the preview panel.
-        if (
-          event.button !== 0 ||
-          event.metaKey ||
-          event.ctrlKey ||
-          event.shiftKey ||
-          event.altKey
-        ) {
-          return;
-        }
-        event.preventDefault();
-        rememberVisitedLink(item.url);
-        openArticlePreview({ url: item.url, title, source, host });
-      });
       entry.appendChild(link);
       previewRelatedList.appendChild(entry);
     }
@@ -4620,10 +4605,6 @@
       });
   };
 
-  if (previewCloseButton) {
-    previewCloseButton.addEventListener("click", closeArticlePreview);
-  }
-
   const toggleCurrentPreviewBookmark = () => {
     if (!currentPreviewItem) return;
     const item = currentPreviewItem;
@@ -4634,43 +4615,96 @@
     if (!saved && wasSaved) void deleteArchivedArticle(item.url);
   };
 
-  if (previewBookmarkButton) {
-    previewBookmarkButton.addEventListener(
-      "click",
-      toggleCurrentPreviewBookmark,
-    );
-  }
+  const handlePreviewRelatedClick = (event, link) => {
+    // Modified clicks keep the normal new-tab behavior; a plain click
+    // continues the reading session inside the preview panel.
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    const url = link.dataset.previewRelatedUrl || "";
+    if (url === "") return;
+    event.preventDefault();
+    rememberVisitedLink(url);
+    openArticlePreview({
+      url,
+      title: link.dataset.previewRelatedTitle || "",
+      source: link.dataset.previewRelatedSource || "",
+      host: link.dataset.previewRelatedHost || "",
+    });
+  };
 
-  if (previewMenuShareButton) {
-    previewMenuShareButton.addEventListener("click", () => {
+  // One delegated handler serves the whole preview panel: its fixed controls,
+  // the actions dialog it contains, and the per-article buttons (code copy,
+  // Mermaid source toggle, related links) that are rebuilt on every preview.
+  const handlePreviewPanelClick = (event) => {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+
+    const copyButton = target.closest(".preview-panel-code-copy");
+    if (copyButton) {
+      void copyPreviewCode(copyButton);
+      return;
+    }
+    const sourceButton = target.closest(".preview-panel-code-source");
+    if (sourceButton) {
+      togglePreviewMermaidSource(sourceButton);
+      return;
+    }
+    const relatedLink = target.closest(".preview-related-link");
+    if (relatedLink) {
+      handlePreviewRelatedClick(event, relatedLink);
+      return;
+    }
+    if (target.closest("[data-preview-close]")) {
+      closeArticlePreview();
+      return;
+    }
+    if (target.closest("[data-preview-bookmark]")) {
+      toggleCurrentPreviewBookmark();
+      return;
+    }
+    if (target.closest("[data-preview-overflow]")) {
+      openPreviewActionsDialog();
+      return;
+    }
+    if (target.closest("[data-preview-prev]")) {
+      navigatePreview(-1);
+      return;
+    }
+    if (target.closest("[data-preview-next]")) {
+      navigatePreview(1);
+      return;
+    }
+    if (target.closest("[data-preview-actions-close]")) {
+      closePreviewActionsDialog({ restoreFocus: true });
+      return;
+    }
+    if (target.closest("[data-preview-menu-share]")) {
       const item = currentPreviewItem;
       closePreviewActionsDialog({ restoreFocus: true });
       if (item) shareArticle(item);
-    });
-  }
-
-  if (previewOverflowButton) {
-    previewOverflowButton.addEventListener("click", () => {
-      openPreviewActionsDialog();
-    });
-  }
-
-  previewActionsCloseButton?.addEventListener("click", () => {
-    closePreviewActionsDialog({ restoreFocus: true });
-  });
-
-  previewMenuCommentsLink?.addEventListener("click", () => {
-    closePreviewActionsDialog();
-  });
-  previewMenuOpenLink?.addEventListener("click", () => {
-    closePreviewActionsDialog();
-  });
-
-  previewActionsDialog?.addEventListener("click", (event) => {
-    if (event.target === previewActionsDialog) {
+      return;
+    }
+    if (
+      target.closest("[data-preview-menu-comments]") ||
+      target.closest("[data-preview-menu-open]")
+    ) {
+      closePreviewActionsDialog();
+      return;
+    }
+    if (target === previewActionsDialog) {
       closePreviewActionsDialog({ restoreFocus: true });
     }
-  });
+  };
+
+  previewPanel?.addEventListener("click", handlePreviewPanelClick);
+
   previewActionsDialog?.addEventListener("cancel", (event) => {
     event.preventDefault();
     closePreviewActionsDialog({ restoreFocus: true });
@@ -4680,31 +4714,33 @@
     syncDialogOpenState(false);
   });
 
-  cardActionsCloseButton?.addEventListener("click", () => {
-    closeCardActionsDialog({ restoreFocus: true });
-  });
-
-  cardMenuShareButton?.addEventListener("click", () => {
-    const data = currentCardActionData;
-    closeCardActionsDialog({ restoreFocus: true });
-    if (data) shareArticle(data);
-  });
-
-  cardMenuCommentsLink?.addEventListener("click", () => {
-    closeCardActionsDialog();
-  });
-  cardMenuOpenLink?.addEventListener("click", () => {
-    closeCardActionsDialog();
-  });
-
-  cardMenuDownloadButton?.addEventListener("click", () => {
-    const data = currentCardActionData;
-    closeCardActionsDialog({ restoreFocus: true });
-    if (data) void downloadArticleForOffline(data);
-  });
-
   cardActionsDialog?.addEventListener("click", (event) => {
-    if (event.target === cardActionsDialog) {
+    const target = event.target;
+    if (!(target instanceof Element)) return;
+    if (target.closest("[data-card-actions-close]")) {
+      closeCardActionsDialog({ restoreFocus: true });
+      return;
+    }
+    if (target.closest("[data-card-menu-share]")) {
+      const data = currentCardActionData;
+      closeCardActionsDialog({ restoreFocus: true });
+      if (data) shareArticle(data);
+      return;
+    }
+    if (
+      target.closest("[data-card-menu-comments]") ||
+      target.closest("[data-card-menu-open]")
+    ) {
+      closeCardActionsDialog();
+      return;
+    }
+    if (target.closest("[data-card-menu-download]")) {
+      const data = currentCardActionData;
+      closeCardActionsDialog({ restoreFocus: true });
+      if (data) void downloadArticleForOffline(data);
+      return;
+    }
+    if (target === cardActionsDialog) {
       closeCardActionsDialog({ restoreFocus: true });
     }
   });
@@ -4815,14 +4851,6 @@
     window.setTimeout(refreshPreviewPanelLayer, 100);
     window.setTimeout(refreshPreviewPanelLayer, 400);
   });
-
-  if (previewPrevButton) {
-    previewPrevButton.addEventListener("click", () => navigatePreview(-1));
-  }
-
-  if (previewNextButton) {
-    previewNextButton.addEventListener("click", () => navigatePreview(1));
-  }
 
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
@@ -6008,20 +6036,6 @@
 
   articlePreviewToggle?.addEventListener("change", syncMermaidOptionState);
 
-  configCloseButtons.forEach((button) => {
-    button.addEventListener("click", () => {
-      closeConfigDialog();
-    });
-  });
-
-  shortcutsOpenButtons.forEach((button) => {
-    button.addEventListener("click", () => openShortcutsDialog());
-  });
-
-  shortcutsCloseButtons.forEach((button) => {
-    button.addEventListener("click", () => closeShortcutsDialog());
-  });
-
   if (shortcutsDialog) {
     shortcutsDialog.addEventListener("cancel", (event) => {
       event.preventDefault();
@@ -6029,21 +6043,25 @@
     });
 
     shortcutsDialog.addEventListener("click", (event) => {
-      if (event.target === shortcutsDialog) {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest("[data-shortcuts-close]")) {
+        closeShortcutsDialog();
+        return;
+      }
+      if (target.closest("[data-shortcuts-open-settings]")) {
+        closeShortcutsDialog();
+        openConfigDialog();
+        activateConfigTab("keyboard", { focus: true });
+        return;
+      }
+      if (target === shortcutsDialog) {
         closeShortcutsDialog();
       }
     });
 
     shortcutsDialog.addEventListener("close", () => {
       syncDialogOpenState(Boolean(document.querySelector("dialog[open]")));
-    });
-  }
-
-  if (shortcutsSettingsButton) {
-    shortcutsSettingsButton.addEventListener("click", () => {
-      closeShortcutsDialog();
-      openConfigDialog();
-      activateConfigTab("keyboard", { focus: true });
     });
   }
 
@@ -6056,36 +6074,33 @@
     });
   });
 
-  shortcutInputs.forEach((input) => {
-    input.addEventListener("change", () => {
-      const action = input.dataset.shortcutInput;
-      if (!action) return;
-      const value = (input.value || "").trim();
-      if (!isValidShortcutKey(value)) {
-        showToast(
-          `Use a single character for the ${shortcutActionLabels[action]} shortcut`,
-          "error",
-        );
-        input.value = shortcutPreferences.keys[action] || "";
-        return;
-      }
-      const duplicate = shortcutActions.find(
-        (other) =>
-          other !== action &&
-          shortcutPreferences.keys[other].toLowerCase() ===
-            value.toLowerCase(),
+  const handleShortcutInputChange = (input) => {
+    const action = input.dataset.shortcutInput;
+    if (!action) return;
+    const value = (input.value || "").trim();
+    if (!isValidShortcutKey(value)) {
+      showToast(
+        `Use a single character for the ${shortcutActionLabels[action]} shortcut`,
+        "error",
       );
-      if (duplicate) {
-        showToast("Each shortcut needs a different key", "error");
-        input.value = shortcutPreferences.keys[action] || "";
-        return;
-      }
-      applyShortcutPreferences({
-        enabled: shortcutPreferences.enabled,
-        keys: { ...shortcutPreferences.keys, [action]: value },
-      });
+      input.value = shortcutPreferences.keys[action] || "";
+      return;
+    }
+    const duplicate = shortcutActions.find(
+      (other) =>
+        other !== action &&
+        shortcutPreferences.keys[other].toLowerCase() === value.toLowerCase(),
+    );
+    if (duplicate) {
+      showToast("Each shortcut needs a different key", "error");
+      input.value = shortcutPreferences.keys[action] || "";
+      return;
+    }
+    applyShortcutPreferences({
+      enabled: shortcutPreferences.enabled,
+      keys: { ...shortcutPreferences.keys, [action]: value },
     });
-  });
+  };
 
   if (configSaveButton) {
     configSaveButton.addEventListener("click", async () => {
@@ -6235,11 +6250,43 @@
     if (file) void importReadingState(file);
   });
 
-  configTabs.forEach((tab, index) => {
-    tab.addEventListener("click", () => {
-      activateConfigTab(tab.dataset.configTab);
+  if (configDialog) {
+    configDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      closeConfigDialog();
     });
-    tab.addEventListener("keydown", (event) => {
+
+    configDialog.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (
+        target.closest("[data-source-config-close]") ||
+        target.closest("[data-source-config-cancel]")
+      ) {
+        closeConfigDialog();
+        return;
+      }
+      const tab = target.closest("[data-config-tab]");
+      if (tab) {
+        activateConfigTab(tab.dataset.configTab);
+        return;
+      }
+      if (target.closest("[data-shortcuts-open]")) {
+        openShortcutsDialog();
+        return;
+      }
+      if (target === configDialog) {
+        closeConfigDialog();
+      }
+    });
+
+    configDialog.addEventListener("keydown", (event) => {
+      const target = event.target;
+      const tab =
+        target instanceof Element ? target.closest("[data-config-tab]") : null;
+      if (!tab) return;
+      const index = configTabs.indexOf(tab);
+      if (index < 0) return;
       let nextIndex;
       if (event.key === "ArrowRight") {
         nextIndex = (index + 1) % configTabs.length;
@@ -6257,18 +6304,14 @@
         focus: true,
       });
     });
-  });
 
-  if (configDialog) {
-    configDialog.addEventListener("cancel", (event) => {
-      event.preventDefault();
-      closeConfigDialog();
-    });
-
-    configDialog.addEventListener("click", (event) => {
-      if (event.target === configDialog) {
-        closeConfigDialog();
-      }
+    configDialog.addEventListener("change", (event) => {
+      const target = event.target;
+      const input =
+        target instanceof Element
+          ? target.closest("[data-shortcut-input]")
+          : null;
+      if (input) handleShortcutInputChange(input);
     });
   }
 
@@ -6277,12 +6320,6 @@
       openInstallDialog();
     });
   }
-
-  installDialogCloseButtons.forEach((button) => {
-    button.addEventListener("click", () => {
-      closeInstallDialog();
-    });
-  });
 
   if (installConfirmButton) {
     installConfirmButton.addEventListener("click", async () => {
@@ -6318,7 +6355,13 @@
     });
 
     installDialog.addEventListener("click", (event) => {
-      if (event.target === installDialog) {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest("[data-install-dialog-close]")) {
+        closeInstallDialog();
+        return;
+      }
+      if (target === installDialog) {
         closeInstallDialog();
       }
     });

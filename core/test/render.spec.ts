@@ -120,7 +120,7 @@ describe("renderIndexPage", () => {
     expect(html).toContain(
       '<script nonce="test-nonce">document.documentElement.dataset.theme=\'dark\';</script>',
     );
-    expect(html).toContain('/static/app.js?v=146');
+    expect(html).toContain('/static/app.min.js?v=147');
     expect(html).not.toContain("style.css");
     expect(html).not.toContain("theme-init.js");
   });
@@ -383,7 +383,7 @@ describe("renderNotificationsPage", () => {
     expect(withMore).toContain('data-type="briefing"');
     expect(withMore).toContain("View more");
     expect(withMore).toContain("notifications-body has-more");
-    expect(withMore).toContain("notifications.js?v=2");
+    expect(withMore).toContain("notifications.min.js?v=3");
     expect(withMore).not.toContain('href="/notifications?offset=');
 
     const noMore = renderNotifications([briefingEntry()]);
