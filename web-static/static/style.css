@@ -3119,7 +3119,6 @@ body.is-dialog-open {
   height: 1.6rem;
   margin-left: 0;
   margin-right: 0;
-  margin-bottom: -0.35rem;
   padding: 0;
   border: none;
   border-radius: 999px;
@@ -3158,7 +3157,6 @@ body.is-dialog-open {
   flex: 0 0 auto;
   width: 1.6rem;
   height: 1.6rem;
-  margin-bottom: -0.35rem;
   padding: 0;
   border: none;
   border-radius: 999px;
@@ -3760,7 +3758,6 @@ body.is-dialog-open {
   flex: 0 0 auto;
   gap: 0.2rem;
   margin-left: 0.15rem;
-  margin-bottom: -0.35rem;
   padding: 0.05rem 0.4rem;
   border: 1px solid var(--border);
   border-radius: 999px;
