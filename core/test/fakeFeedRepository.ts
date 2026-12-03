@@ -307,35 +307,6 @@ export class FakeFeedRepository implements FeedRepository {
     return [...this.feeds];
   }
 
-  async addFeeds(
-    feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
-    cap: number,
-  ): Promise<FeedRecord[]> {
-    const known = new Set(this.feeds.map((feed) => feed.url));
-    const created: FeedRecord[] = [];
-    for (const entry of feeds) {
-      if (this.feeds.length >= cap) break;
-      if (known.has(entry.url)) continue;
-      known.add(entry.url);
-      const feed: FeedRecord = {
-        id: this.feeds.length + 1,
-        url: entry.url,
-        title: entry.title,
-        siteUrl: entry.siteUrl,
-        enabled: true,
-      };
-      this.feeds.push(feed);
-      created.push(feed);
-    }
-    return created;
-  }
-
-  async removeFeed(id: number): Promise<boolean> {
-    const before = this.feeds.length;
-    this.feeds = this.feeds.filter((feed) => feed.id !== id);
-    return this.feeds.length !== before;
-  }
-
   async saveFeedRefresh(
     feedId: number,
     state: FeedRefreshState,

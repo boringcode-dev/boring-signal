@@ -90,12 +90,6 @@ class StubRepository implements FeedRepository {
   async listFeeds(): Promise<FeedRecord[]> {
     return [];
   }
-  async addFeeds(): Promise<FeedRecord[]> {
-    return [];
-  }
-  async removeFeed(): Promise<boolean> {
-    return false;
-  }
   async saveFeedRefresh(): Promise<void> {}
 
   async listSourceStates(): Promise<Record<string, SyncState>> {

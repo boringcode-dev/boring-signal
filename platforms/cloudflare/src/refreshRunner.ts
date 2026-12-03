@@ -44,7 +44,7 @@ export async function refreshSourceGuarded(
   } catch (error) {
     // refreshOne records its own fetch failures, but an infrastructure
     // fault (for example a D1 error while saving the snapshot) throws. The
-    // feed row still needs the failure so it surfaces in /api/feeds and the
+    // feed row still needs the failure so it surfaces on /status and the
     // retry is informed; the error is rethrown so the queue/manual caller
     // retries as before.
     await saveFeedRefreshFailure(
@@ -73,7 +73,7 @@ export async function refreshSourceGuarded(
 
 /** Records a thrown refresh failure on the feed row. Best effort: the
  * original error still propagates, and a failed write here only delays the
- * error's appearance in /api/feeds. */
+ * error's appearance on /status. */
 async function saveFeedRefreshFailure(
   repo: D1Repository,
   source: Source,

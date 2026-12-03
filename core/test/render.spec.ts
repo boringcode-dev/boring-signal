@@ -430,20 +430,6 @@ describe("renderNotificationsPage", () => {
   });
 });
 
-describe("custom feeds settings", () => {
-  it("renders the feed management hooks in the Sources tab", () => {
-    const html = renderPage();
-    expect(html).toContain("data-feeds-section");
-    expect(html).toContain("data-feed-list");
-    expect(html).toContain("data-feed-url-input");
-    expect(html).toContain("data-feed-add-button");
-    expect(html).toContain("data-feed-opml-button");
-    expect(html).toContain("data-feed-opml-input");
-    expect(html).toContain("data-feed-manage-status");
-    expect(html).toContain("Up to 20 feeds");
-  });
-});
-
 describe("source registry embedding", () => {
   it("embeds the registry on the body with escaped values", () => {
     const html = renderIndexPage({

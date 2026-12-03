@@ -30,7 +30,7 @@ already stored in the feed.
 Returns feed items for incremental loading.
 
 Query parameters:
-- source (optional): hackernews | github | huggingface | feed:<id> (user feeds; see /api/feeds)
+- source (optional): hackernews | github | huggingface | feed:<id> (user feeds)
 - sources (optional): comma-separated aggregate set, e.g. hackernews,github
 - q (optional): case-insensitive multi-term search across title, summary, author, URL, and stored metadata
 - sort (optional): date (default) | momentum (GitHub star / Hacker News point velocity from stored snapshots)

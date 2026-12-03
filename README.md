@@ -50,7 +50,7 @@ npx lighthouse https://signal.boringcode.dev --view
   - Hacker News
   - GitHub Trending
   - Hugging Face Trending Papers
-- **Custom RSS/Atom feeds** — add up to 20 per instance in Settings → Sources by pasting a feed URL or a site URL (the feed link is discovered from `<link rel="alternate">`), or import an OPML file; each feed appears as a source filter with its site's favicon (fetched once, stored in D1, and served at `/feed-icons/<id>` with a long browser cache), refreshes on the hourly queue with `If-None-Match`/`If-Modified-Since` (a `304` leaves stored items untouched), and records its own `last_error` without affecting the built-ins. The same operations are available through `POST /api/feeds`, `POST /api/feeds/discover`, and `POST /api/feeds/opml`
+- **Custom RSS/Atom feeds** — up to 20 per instance, managed in the companion [`boring-signal-admin`](https://github.com/boringcode-dev/boring-signal-admin) app; each feed appears here as a source filter with its site's favicon (fetched once, stored in D1, and served at `/feed-icons/<id>` with a long browser cache), refreshes on the hourly queue with `If-None-Match`/`If-Modified-Since` (a `304` leaves stored items untouched), and records its own `last_error` without affecting the built-ins
 - **Persistent edge storage** with Cloudflare D1
 - **Published feeds** in RSS 2.0 (`/feed.xml`), Atom (`/feed.atom`), and JSON Feed 1.1 (`/feed.json`), plus per-source variants under `/feed/<source>.xml|.atom|.json`; entries use stable permalink GUIDs, absolute URLs, `ETag`/`Last-Modified` seeded from the last successful refresh, edge caching, and optional WebSub hub advertisement
 - **Server-rendered item permalinks** at `/item/:source/:externalId` with canonical URLs, Open Graph tags, and schema.org JSON-LD (`Article` or `DiscussionForumPosting`)
@@ -87,7 +87,7 @@ npx lighthouse https://signal.boringcode.dev --view
 - **Optional article preview** (off by default, toggled in Settings) that opens a article view beside the feed on wide screens or full-screen on phones, with inline links/emphasis, image captions, tables, code blocks with language labels and one-tap copy, optional Mermaid diagram rendering, publication date/reading time, a related-reading strip ranked from stored embeddings, a Workers AI Markdown fallback for PDFs, Office documents, and HTML pages with no readable blocks, a Browser Run fallback for JavaScript-rendered pages, source-specific Hacker News comments, and an **Open source** button
 - **Saved articles** with an optional per-card bookmark toggle, a `Saved` filter, and a preview-panel toggle; bookmark controls are disabled by default and can be enabled in Settings, with saved items stored locally under `signal.bookmarks`
 - **Full-text read-later archive** — saving a bookmark stores the article's extracted preview blocks in D1, so the saved article opens with full text offline, survives the weekly prune, can be searched by body text, and offers a **Download for offline** action; archives are scoped to the sync key (or an on-device archive key) and are never exposed publicly
-- **Optional anonymous multi-device sync** — a random sync key generated in Settings keeps bookmarks, visited links, interests, and preferences aligned across the macOS app and phone PWA with no account; the key is sent only in a request header and only its hash is stored. Settings → Sync also exports/imports the same state as JSON (OPML export is not implemented yet)
+- **Optional anonymous multi-device sync** — a random sync key generated in Settings keeps bookmarks, visited links, interests, and preferences aligned across the macOS app and phone PWA with no account; the key is sent only in a request header and only its hash is stored. Settings → Sync also exports/imports the same state as JSON
 - **PWA-ready assets and offline caching** including manifest, service worker, touch icons, cached shell assets, cached `/api/items` responses for previously visited views, cached archived payloads for saved articles, a standalone launch veil, and skeleton loading states
 - **Reconnect list refresh** re-fetches the current view from backend stored items only; it does **not** refresh upstream sources
 - **Cloudflare-native deployment** with Workers, D1, Cron Triggers, and Workers Static Assets
@@ -131,7 +131,7 @@ It optimizes for:
 - TypeScript
 - Cloudflare Workers
 - Web Standard APIs
-- `node-html-parser` (HTML), `fast-xml-parser` (RSS/Atom and OPML)
+- `node-html-parser` (HTML), `fast-xml-parser` (RSS/Atom)
 
 ### Frontend
 
@@ -298,7 +298,6 @@ On-demand refresh is available through:
 
 - the header refresh button for re-fetching the current backend-stored feed view
 - `POST /api/refresh` for triggering an immediate upstream source refresh across all sources, user feeds included; it stays synchronous and returns per-source outcomes
-- adding a feed (`POST /api/feeds` or OPML import), which enqueues that feed's refresh immediately
 
 ---
 
@@ -306,7 +305,7 @@ On-demand refresh is available through:
 
 ### `GET /healthz`
 
-Returns service health and per-source refresh status for the built-in sources. The `/healthz` JSON keeps that fixed built-in shape; user feeds appear on the `/status` dashboard and in `GET /api/feeds`, and MCP `list_sources` (below) lists every configured source, `feed:<id>` included, with item counts and last success.
+Returns service health and per-source refresh status for the built-in sources. The `/healthz` JSON keeps that fixed built-in shape; user feeds appear on the `/status` dashboard, and MCP `list_sources` (below) lists every configured source, `feed:<id>` included, with item counts and last success.
 
 ### `GET /status`
 
@@ -371,27 +370,9 @@ Returns a `For You` ranking for an interests string. Cache-miss requests are lim
 
 Triggers an immediate upstream refresh across all sources, including enabled user feeds, and returns per-source outcomes. It fans out through the `SELF` binding and takes each source's refresh lock, so it cannot race the hourly Queue consumer; a source that is already refreshing returns `ok: false` with `refresh already in progress`.
 
-### `GET /api/feeds`
-
-Lists the user-managed RSS/Atom feeds: `id`, `source` (`feed:<id>`), `url`, `title`, `site_url`, `enabled`, `last_fetched_at`, `last_error`, plus the per-instance `cap` (20). Disabled feeds stay stored but are not fetched. Never cached.
-
-### `POST /api/feeds`
-
-Adds a feed from `{"url": "...", "title": "..."}`. The URL must pass the same public-http(s) policy as article previews: no credentials, no non-standard ports, and no loopback/private/link-local hosts. Adding an already-configured URL returns the existing row. A newly created feed is enqueued for an immediate refresh through `REFRESH_QUEUE`; `refresh_enqueued: false` (plus a `warning`) means the send failed and the next hourly run will retry. Returns `201` when created, `200` for an existing URL, `409` when the 20-feed cap is reached, and `400` for an invalid URL. Mutations are limited to 30 per minute per IP, and a browser request from another origin is rejected with `403`, so a third-party page cannot change the instance's feeds. There is no authentication: a non-browser client that can reach the instance can manage feeds, so public deployments should add access control at the edge (see `docs/RUNBOOK.md`).
-
-`DELETE /api/feeds/:id` removes a feed together with its stored items, `sync_state` row, refresh lock, and cached icon.
-
 ### `GET /feed-icons/:id`
 
-Serves a user feed's site icon. The first request per feed fetches the site's conventional favicon paths in order (`/favicon.ico`, then `/favicon.png`) server-side (same public-http(s) policy and 5-second timeout per attempt as feed discovery), stores the bytes in D1, and serves them with `Cache-Control: public, max-age=2592000, immutable`; later requests come from the browser cache, then Cloudflare's edge cache, then D1. Raster formats only — an SVG or non-image response falls back to the bundled RSS glyph with a one-hour cache so a later upstream fix is picked up.
-
-### `POST /api/feeds/discover`
-
-Body `{"url": "..."}`. Fetches the URL (10-second timeout, 512 KB cap, every redirect hop validated by the same public-http(s) policy) and returns `{"feeds":[{"url","title","type"}]}`. A direct RSS/Atom document comes back as a single candidate; an HTML page is scanned for `<link rel="alternate" type="application/rss+xml">` and `application/atom+xml` links. Limited to 20 requests per minute per IP.
-
-### `POST /api/feeds/opml`
-
-Imports an OPML 2.0 document passed as the request body. Outlines carrying an `xmlUrl` are added — deduplicated against existing feeds and capped at 20 — and the response reports `added`, `duplicates`, and `skipped`. Invalid or non-http(s) URLs are skipped; a document that is not OPML returns `400`. Imported feeds are enqueued for an immediate refresh.
+Serves a user feed's site icon. The first request per feed fetches the site's conventional favicon paths in order (`/favicon.ico`, then `/favicon.png`) server-side (same public-http(s) policy and 5-second timeout per attempt as feed fetching), stores the bytes in D1, and serves them with `Cache-Control: public, max-age=2592000, immutable`; later requests come from the browser cache, then Cloudflare's edge cache, then D1. Raster formats only — an SVG or non-image response falls back to the bundled RSS glyph with a one-hour cache so a later upstream fix is picked up.
 
 ### `GET /llms.txt`
 
@@ -442,9 +423,9 @@ valid feed with zero entries advances `last_fetched_at` and leaves the stored
 items untouched; a failure stores `last_error` and keeps the previous
 validators. Removing a feed deletes that source's items, sync state, and
 refresh lock in one batch, under the source's refresh lock. Feed rows are
-configuration: built-in health surfaces (`/healthz`, `/status`, digests) stay
-scoped to the three built-in sources, per-feed status is exposed through
-`GET /api/feeds`, and MCP `list_sources` lists every configured source.
+configuration written by the companion admin app; built-in health surfaces
+(`/healthz`, `/status`, digests) stay scoped to the three built-in sources, and
+MCP `list_sources` lists every configured source.
 
 The UI/API render items from the full stored set, ordered by article date descending by default. `GET /api/items?sort=momentum` ranks by star/point velocity from stored snapshot deltas and uses the date order as its tiebreak; the home feed opts into that order only after **Settings → Reading → Sort by momentum** is enabled (off by default). The setting also gates the GitHub Δ24h/Δ7d badges, is stored under `signal.momentumSortEnabled`, and travels with the synced preferences and JSON export/import.
 
@@ -502,8 +483,8 @@ Presentation-layer note:
 - settings are grouped into tabs:
   - `Appearance` — Theme and UI density
   - `Reading` — Article preview (including Mermaid diagrams), feed sorting (momentum), bookmarks, and AI personalization
-  - `Sources` — visible built-in and custom sources, plus custom feed management
-- `Sources` also manages custom feeds: paste a feed or site URL and **Add feed** (a site URL is scanned for its RSS/Atom link first), **Import OPML** to add every `xmlUrl` outline in a file, and the × button removes a feed with its stored articles after a confirmation. Each one-line row shows the site's favicon and a compact last-fetch or error status (details in the tooltip); newly added feeds — including ones added on another device — are selected automatically and the view refreshes once the first fetch settles. The 20-feed limit and the import counts (added, already present, skipped) are reported inline.
+  - `Sources` — visible built-in and custom sources
+- custom feeds are managed in the companion [`boring-signal-admin`](https://github.com/boringcode-dev/boring-signal-admin) app; a feed added there appears here as a source filter and is selected automatically when the page next loads
 - tabs support click, arrow keys, Home, and End; validation jumps to `Sources` or `Reading` when that tab needs attention
 - themes are shown as a 2-column swatch grid; density options sit below in a 2-column row
 - the selected theme is applied when the dialog is saved, and the settings form scrolls internally on short screens
