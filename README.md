@@ -208,6 +208,8 @@ Then open:
 
 - `http://127.0.0.1:8788`
 
+Editing `web-static/static/app.js`, `notifications.js`, `style.css`, or `theme-init.js` requires `npm run build:assets`; the content-hashed output and `web-static/static/manifest.json` are committed, and `npm run check:assets` fails if they drift.
+
 ### Run tests
 
 ```bash
@@ -233,8 +235,11 @@ Both queues must exist before `wrangler deploy`; it validates them but does not 
 ### Deploy
 
 ```bash
+npm run build:assets
 npm run deploy
 ```
+
+The release workflow runs `build:assets` itself; run it manually before a local deploy.
 
 If you are reproducing this deployment in another Cloudflare account, bind the Worker to a custom domain in Cloudflare or use the generated `*.workers.dev` hostname.
 
