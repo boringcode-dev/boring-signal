@@ -163,6 +163,7 @@ function makeHarness(
     appVersion: "test",
     inlineCss: ":root{}",
     themeInitScript: "",
+    appScriptUrl: "/static/app.js",
     nonce: "test-nonce",
   });
   const dom = new JSDOM(html, {

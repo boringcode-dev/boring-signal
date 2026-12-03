@@ -49,6 +49,9 @@ export interface PageData {
    * independent of the asset pipeline. */
   inlineCss: string;
   themeInitScript: string;
+  /** Content-hashed /static/app-<hash>.js resolved by the platform layer from
+   * the asset manifest; the no-build fallback is the plain /static/app.js. */
+  appScriptUrl: string;
   /** Per-response CSP nonce. The platform layer puts the same value in the
    * Content-Security-Policy header; app.js reads it from the root element's
    * data-csp-nonce attribute for the Mermaid style elements it injects. */
@@ -360,7 +363,7 @@ export function renderIndexPage(data: PageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
     <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
-    <script src="/static/app.js?v=146" defer></script>
+    <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sourceRegistry))}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
@@ -1112,6 +1115,8 @@ export interface NotificationsPageData {
   appVersion: string;
   inlineCss: string;
   themeInitScript: string;
+  /** Content-hashed /static/notifications-<hash>.js from the asset manifest. */
+  notificationsScriptUrl: string;
   /** Same per-response CSP nonce as PageData. */
   nonce: string;
 }
@@ -1177,7 +1182,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
     <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
-    <script src="/static/notifications.js?v=2" defer></script>
+    <script src="${escapeHtml(data.notificationsScriptUrl)}" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <header class="shell page-header notifications-header">

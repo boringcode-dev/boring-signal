@@ -16,6 +16,9 @@ describe("buildLlmsTxt", () => {
     expect(text).toContain("/item/<source>/<external_id>");
     expect(text).toContain("https://signal.example/mcp");
     expect(text).toContain("https://signal.example/llms.txt");
+    expect(text).toContain("- [Site](https://signal.example/)");
+    expect(text).toContain("- [MCP endpoint](https://signal.example/mcp)");
+    expect(text).toContain("- [llms.txt](https://signal.example/llms.txt)");
     expect(text).toContain("Server version: 1.2.3");
   });
 

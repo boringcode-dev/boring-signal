@@ -29,13 +29,18 @@ npm run dev
 
 Local dev serves on `http://127.0.0.1:8788` by default.
 
+Editing `web-static/static/app.js`, `notifications.js`, `style.css`, or `theme-init.js` requires `npm run build:assets`: the Worker and service worker resolve content-hashed filenames from `web-static/static/manifest.json`. `npm run dev` still works without a build through the manifest fallback.
+
 ## Test & verify
 
 ```bash
 npm run typecheck
 npm test
 npm run db:migrate:local
+npm run check:assets
 ```
+
+`check:assets` rebuilds the hashed assets and fails if the committed `web-static/` output drifts.
 
 If you change GitHub Actions, migrations, or Worker wiring, run the migration smoke step too before calling the work done.
 

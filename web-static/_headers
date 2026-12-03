@@ -8,11 +8,20 @@
   Permissions-Policy: accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), publickey-credentials-get=(), screen-wake-lock=(), serial=(), usb=(), xr-spatial-tracking=()
   Cross-Origin-Opener-Policy: same-origin
 
-# Browser-cache static assets for a year. Every URL the HTML or manifest
-# references carries a ?v= build stamp, so replacing an asset requires bumping
-# that stamp. service-worker.js is intentionally excluded so updates land.
+# Browser-cache static assets for a year. Hashed files are content-addressed
+# (the asset build writes <name>-<hash>.js|css), and the remaining hand-written
+# URLs carry a ?v= build stamp. service-worker.js is intentionally excluded so
+# updates land.
 /static/*
   Cache-Control: public, max-age=31536000, immutable
+
+# The asset manifest is the one mutable file under /static/: it names the
+# current hashes, so it must never be cached for a year. Cloudflare merges
+# every matching rule, so this produces "...immutable, no-cache" and the
+# no-cache directive (revalidate before reuse) is what browsers act on. The
+# service worker additionally fetches it with cache: "reload".
+/static/manifest.json
+  Cache-Control: no-cache
 
 /favicon.svg
   Cache-Control: public, max-age=31536000, immutable

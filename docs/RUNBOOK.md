@@ -425,7 +425,7 @@ SSR HTML and API responses are produced by the Worker, so `web-static/_headers` 
 The policy is built by `platforms/cloudflare/src/securityHeaders.ts`:
 
 - `script-src 'self' 'sha256-…'` — the hash is computed at render time from the exact `theme-init.js` text the template inlines; `app.js`, `notifications.js`, and the lazily loaded Mermaid/DOMPurify bundles are same-origin.
-- `style-src` / `style-src-elem` — a per-response nonce covers the inlined `style.css` and the `<style>` elements Mermaid injects per diagram (app.js copies the nonce onto them). `style-src-attr 'unsafe-inline'` is required because Mermaid emits `style=""` attributes inside its SVG; nonces do not apply to style attributes.
+- `style-src` / `style-src-elem` — a per-response nonce covers the inlined hashed stylesheet and the `<style>` elements Mermaid injects per diagram (app.js copies the nonce onto them). `style-src-attr 'unsafe-inline'` is required because Mermaid emits `style=""` attributes inside its SVG; nonces do not apply to style attributes.
 - `img-src 'self' data: https: http:` — article previews render images directly from the article's origin.
 - `connect-src 'self'`, `worker-src 'self'`, `manifest-src 'self'`, `font-src 'self'`, `media-src 'self'`.
 - `object-src 'none'`, `base-uri 'none'`, `form-action 'self'`, `frame-src 'none'`, `frame-ancestors 'none'`.
@@ -451,7 +451,7 @@ The target end state is enforcement; keeping report-only in `wrangler.toml` is o
 require-trusted-types-for 'script'; trusted-types signal dompurify 'allow-duplicates'
 ```
 
-First-party DOM sinks in `app.js`/`notifications.js` route every `innerHTML`/`insertAdjacentHTML`/script-URL assignment through the `signal` Trusted Types policy, and DOMPurify creates its allowed `dompurify` policy. **Do not enforce `require-trusted-types-for` yet**: the vendored `mermaid.min.js` (11.17.2) still assigns strings to `innerHTML` internally. Those are the remaining reports when a diagram renders; they are expected and are the concrete blocker for enforcement. Revisit after upgrading or replacing Mermaid, then move the directive into the enforcing policy and remove the report-only header.
+First-party DOM sinks in `app.js`/`notifications.js` route every `innerHTML`/`insertAdjacentHTML`/script-URL assignment through the `signal` Trusted Types policy, and DOMPurify creates its allowed `dompurify` policy. **Do not enforce `require-trusted-types-for` yet**: the vendored Mermaid ESM bundle (`mermaid-esm/entry.js`, 11.17.2) still assigns strings to `innerHTML` internally. Those are the remaining reports when a diagram renders; they are expected and are the concrete blocker for enforcement. Revisit after upgrading or replacing Mermaid, then move the directive into the enforcing policy and remove the report-only header.
 
 ## Edge rate limiting and WAF
 
@@ -505,10 +505,10 @@ Before considering any `core/render.ts` change done:
    ```
 
 3. Load `http://127.0.0.1:8788` and verify:
-   - the document has no external `style.css` or `theme-init.js` request; both are inlined in `<head>`
+   - the document has no external stylesheet or `theme-init.js` request; both are inlined in `<head>`
    - the response carries `Cache-Control: private, no-store` (the five-minute edge copy lives in the Cache API and is rewritten to this header on the way out)
    - the response carries `Content-Security-Policy-Report-Only` (or `Content-Security-Policy` when `SIGNAL_CSP_REPORT_ONLY=false`), plus `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and `Cross-Origin-Opener-Policy: same-origin`; the CSP nonce matches `document.documentElement.dataset.cspNonce`
-   - the DevTools console has no CSP directive violations on home, Settings, Saved, or an open preview. Trusted Types reports from `mermaid.min.js` are expected while the vendored renderer still uses string `innerHTML`; see "Security headers, Content Security Policy, and Trusted Types"
+   - the DevTools console has no CSP directive violations on home, Settings, Saved, or an open preview. Trusted Types reports from the Mermaid ESM bundle are expected while the vendored renderer still uses string `innerHTML`; see "Security headers, Content Security Policy, and Trusted Types"
    - in a regular browser tab the launch veil stays hidden (`display: none`) and is removed from the DOM; in an installed/standalone window it is visible and fades out within about a second
    - throttle the network, then change a source filter or run a search: skeleton cards appear after ~150 ms and are replaced by the new cards; `View more` appends three skeleton rows
    - enable article preview, throttle the network, and open a card: the preview skeleton appears immediately (title, byline, and body placeholders) and the provisional card title is not shown; the fetched title/content then fade in. A failed preview clears the skeleton, restores the card title, and shows the error status
@@ -538,9 +538,9 @@ Before considering any `core/render.ts` change done:
 
 The launch veil and skeleton styles are part of the server-rendered HTML/CSS shell. When changing `core/render.ts`, `web-static/static/style.css`, `web-static/static/theme-init.js`, or `web-static/static/app.js`:
 
-- bump the `app.js?v=` value in `core/render.ts` and `web-static/service-worker.js`
-- bump `SHELL_CACHE` in `web-static/service-worker.js`
+- run `npm run build:assets` and commit the regenerated `web-static/static/<name>-<hash>.*` files and `manifest.json`; CI's `check:assets` step fails when they drift
+- bump `SHELL_CACHE` in `web-static/service-worker.js` when the precache set or HTML shell changes
 - bump `SAVED_CACHE` in `web-static/service-worker.js` when the archived payload shape served by `GET /api/saved` changes, so old cached payloads are dropped
-- when replacing `web-static/static/mermaid.min.js` or `web-static/static/purify.min.js`, bump the matching `?v=` value in `web-static/static/app.js`
+- when replacing `web-static/static/preview-diagrams.js`, `web-static/static/mermaid-esm/entry.js`, or its chunks, bump the matching `?v=` value in `web-static/static/app.js` or `preview-diagrams.js`
 
 The service worker navigation handler is network-first, but the version bump ensures installed clients install the new shell atomically.

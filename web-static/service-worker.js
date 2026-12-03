@@ -1,22 +1,30 @@
-const SHELL_CACHE = "signal-shell-v175";
+const SHELL_CACHE = "signal-shell-v176";
 const ITEMS_CACHE = "signal-items-v25";
 // Saved read-later payloads (GET /api/saved) are cached here so a saved
 // article opens with full text while offline. Deletions clear this cache
 // through the "saved-forget" message below.
 const SAVED_CACHE = "signal-saved-v1";
-const CORE_ASSETS = [
+// Static shell entries that never change name. No ?v= stamps: the app script
+// is content-hashed and appended from the manifest, and the icon URLs the
+// HTML uses carry stamps that the cache lookup ignores (ignoreSearch).
+const SHELL_ASSETS = [
   "/",
-  "/static/app.js?v=146",
   "/static/source-icons/hackernews.svg",
   "/static/source-icons/github.svg",
   "/static/source-icons/huggingface.svg",
   "/static/source-icons/rss.svg",
-  "/favicon.svg?v=9",
-  "/site.webmanifest?v=20",
-  "/apple-touch-icon.png?v=8",
-  "/icon-192.png?v=8",
-  "/icon-512.png?v=8",
+  "/favicon.svg",
+  "/site.webmanifest",
+  "/apple-touch-icon.png",
+  "/icon-192.png",
+  "/icon-512.png",
 ];
+// Used when there is no manifest: a checkout that has not run the asset build
+// still serves the unhashed app.js.
+const FALLBACK_CORE_ASSETS = [...SHELL_ASSETS, "/static/app.js"];
+// Built assets the shell actually fetches. style.css and theme-init.js are
+// inlined into the HTML, so precaching them would only waste quota.
+const MANIFEST_PRECACHE = ["app.js"];
 const STATIC_ASSET_PATHS = new Set([
   "/favicon.svg",
   "/site.webmanifest",
@@ -27,10 +35,29 @@ const STATIC_ASSET_PATHS = new Set([
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(CORE_ASSETS)),
+    loadCoreAssets().then((assets) =>
+      caches.open(SHELL_CACHE).then((cache) => cache.addAll(assets)),
+    ),
   );
   self.skipWaiting();
 });
+
+async function loadCoreAssets() {
+  try {
+    // The manifest is not content-hashed and /static/* is served immutable,
+    // so a plain fetch could precache a previous deploy's filenames, which
+    // are deleted by the next build. "reload" bypasses the HTTP cache.
+    const response = await fetch("/static/manifest.json", { cache: "reload" });
+    if (!response.ok) return FALLBACK_CORE_ASSETS;
+    const manifest = await response.json();
+    const hashed = MANIFEST_PRECACHE.map((name) => manifest?.[name])
+      .filter((file) => typeof file === "string" && file !== "")
+      .map((file) => `/static/${file}`);
+    return [...SHELL_ASSETS, ...hashed];
+  } catch {
+    return FALLBACK_CORE_ASSETS;
+  }
+}
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
@@ -214,7 +241,9 @@ self.addEventListener("message", (event) => {
 
 async function handleStaticAssetRequest(request) {
   const cache = await caches.open(SHELL_CACHE);
-  const cached = await cache.match(request);
+  // Precache entries drop the ?v= stamps the HTML uses for non-hashed files
+  // (favicon, icons), so match the path regardless of the query string.
+  const cached = await cache.match(request, { ignoreSearch: true });
   if (cached) {
     return cached;
   }

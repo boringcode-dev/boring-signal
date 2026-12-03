@@ -19,8 +19,9 @@ them as server-rendered HTML and read-only JSON. No endpoint accepts user
 content or fetches an arbitrary URL; every item response is backed by rows
 already stored in the feed.
 
-- Site: ${origin}/
-- MCP endpoint: ${origin}/mcp
+- [Site](${origin}/): the server-rendered feed
+- [MCP endpoint](${origin}/mcp): read-only Model Context Protocol over Streamable HTTP
+- [llms.txt](${origin}/llms.txt): this document
 - Server version: ${options.serverVersion}
 
 ## Endpoints

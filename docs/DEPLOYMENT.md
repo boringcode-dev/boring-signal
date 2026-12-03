@@ -43,7 +43,7 @@ npm run db:migrate:local
 npm run dev
 ```
 
-`wrangler dev` runs the Worker locally against local D1, Queue, and Workflow simulators and serves `web-static/*` through the `[assets]` binding. It pins `APP_VERSION` to `dev`, which disables the five-minute home-page HTML cache so template and stylesheet edits are visible immediately.
+`wrangler dev` runs the Worker locally against local D1, Queue, and Workflow simulators and serves `web-static/*` through the `[assets]` binding. It pins `APP_VERSION` to `dev`, which disables the five-minute home-page HTML cache so template and stylesheet edits are visible immediately. After editing `web-static/static/app.js`, `notifications.js`, `style.css`, or `theme-init.js`, run `npm run build:assets`; without a manifest the Worker falls back to the unhashed sources, so local dev still works before a build.
 
 Queues and Workflows are simulated locally with no production impact. To exercise the cron path without waiting for the clock:
 
@@ -57,10 +57,11 @@ The log shows one `QUEUE boring-signal-refresh 1/1` line per source; the consume
 ## Deploy
 
 ```bash
+npm run build:assets
 npm run deploy
 ```
 
-The deploy workflow in [`.github/workflows/deploy-cloudflare.yml`](../.github/workflows/deploy-cloudflare.yml) uses the same command after validating secrets, re-running verification, and applying remote D1 migrations.
+The deploy workflow in [`.github/workflows/deploy-cloudflare.yml`](../.github/workflows/deploy-cloudflare.yml) runs `build:assets` itself, then uses the same deploy command after validating secrets, re-running verification, and applying remote D1 migrations.
 
 ## Configuration
 
@@ -68,11 +69,11 @@ See the configuration table in [README.md](../README.md#configuration) — this 
 
 ## CI/CD flow
 
-1. Pull requests and `main` pushes run [CI](../.github/workflows/ci.yml): typecheck, unit tests, and a local D1 migration smoke run.
+1. Pull requests and `main` pushes run [CI](../.github/workflows/ci.yml): typecheck, unit tests, a local D1 migration smoke run, and the asset drift check (`check:assets`).
 2. Pull requests run [Preview (Cloudflare)](../.github/workflows/preview-cloudflare.yml), which uploads a Worker version and comments its preview URL on the PR.
 3. Non-`main` branch pushes run [Preview branch (Cloudflare)](../.github/workflows/preview-branch-cloudflare.yml). It type-checks, tests, and uploads a stable per-branch preview alias, then writes the URL to the Actions run summary. If the branch already has an open PR, it defers to the PR preview workflow instead of uploading twice.
 4. `main` pushes and manual dispatch run [Deploy (Cloudflare)](../.github/workflows/deploy-cloudflare.yml).
-5. Deploy validates Cloudflare credentials, re-runs verification, applies remote D1 migrations, and deploys the Worker.
+5. Deploy validates Cloudflare credentials, re-runs verification, regenerates the hashed assets, applies remote D1 migrations, and deploys the Worker.
 
 Preview versions share the production D1 database and do not receive cron-triggered refreshes. A branch that changes the schema needs its migration applied before its preview will work correctly.
 
@@ -87,7 +88,7 @@ The checked-in `wrangler.toml` config does not hardcode a route. Domain attachme
 - Queues (Free): 10K operations/day. Message retention is fixed at 24 hours and cannot be raised. Each hourly run produces and delivers one message per source — 3 built-ins plus every enabled user feed (at most 20), so at most 23 produces + 23 deliveries (+ retries) per run, a bit over 1.1K operations per day at full capacity. The dead-letter queue stores failures for at most 24 hours.
 - Workflows (Free): 3,000 steps/day. The maintenance Workflow uses 2 steps on an hourly run and 3 on the weekly run (at most ~72/day), each with a small retry budget.
 - Source refreshes fetch one page per source per hourly fan-out; the Queue consumer runs one source per invocation (`max_batch_size = 1`). Hugging Face reads about 272 KB of JSON from `/api/daily_papers` instead of the ~1.4 MB `/papers/trending` HTML page; source error details are capped at 200 characters, and HTML error pages are reduced to a fixed message before they reach D1 or the UI. GitHub 429s use a concise rate-limit message while cached GitHub items remain available. A source that fails a delivery is retried 30 seconds later, up to 3 deliveries, then dead-lettered. User-feed refreshes add at most 20 fetches per hour; each feed body is capped at 1 MB and each refresh keeps at most 50 items, and an unchanged feed costs a conditional request and a `304` instead of a re-download. Adding feeds and OPML import are rate-limited per IP, and discovery does one outbound fetch with a 512 KB cap. A manual `POST /api/refresh` now fans out one `SELF` invocation per source (3 + feeds), so watch the Free plan's 50-subrequest-per-invocation budget if the feed cap is ever raised.
-- The five-minute home-page cache absorbs most `GET /` traffic, so only cache misses run the feed query and render the HTML. The browser response is `private, no-store`; edge caching is the Worker Cache API, not the CDN, so the zone's Browser Cache TTL setting cannot rewrite the client TTL. Each cold-isolate cache miss also reads `style.css` and `theme-init.js` through the `ASSETS` binding (two local subrequests), then reuses them in memory.
+- The five-minute home-page cache absorbs most `GET /` traffic, so only cache misses run the feed query and render the HTML. The browser response is `private, no-store`; edge caching is the Worker Cache API, not the CDN, so the zone's Browser Cache TTL setting cannot rewrite the client TTL. Each cold-isolate cache miss also reads the hashed stylesheet (resolved from the manifest) and `theme-init.js` through the `ASSETS` binding (two local subrequests), then reuses them in memory.
 - Published feeds (`/feed.xml`, `/feed.atom`, `/feed.json`, and per-source variants) each run one feed query for at most 50 entries on a Cache API miss, then pure string serialization — no AI calls or upstream fetches. The combined feed uses the same cluster-collapse query as the home page's All view; per-source feeds stay index-backed. `sync_state.last_success_at` keys the edge copy, so readers see fresh content after the hourly refresh; conditional requests return `304` before the item query. Item permalinks (`/item/:source/:externalId`) run one indexed `findItemByKey` lookup. An optional WebSub ping is one outbound subrequest per successful source refresh, capped at 5 seconds and run through `waitUntil`, so it does not block refresh latency.
 - Source-health transition logging is write-free on a stable hourly tick: `scheduled()` persists `sync_state.health_state` only when a source's derived `ok`/`degraded`/`stalled` state changes, and `consecutive_failures` rides on the success/failure writes that already happen. `GET /status` is uncached and reads only `sync_state`.
 - The standalone launch veil and skeleton styles are inlined with the existing HTML/CSS, so they add no extra requests. Bump the shell cache version when the HTML shell or `app.js` changes; see [RUNBOOK.md](RUNBOOK.md#pwa-shell-updates).
