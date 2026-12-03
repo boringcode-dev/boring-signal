@@ -397,6 +397,14 @@ Imports an OPML 2.0 document passed as the request body. Outlines carrying an `x
 
 A plain-text index of the public API for agents: endpoints, parameters, response shapes, MCP tools, and rate limits.
 
+### `GET /robots.txt`
+
+Crawl hints served by the Worker: allow all crawlers and point them at the `Sitemap:` for the origin the request arrived on, so previews and local dev document themselves.
+
+### `GET /sitemap.xml`
+
+Sitemap listing the home page and up to 2,000 item permalinks in feed recency order. Only stored rows are listed — item permalinks are pruned weekly, so every URL in the sitemap still returns `200` when crawled. Edge-cached for an hour and keyed on `APP_VERSION`.
+
 ### `POST /mcp`
 
 Read-only [Model Context Protocol](https://modelcontextprotocol.io) endpoint over Streamable HTTP (stateless; `GET` and `DELETE` return `405`). Tools:

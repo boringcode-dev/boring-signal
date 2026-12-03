@@ -2544,6 +2544,21 @@ body.is-dialog-open {
   text-decoration: none;
 }
 
+/* Mobile tap targets: stack the source links as full-width 48px rows. Inline
+   links in flowing text sit inside the 48px finger area of their neighbours,
+   which fails Lighthouse's tap-target audit. */
+@media (max-width: 560px) {
+  .digest-bullet-sources a {
+    display: flex;
+    align-items: center;
+    min-height: 48px;
+  }
+
+  .digest-bullet-sep {
+    display: none;
+  }
+}
+
 .digest-bullet-sources a:hover {
   text-decoration: underline;
 }
@@ -3050,7 +3065,7 @@ body.is-dialog-open {
   gap: 0.35rem;
   padding-left: 2.35rem;
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   word-break: break-word;
@@ -3395,7 +3410,7 @@ body.is-dialog-open {
   gap: 0.4rem;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   letter-spacing: 0.04em;
   line-height: 1.4;
   text-align: center;
@@ -3618,7 +3633,7 @@ body.is-dialog-open {
   }
 
   .item-host {
-    font-size: 0.72rem;
+    font-size: 0.75rem;
   }
 }
 
@@ -3882,7 +3897,7 @@ body.is-dialog-open {
 .item-page-date {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
