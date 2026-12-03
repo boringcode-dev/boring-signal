@@ -16,22 +16,6 @@ import {
 import type { SearchMode } from "../../../core/search.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
 import { RssSource } from "../../../core/sources/rss.ts";
-import type { FeedRecord } from "../../../core/domain.ts";
-import {
-  discoverFeedLinks,
-  feedSiteUrlFromUrl,
-  feedTitleFromUrl,
-  fetchFeedUrl,
-  looksLikeFeedDocument,
-  MAX_DISCOVERY_BYTES,
-  MAX_FEEDS_PER_INSTANCE,
-  MAX_OPML_BYTES,
-  normalizeFeedTitle,
-  normalizeFeedUrl,
-  parseOpmlFeeds,
-  type FeedFetchOutcome,
-} from "../../../core/feeds.ts";
-import { readLimitedText } from "../../../core/sources/util.ts";
 import {
   renderIndexPage,
   renderNotificationEntries,
@@ -122,24 +106,16 @@ import {
 } from "../../../core/feedRoutes.ts";
 import { buildSourceHealthReport } from "../../../core/health.ts";
 import { digestEnabled, loadConfig } from "./config.ts";
-import {
-  addFeedEntry,
-  importOpmlEntries,
-  removeFeedGuarded,
-} from "./feedsAdmin.ts";
 import { isKnownSourceKey, latestSuccessAt } from "./freshness.ts";
 import {
   isInternalRefreshAuthorized,
   resolveInternalRefreshKey,
 } from "./internalRefresh.ts";
 import { handleMcpRequest } from "./mcp.ts";
-import { isSameOriginWrite } from "./originCheck.ts";
 import {
   REFRESH_MESSAGE_VERSION,
-  enqueueSourceRefresh,
   isRunComplete,
   processRefreshBatch,
-  type EnqueueRefreshResult,
   type RefreshQueueMessage,
 } from "./refreshQueue.ts";
 import {
@@ -439,7 +415,7 @@ async function routeRequest(
   }
   // The /status dashboard covers every source (built-ins and user feeds);
   // the /healthz JSON stays scoped to the built-ins so its operational shape
-  // is stable. Per-feed JSON status is also available from GET /api/feeds.
+  // is stable.
   if (url.pathname === "/healthz") return handleHealthz(build(), repo);
   if (url.pathname === "/status") {
     return handleStatusPage({
@@ -505,26 +481,6 @@ async function routeRequest(
       onEvent: (event, fields) =>
         console.warn(JSON.stringify({ event, ...fields })),
     });
-  }
-  if (url.pathname === "/api/feeds") {
-    if (request.method === "GET") return handleListFeeds(repo);
-    if (request.method === "POST") {
-      return handleAddFeed(request, env, repo);
-    }
-    return methodNotAllowed("GET, POST");
-  }
-  if (url.pathname === "/api/feeds/opml") {
-    if (request.method !== "POST") return methodNotAllowed("POST");
-    return handleImportOpml(request, env, repo);
-  }
-  if (url.pathname === "/api/feeds/discover") {
-    if (request.method !== "POST") return methodNotAllowed("POST");
-    return handleDiscoverFeed(request, env);
-  }
-  const feedIdMatch = /^\/api\/feeds\/(\d+)$/.exec(url.pathname);
-  if (feedIdMatch) {
-    if (request.method !== "DELETE") return methodNotAllowed("DELETE");
-    return handleRemoveFeed(request, repo, Number(feedIdMatch[1]));
   }
   if (url.pathname === "/api/personalize") {
     if (request.method !== "POST") {
@@ -617,7 +573,7 @@ async function handleHome(
       resolveAssetUrl(env, "/static/app.js"),
     ]);
   // The banner carries built-in source failures only; a user feed's error is
-  // configuration/fetch detail for its owner and lives in /api/feeds.
+  // configuration/fetch detail for its owner and lives on /status.
   const errors = buildErrors(
     build().map((item) => ({
       source: item.key(),
@@ -2665,342 +2621,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-// ---------------------------------------------------------------------------
-// User feeds API (issue #39). Feed management is instance configuration and
-// deliberately unauthenticated, like POST /api/refresh: non-browser clients
-// that can reach the Worker can change feeds. The same-origin check only
-// stops a third-party page from mutating the instance through a visitor's
-// browser; per-IP rate limits are the remaining abuse guard. Public
-// deployments should gate the app at the edge (docs/RUNBOOK.md).
-// URL handling shares the preview path's SSRF policy.
-// ---------------------------------------------------------------------------
-
-const FEEDS_WRITE_RATE_LIMIT_PER_MINUTE = 30;
-const FEEDS_DISCOVERY_RATE_LIMIT_PER_MINUTE = 20;
-const FEEDS_BODY_LIMIT_BYTES = 16_384;
-const DISCOVERY_TIMEOUT_MS = 10_000;
-
-function feedsJson(payload: unknown, status = 200): Response {
-  return Response.json(payload, {
-    status,
-    headers: { "Cache-Control": PRIVATE_NO_STORE },
-  });
-}
-
 function methodNotAllowed(allow: string): Response {
   return new Response("method not allowed", {
     status: 405,
     headers: { Allow: allow },
   });
-}
-
-function feedToJson(feed: FeedRecord) {
-  return {
-    id: feed.id,
-    source: `feed:${feed.id}`,
-    url: feed.url,
-    title: feed.title,
-    site_url: feed.siteUrl,
-    enabled: feed.enabled,
-    last_fetched_at: feed.lastFetchedAt ?? null,
-    last_error: feed.lastError ?? null,
-  };
-}
-
-async function handleListFeeds(repo: D1Repository): Promise<Response> {
-  const feeds = await repo.listFeeds();
-  return feedsJson({
-    cap: MAX_FEEDS_PER_INSTANCE,
-    feeds: feeds.map(feedToJson),
-  });
-}
-
-async function handleAddFeed(
-  request: Request,
-  env: Env,
-  repo: D1Repository,
-): Promise<Response> {
-  const allowed = await takeRateLimit(
-    caches.default,
-    requestClientIp(request),
-    {
-      namespace: "feeds-write",
-      limit: FEEDS_WRITE_RATE_LIMIT_PER_MINUTE,
-    },
-  );
-  if (!allowed) {
-    return feedsJson({ error: "too many feed changes" }, 429);
-  }
-  if (!isSameOriginWrite(request)) {
-    return feedsJson({ error: "cross-origin request rejected" }, 403);
-  }
-  const body = await readLimitedJsonBody(request);
-  if (!body) return feedsJson({ error: "invalid JSON body" }, 400);
-
-  const url = normalizeFeedUrl(typeof body.url === "string" ? body.url : "");
-  if (!url) {
-    return feedsJson({ error: "invalid feed URL", reason: "invalid_url" }, 400);
-  }
-
-  const title = normalizeFeedTitle(body.title) || feedTitleFromUrl(url);
-  // The repository enforces dedupe and the cap at the write path, so the
-  // outcome reflects actual inserts rather than a pre-read count.
-  const outcome = await addFeedEntry(
-    repo,
-    { url, title, siteUrl: feedSiteUrlFromUrl(url) },
-    MAX_FEEDS_PER_INSTANCE,
-  );
-  if (outcome.kind === "limit") {
-    return feedsJson(
-      {
-        error: "feed limit reached",
-        reason: "feed_limit",
-        cap: MAX_FEEDS_PER_INSTANCE,
-      },
-      409,
-    );
-  }
-  if (outcome.kind === "existing") {
-    return feedsJson(
-      { feed: feedToJson(outcome.feed), refresh_enqueued: false },
-      200,
-    );
-  }
-
-  // New feeds refresh promptly through the same one-message-per-source queue
-  // the cron path uses; a send failure is surfaced to the client and the
-  // next hourly run retries it.
-  const enqueued = await enqueueFeedRefresh(env, outcome.feed.id);
-  return feedsJson(
-    {
-      feed: feedToJson(outcome.feed),
-      refresh_enqueued: enqueued.ok,
-      ...(enqueued.ok
-        ? {}
-        : {
-            warning:
-              "Feed added, but its immediate refresh could not be queued; it will refresh on the next hourly run.",
-          }),
-    },
-    201,
-  );
-}
-
-async function handleImportOpml(
-  request: Request,
-  env: Env,
-  repo: D1Repository,
-): Promise<Response> {
-  const allowed = await takeRateLimit(
-    caches.default,
-    requestClientIp(request),
-    {
-      namespace: "feeds-write",
-      limit: FEEDS_WRITE_RATE_LIMIT_PER_MINUTE,
-    },
-  );
-  if (!allowed) {
-    return feedsJson({ error: "too many feed changes" }, 429);
-  }
-  if (!isSameOriginWrite(request)) {
-    return feedsJson({ error: "cross-origin request rejected" }, 403);
-  }
-
-  const declaredLength = Number(request.headers.get("content-length") ?? "");
-  if (
-    Number.isFinite(declaredLength) &&
-    declaredLength > MAX_OPML_BYTES + 1024
-  ) {
-    return feedsJson({ error: "OPML file too large" }, 413);
-  }
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > MAX_OPML_BYTES) {
-    return feedsJson({ error: "OPML file too large" }, 413);
-  }
-
-  let entries: Array<{ url: string; title: string }>;
-  try {
-    entries = parseOpmlFeeds(text);
-  } catch (error) {
-    return feedsJson(
-      { error: errorMessage(error), reason: "invalid_opml" },
-      400,
-    );
-  }
-
-  // Counts come from the rows actually inserted; the feed list in the
-  // response is re-read after the write, never a pre-import snapshot.
-  const summary = await importOpmlEntries(
-    repo,
-    entries,
-    MAX_FEEDS_PER_INSTANCE,
-  );
-  let enqueued = 0;
-  for (const feed of summary.created) {
-    if ((await enqueueFeedRefresh(env, feed.id)).ok) enqueued += 1;
-  }
-  return feedsJson({
-    added: summary.added,
-    duplicates: summary.duplicates,
-    skipped: summary.skipped,
-    cap: MAX_FEEDS_PER_INSTANCE,
-    refresh_enqueued: enqueued,
-    feeds: summary.feeds.map(feedToJson),
-  });
-}
-
-async function handleDiscoverFeed(
-  request: Request,
-  env: Env,
-): Promise<Response> {
-  const allowed = await takeRateLimit(
-    caches.default,
-    requestClientIp(request),
-    {
-      namespace: "feeds-discover",
-      limit: FEEDS_DISCOVERY_RATE_LIMIT_PER_MINUTE,
-    },
-  );
-  if (!allowed) {
-    return feedsJson({ error: "too many discovery requests" }, 429);
-  }
-  if (!isSameOriginWrite(request)) {
-    return feedsJson({ error: "cross-origin request rejected" }, 403);
-  }
-  const body = await readLimitedJsonBody(request);
-  if (!body) return feedsJson({ error: "invalid JSON body" }, 400);
-  const url = normalizeFeedUrl(typeof body.url === "string" ? body.url : "");
-  if (!url) {
-    return feedsJson({ error: "invalid URL", reason: "invalid_url" }, 400);
-  }
-
-  let fetched: FeedFetchOutcome;
-  try {
-    fetched = await fetchFeedUrl(url, {
-      headers: {
-        Accept:
-          "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/html;q=0.9, */*;q=0.5",
-        "User-Agent": loadConfig(env).userAgent,
-      },
-      signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
-    });
-  } catch {
-    return feedsJson(
-      { error: "could not fetch the URL", reason: "fetch_failed" },
-      502,
-    );
-  }
-  const { response, finalUrl } = fetched;
-  if (!response.ok) {
-    return feedsJson(
-      { error: `upstream returned ${response.status}`, reason: "upstream_error" },
-      502,
-    );
-  }
-  const contentType = response.headers.get("content-type") ?? "";
-  const document = await readLimitedText(response, MAX_DISCOVERY_BYTES);
-  if (looksLikeFeedDocument(contentType, document)) {
-    return feedsJson({
-      feeds: [{ url: finalUrl, title: "", type: "feed" }],
-    });
-  }
-  if (
-    contentType.toLowerCase().includes("html") ||
-    /<!doctype html|<html[\s>]/i.test(document.slice(0, 2048))
-  ) {
-    return feedsJson({ feeds: discoverFeedLinks(document, finalUrl) });
-  }
-  return feedsJson({ feeds: [] });
-}
-
-async function handleRemoveFeed(
-  request: Request,
-  repo: D1Repository,
-  feedId: number,
-): Promise<Response> {
-  const allowed = await takeRateLimit(
-    caches.default,
-    requestClientIp(request),
-    {
-      namespace: "feeds-write",
-      limit: FEEDS_WRITE_RATE_LIMIT_PER_MINUTE,
-    },
-  );
-  if (!allowed) {
-    return feedsJson({ error: "too many feed changes" }, 429);
-  }
-  if (!isSameOriginWrite(request)) {
-    return feedsJson({ error: "cross-origin request rejected" }, 403);
-  }
-  // Hold the per-source refresh lock across the delete, so an in-flight
-  // refresh cannot reinsert items or a sync_state row for this feed after
-  // its rows are gone.
-  const outcome = await removeFeedGuarded(
-    repo,
-    feedId,
-    REFRESH_LOCK_TTL_SECONDS,
-  );
-  if (outcome === "busy") {
-    return feedsJson(
-      {
-        error: "a refresh is in progress for this feed; try again",
-        reason: "refresh_in_progress",
-      },
-      409,
-    );
-  }
-  if (outcome === "missing") return new Response("not found", { status: 404 });
-  return feedsJson({ ok: true, id: feedId });
-}
-
-async function readLimitedJsonBody(
-  request: Request,
-): Promise<Record<string, unknown> | null> {
-  const declaredLength = Number(request.headers.get("content-length") ?? "");
-  if (
-    Number.isFinite(declaredLength) &&
-    declaredLength > FEEDS_BODY_LIMIT_BYTES
-  ) {
-    return null;
-  }
-  const text = await request.text();
-  if (new TextEncoder().encode(text).length > FEEDS_BODY_LIMIT_BYTES) {
-    return null;
-  }
-  try {
-    const parsed: unknown = JSON.parse(text);
-    return typeof parsed === "object" &&
-      parsed !== null &&
-      !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Enqueues a one-off refresh for a freshly added feed. The queue consumer
- * keeps the one-source-per-invocation CPU budget and retry semantics; a
- * send failure is returned so the HTTP response can surface it (the next
- * hourly run still retries the feed). */
-async function enqueueFeedRefresh(
-  env: Env,
-  feedId: number,
-): Promise<EnqueueRefreshResult> {
-  const result = await enqueueSourceRefresh(
-    (message) => env.REFRESH_QUEUE.send(message),
-    `feed:${feedId}`,
-  );
-  if (!result.ok) {
-    console.warn(
-      JSON.stringify({
-        event: "feed_refresh_enqueue_failed",
-        feed_id: feedId,
-        error: result.error ?? "",
-      }),
-    );
-  }
-  return result;
 }
 
 function normalizeSource(raw: string): string {

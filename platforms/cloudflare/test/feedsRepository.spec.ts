@@ -64,54 +64,6 @@ describe("D1Repository feeds", () => {
     );
   }
 
-  it("enforces the cap at the write path", async () => {
-    for (let i = 0; i < 19; i += 1) {
-      insertFeed(`https://feed${i}.example.com/rss`);
-    }
-    const created = await repo.addFeeds(
-      [
-        { url: "https://a.example.com/rss", title: "A", siteUrl: "" },
-        { url: "https://b.example.com/rss", title: "B", siteUrl: "" },
-      ],
-      20,
-    );
-    expect(created.map((feed) => feed.url)).toEqual([
-      "https://a.example.com/rss",
-    ]);
-    expect(await repo.listFeeds()).toHaveLength(20);
-  });
-
-  it("skips configured URLs and returns only inserted rows", async () => {
-    insertFeed("https://known.example.com/rss", "Known");
-    const created = await repo.addFeeds(
-      [
-        { url: "https://known.example.com/rss", title: "Dup", siteUrl: "" },
-        { url: "https://new.example.com/rss", title: "New", siteUrl: "" },
-      ],
-      20,
-    );
-    expect(created).toHaveLength(1);
-    expect(created[0]).toMatchObject({
-      url: "https://new.example.com/rss",
-      title: "New",
-      enabled: true,
-    });
-    expect(await repo.listFeeds()).toHaveLength(2);
-  });
-
-  it("returns nothing when the cap is already reached", async () => {
-    for (let i = 0; i < 20; i += 1) {
-      insertFeed(`https://feed${i}.example.com/rss`);
-    }
-    await expect(
-      repo.addFeeds(
-        [{ url: "https://new.example.com/rss", title: "", siteUrl: "" }],
-        20,
-      ),
-    ).resolves.toEqual([]);
-    expect(await repo.listFeeds()).toHaveLength(20);
-  });
-
   it("stores validators and self-description on success, keeping them on failure", async () => {
     insertFeed("https://blog.example.com/rss", "Stored");
     const attemptedAtIso = "2026-12-02T00:00:00.000Z";
@@ -174,33 +126,6 @@ describe("D1Repository feeds", () => {
       consecutiveFailures: 0,
     });
     expect(count(db, "items")).toBe(1);
-  });
-
-  it("removes a feed together with its items, state, and lock", async () => {
-    insertFeed("https://blog.example.com/rss", "Blog");
-    db.prepare(
-      `INSERT INTO items (source, external_id, title, url, first_seen_at, last_seen_at, updated_at)
-       VALUES ('feed:1', 'a', 'A', 'https://example.com/a', 'x', 'x', 'x')`,
-    ).run();
-    db.prepare(
-      `INSERT INTO sync_state (source, item_count) VALUES ('feed:1', 1)`,
-    ).run();
-    db.prepare(
-      `INSERT INTO refresh_locks (source, locked_until) VALUES ('feed:1', '2999-01-01T00:00:00.000Z')`,
-    ).run();
-    db.prepare(
-      `INSERT INTO feed_icons (feed_id, content_type, data, fetched_at)
-       VALUES (1, 'image/png', ?, 'x')`,
-    ).run(new Uint8Array([1, 2, 3]));
-
-    await expect(repo.removeFeed(1)).resolves.toBe(true);
-    expect(count(db, "feeds")).toBe(0);
-    expect(count(db, "items")).toBe(0);
-    expect(count(db, "sync_state")).toBe(0);
-    expect(count(db, "refresh_locks")).toBe(0);
-    expect(count(db, "feed_icons")).toBe(0);
-
-    await expect(repo.removeFeed(1)).resolves.toBe(false);
   });
 
   it("stores, replaces, and reads back a feed icon", async () => {

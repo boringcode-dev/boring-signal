@@ -189,29 +189,11 @@ export interface FeedRepository {
    */
   findItemsByKeys(keys: string[]): Promise<FeedItem[]>;
   /**
-   * Every configured user feed (issue #39), disabled rows included, oldest
-   * first. The registry (core/sources/index.ts build()) turns enabled rows
-   * into RssSource adapters; disabled ones stay stored but are not fetched.
+   * Every configured user feed, disabled rows included, oldest first. The
+   * registry (core/sources/index.ts build()) turns enabled rows into
+   * RssSource adapters; disabled ones stay stored but are not fetched.
    */
   listFeeds(): Promise<FeedRecord[]>;
-  /**
-   * Inserts feed rows for URLs that are not configured yet, in one batch;
-   * already-configured URLs are left untouched, so re-importing an OPML file
-   * never duplicates feeds. Enforces `cap` at the write path — only as many
-   * rows as fit under the cap are inserted — and returns the rows that were
-   * actually created, so callers can report added/skipped from inserts
-   * rather than a possibly stale pre-read count.
-   */
-  addFeeds(
-    feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
-    cap: number,
-  ): Promise<FeedRecord[]>;
-  /**
-   * Deletes the feed row together with its stored items, sync_state row, and
-   * refresh lock, so a removed feed disappears from every surface. Returns
-   * false when no row matched.
-   */
-  removeFeed(id: number): Promise<boolean>;
   /**
    * Persists the outcome of one feed refresh attempt. Success stores the new
    * validators, refreshes the feed's self-description, and clears

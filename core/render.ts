@@ -618,60 +618,18 @@ export function renderIndexPage(data: PageData): string {
             <p class="config-section-copy">Show or hide sources in the filter bar and the combined feed view.</p>
           </div>
           <div class="config-options">
-            <label class="config-option">
-              <input type="checkbox" value="hackernews" data-source-option checked />
-              <img class="source-icon-image source-icon-image--dialog source-icon-image--hackernews" src="/static/source-icons/hackernews.svg" alt="" aria-hidden="true" />
+            ${data.sourceRegistry
+              .map(
+                (entry) => `<label class="config-option">
+              <input type="checkbox" value="${escapeHtml(entry.key)}" data-source-option checked />
+              <img class="source-icon-image source-icon-image--dialog source-icon-image--${escapeHtml(entry.key)}" src="${escapeHtml(entry.iconPath ?? "")}" alt="" aria-hidden="true" />
               <span class="config-option-body">
-                <span class="config-option-title">Hacker News</span>
+                <span class="config-option-title">${escapeHtml(entry.label)}</span>
               </span>
-            </label>
-            <label class="config-option">
-              <input type="checkbox" value="github" data-source-option checked />
-              <img class="source-icon-image source-icon-image--dialog source-icon-image--github" src="/static/source-icons/github.svg" alt="" aria-hidden="true" />
-              <span class="config-option-body">
-                <span class="config-option-title">GitHub Trending</span>
-              </span>
-            </label>
-            <label class="config-option">
-              <input type="checkbox" value="huggingface" data-source-option checked />
-              <img class="source-icon-image source-icon-image--dialog source-icon-image--huggingface" src="/static/source-icons/huggingface.svg" alt="" aria-hidden="true" />
-              <span class="config-option-body">
-                <span class="config-option-title">Hugging Face Trending Papers</span>
-              </span>
-            </label>
+            </label>`,
+              )
+              .join("\n            ")}
           </div>
-        </section>
-        <section class="config-section" aria-labelledby="config-feeds-title" data-feeds-section>
-          <div class="config-section-header">
-            <h3 id="config-feeds-title" class="config-section-title">Your feeds</h3>
-            <p class="config-section-copy">Add RSS or Atom feeds — paste a feed URL or a site URL and its feed link is discovered. Up to 20 feeds; each refreshes hourly.</p>
-          </div>
-          <div class="config-options config-options--feeds" data-feed-list aria-live="polite">
-            <p class="config-section-copy" data-feed-empty>No custom feeds yet.</p>
-          </div>
-          <div class="feed-add-form" data-feed-add-form>
-            <label class="sr-only" for="config-feed-url">Feed or site URL</label>
-            <input id="config-feed-url" class="interests-input" type="url" inputmode="url" data-feed-url-input placeholder="https://example.com/feed.xml or a site URL" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
-            <div class="config-dialog-actions">
-              <button class="dialog-button" type="button" data-feed-add-button>
-                <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
-                  <path d="M12 8.2v7.6M8.2 12h7.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
-                </svg>
-                <span>Add feed</span>
-              </button>
-              <button class="dialog-button" type="button" data-feed-opml-button>
-                <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 3.5v10.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
-                  <path d="M7.8 7.2 12 3l4.2 4.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-                  <path d="M4.5 18.2h15" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
-                </svg>
-                <span>Import OPML</span>
-              </button>
-            </div>
-            <input type="file" class="sr-only" data-feed-opml-input accept=".opml,.xml,text/xml,application/xml,text/x-opml" aria-hidden="true" tabindex="-1" />
-          </div>
-          <p class="config-section-copy config-feed-status" data-feed-manage-status role="status" aria-live="polite"></p>
         </section>
         </div>
         <div class="config-tab-panel" id="config-panel-keyboard" role="tabpanel" aria-labelledby="config-tab-keyboard" data-config-panel="keyboard" hidden>
@@ -760,7 +718,7 @@ export function renderIndexPage(data: PageData): string {
         <section class="config-section" aria-labelledby="config-export-title">
           <div class="config-section-header">
             <h3 id="config-export-title" class="config-section-title">Export and import</h3>
-            <p class="config-section-copy">Download a JSON backup of bookmarks, visited links, interests, and preferences, or import one on another device. Custom feeds are imported as OPML from the Sources tab.</p>
+            <p class="config-section-copy">Download a JSON backup of bookmarks, visited links, interests, and preferences, or import one on another device.</p>
           </div>
           <div class="config-dialog-actions">
             <button class="dialog-button" type="button" data-export-button>

@@ -99,39 +99,27 @@ User feeds are rows in `feeds` (migration `0011_issue39_feeds.sql`). Each
 enabled row is a `feed:<id>` source in the registry. The `/healthz` JSON stays
 scoped to the built-ins, while the `/status` dashboard lists user feeds
 alongside them, so a broken feed is visible to the owner without changing the
-machine-health contract. The cap is 20 feeds per instance. The
-Settings → Sources panel drives the same API used below (add with
-autodiscovery, OPML import, remove, per-feed status), so the curl commands are
-for headless or debugging use.
+machine-health contract. The cap is 20 feeds per instance.
 
-**Security posture:** feed management is deliberately unauthenticated, like
-`POST /api/refresh`. The same-origin check only stops a third-party web page
-from mutating feeds through a visitor's browser; any non-browser client that
-can reach the Worker can add, import, or delete feeds, and the per-IP rate
-limits (30 writes/min, 20 discovery/min) are the only guard. On a public
-deployment, gate the whole app at the edge — Cloudflare Access in front of the
-Worker, or a WAF rule/challenge — rather than relying on these endpoints
-being private.
+Feed management — adding with autodiscovery, OPML import, removing, enabling
+and disabling — lives in the companion
+[`boring-signal-admin`](https://github.com/boringcode-dev/boring-signal-admin)
+app, which writes this Worker's D1 database directly and enqueues first
+refreshes through its `REFRESH_QUEUE`. The public Worker exposes no feed
+mutation endpoints, so nothing on this deployment can change the feed table
+except the admin.
 
 ```bash
-# List feeds with per-feed status (no caching)
-curl -s https://signal.boringcode.dev/api/feeds
-
-# Add a feed (site URLs work after discovery; see /api/feeds/discover)
-curl -s -X POST https://signal.boringcode.dev/api/feeds \
-  -H 'Content-Type: application/json' \
-  -d '{"url":"https://blog.cloudflare.com/rss/"}'
-
-# Import an OPML file
-curl -s -X POST https://signal.boringcode.dev/api/feeds/opml \
-  --data-binary @subscriptions.opml
+# Inspect per-feed status from D1 (read-only)
+npx wrangler d1 execute boring-signal --remote --command \
+  "SELECT id, url, enabled, last_fetched_at, last_error FROM feeds ORDER BY id"
 
 # Force one feed's refresh (internal route; requires the refresh secret)
 curl -s -X POST https://signal.boringcode.dev/internal/refresh/feed/2 \
   -H "X-Refresh-Secret: $REFRESH_SECRET"
 ```
 
-Interpreting `GET /api/feeds`:
+Interpreting the feed row and `/status`:
 
 - `last_fetched_at` — last successful fetch, including a `304` (snapshot
   unchanged) or a valid feed that currently has zero entries. `etag` and
@@ -142,10 +130,10 @@ Interpreting `GET /api/feeds`:
   classified in `sync_state.last_error_kind` like a built-in source). A feed
   with `last_error` keeps its previous items; nothing is deleted.
 - `enabled` — disabled feeds stay stored but are not enqueued, fetched, or
-  listed as source filters. Flip it directly when a feed should stop:
+  listed as source filters. Disable a feed through the admin, or directly:
   `UPDATE feeds SET enabled = 0 WHERE id = ?`.
 
-Deleting a feed (`DELETE /api/feeds/:id`) removes its `items`, `sync_state`,
+Removing a feed through the admin deletes its `items`, `sync_state`,
 refresh-lock, and cached-icon rows in the same D1 batch as the feed row. A
 queued refresh message for a just-deleted feed is dead-lettered as
 `invalid_message` on the next delivery; that is expected.
@@ -521,7 +509,7 @@ Before considering any `core/render.ts` change done:
    - header actions render correctly
    - source filters and search controls render correctly
    - the settings dialog opens and closes, its Appearance/Reading/Sources tabs switch via click and arrow keys, and Cancel/Save show their icons
-   - Settings → Sources: add a feed by site URL (discovery picks its RSS/Atom link) and a direct feed URL, import a small OPML file, confirm each new feed appears as a source filter and in the feed list, then remove one and confirm its filter and stored items are gone
+   - Settings → Sources lists the built-in sources plus any feeds configured in the admin, and each toggle shows or hides its filter
    - empty-state and error-banner markup still look sane
    - `View more` has its icon and its visibility matches whether another page exists
    - enabling article preview, clicking a card, and confirming the panel renders rich text links, images/captions (without contributor avatars), tables, reading metadata, and (for Hacker News) a Comments action in the `…` dialog; `Open source` points at the article; the active card is highlighted and previous/next move through the visible list, with Next loading the next page when the last rendered card is previewed and more pages exist

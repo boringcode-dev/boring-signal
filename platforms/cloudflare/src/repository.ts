@@ -1432,56 +1432,6 @@ export class D1Repository implements FeedRepository {
       .run();
   }
 
-  async addFeeds(
-    feeds: ReadonlyArray<{ url: string; title: string; siteUrl: string }>,
-    cap: number,
-  ): Promise<FeedRecord[]> {
-    if (feeds.length === 0) return [];
-    const existing = await this.db
-      .prepare(`SELECT ${FEED_COLUMNS} FROM feeds`)
-      .all<FeedRow>();
-    const known = new Set(existing.results.map((row) => row.url));
-    // The cap is enforced here, at the write path, so a stale pre-read in a
-    // handler can never push the table past it.
-    const available = Math.max(0, cap - existing.results.length);
-    const toInsert = feeds
-      .filter((feed) => !known.has(feed.url))
-      .slice(0, available);
-    if (toInsert.length === 0) return [];
-
-    // One batch keeps an OPML import to a single D1 round trip; OR IGNORE
-    // absorbs a concurrent insert of the same URL.
-    await this.db.batch(
-      toInsert.map((feed) =>
-        this.db
-          .prepare(
-            `INSERT OR IGNORE INTO feeds (url, title, site_url) VALUES (?, ?, ?)`,
-          )
-          .bind(feed.url, feed.title, feed.siteUrl),
-      ),
-    );
-    const createdUrls = new Set(toInsert.map((feed) => feed.url));
-    const after = await this.db
-      .prepare(`SELECT ${FEED_COLUMNS} FROM feeds`)
-      .all<FeedRow>();
-    return after.results
-      .filter((row) => createdUrls.has(row.url))
-      .map(rowToFeedRecord);
-  }
-
-  async removeFeed(id: number): Promise<boolean> {
-    const source = `feed:${id}`;
-    const results = await this.db.batch([
-      this.db.prepare(`DELETE FROM items WHERE source = ?`).bind(source),
-      this.db.prepare(`DELETE FROM sync_state WHERE source = ?`).bind(source),
-      this.db.prepare(`DELETE FROM refresh_locks WHERE source = ?`).bind(source),
-      this.db.prepare(`DELETE FROM feeds WHERE id = ?`).bind(id),
-      this.db.prepare(`DELETE FROM feed_icons WHERE feed_id = ?`).bind(id),
-    ]);
-    // meta.changes of the feeds delete: 0 when the id never existed.
-    return ((results[3]?.meta.changes as number | undefined) ?? 0) > 0;
-  }
-
   async saveFeedRefresh(
     feedId: number,
     state: FeedRefreshState,

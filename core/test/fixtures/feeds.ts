@@ -92,32 +92,3 @@ export const DTD_EXTERNAL_RSS_FIXTURE = `<?xml version="1.0"?>
   </channel>
 </rss>`;
 
-export const OPML_FIXTURE = `<?xml version="1.0" encoding="UTF-8"?>
-<opml version="2.0">
-  <head><title>Subscriptions</title></head>
-  <body>
-    <outline text="Engineering">
-      <outline type="rss" text="Blog A" title="Blog A" xmlUrl="https://a.example.com/feed.xml" htmlUrl="https://a.example.com/"/>
-      <outline type="rss" text="Blog B" xmlUrl="http://b.example.com/rss"/>
-    </outline>
-    <outline type="rss" text="Blog A duplicate" xmlUrl="https://a.example.com/feed.xml"/>
-    <outline type="rss" text="Not a feed" xmlUrl="javascript:alert(1)"/>
-    <outline text="Empty folder"/>
-  </body>
-</opml>`;
-
-export const DISCOVERY_HTML_FIXTURE = `<!doctype html>
-<html>
-  <head>
-    <title>Example site</title>
-    <link rel="alternate" type="application/atom+xml" title="Atom" href="/atom.xml">
-    <link rel="stylesheet" href="/style.css">
-    <link rel="alternate" type="application/rss+xml" title="Main RSS" href="/rss.xml">
-    <link rel="alternate" type="application/rss+xml" href="/rss.xml">
-    <link rel="alternate" type="application/feed+json" title="JSON Feed" href="/feed.json">
-    <link rel="alternate" type="text/html" hreflang="fr" href="/fr/">
-  </head>
-  <body>
-    <p>No feed links below the fold.</p>
-  </body>
-</html>`;

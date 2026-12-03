@@ -430,33 +430,26 @@ describe("renderNotificationsPage", () => {
   });
 });
 
-describe("custom feeds settings", () => {
-  it("renders the feed management hooks in the Sources tab", () => {
-    const html = renderPage();
-    expect(html).toContain("data-feeds-section");
-    expect(html).toContain("data-feed-list");
-    expect(html).toContain("data-feed-url-input");
-    expect(html).toContain("data-feed-add-button");
-    expect(html).toContain("data-feed-opml-button");
-    expect(html).toContain("data-feed-opml-input");
-    expect(html).toContain("data-feed-manage-status");
-    expect(html).toContain("Up to 20 feeds");
-  });
-});
-
 describe("source registry embedding", () => {
-  it("embeds the registry on the body with escaped values", () => {
-    const html = renderIndexPage({
+  const registry = [
+    {
+      key: "hackernews",
+      label: "Hacker News",
+      iconPath: "/static/source-icons/hackernews.svg",
+    },
+    {
+      key: "feed:7",
+      label: "Example <Blog>",
+      iconPath: "/static/source-icons/rss.svg",
+    },
+  ];
+
+  function renderWithRegistry(): string {
+    return renderIndexPage({
       cards: [],
       errors: [],
       sourceFilters: [],
-      sourceRegistry: [
-        {
-          key: "feed:7",
-          label: "Example <Blog>",
-          iconPath: "/static/source-icons/rss.svg",
-        },
-      ],
+      sourceRegistry: registry,
       currentSource: "all",
       searchQuery: "",
       searchOpen: false,
@@ -472,8 +465,21 @@ describe("source registry embedding", () => {
       appScriptUrl: "/static/app.js",
       nonce: "test-nonce",
     });
-    expect(html).toContain('data-source-registry="[{&quot;key&quot;:&quot;feed:7&quot;');
+  }
+
+  it("embeds the registry on the body with escaped values", () => {
+    const html = renderWithRegistry();
+    expect(html).toContain('data-source-registry="[{&quot;key&quot;:&quot;hackernews&quot;');
     expect(html).toContain("Example &lt;Blog&gt;");
     expect(html).not.toContain("Example <Blog>");
+  });
+
+  it("renders every registry entry as a Settings source toggle", () => {
+    const html = renderWithRegistry();
+    expect(html).toContain('value="hackernews" data-source-option');
+    expect(html).toContain('value="feed:7" data-source-option');
+    expect(html).toContain(
+      'src="/static/source-icons/hackernews.svg"',
+    );
   });
 });
