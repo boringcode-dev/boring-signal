@@ -13,6 +13,7 @@ import type {
 } from "../../../core/domain.ts";
 import {
   DIGEST_PROMPT_ITEM_LIMIT,
+  DIGEST_RECENT_HEADLINE_LIMIT,
   buildDigestPrompt,
   isDigestDue,
   parseDigestResponse,
@@ -115,7 +116,9 @@ export async function generateDigestIfStale(
   const selected = selectDigestItems(candidates, DIGEST_PROMPT_ITEM_LIMIT);
   if (selected.length === 0) return "no_candidates";
 
-  const prompt = buildDigestPrompt(selected);
+  const recentHeadlines = (await repo.listDigests(DIGEST_RECENT_HEADLINE_LIMIT, 0))
+    .map((digest) => digest.body.headline);
+  const prompt = buildDigestPrompt(selected, recentHeadlines);
   for (const model of MODEL_CHAIN) {
     let raw: string;
     try {
