@@ -588,12 +588,13 @@ async function handleHome(
     if (cached) return clientCacheResponse(cached);
   }
 
-  const [{ items, hasNext }, states, inlineCss, themeInitScript] =
+  const [{ items, hasNext }, states, inlineCss, themeInitScript, appScriptUrl] =
     await Promise.all([
       feedItems(repo, PAGE_SIZE, 0, querySource, [], searchQuery),
       repo.listSourceStates(),
       loadInlineAsset(env, "/static/style.css"),
       loadInlineAsset(env, "/static/theme-init.js"),
+      resolveAssetUrl(env, "/static/app.js"),
     ]);
   // The banner carries built-in source failures only; a user feed's error is
   // configuration/fetch detail for its owner and lives in /api/feeds.
@@ -634,6 +635,7 @@ async function handleHome(
     appVersion,
     inlineCss,
     themeInitScript,
+    appScriptUrl,
     nonce,
     notificationsHref: digestEnabled(env) ? "/notifications" : undefined,
   });
@@ -1786,10 +1788,12 @@ async function handleNotifications(
   }
 
   const { entries, hasOlder } = await loadNotificationEntries(repo, offset);
-  const [inlineCss, themeInitScript] = await Promise.all([
-    loadInlineAsset(env, "/static/style.css"),
-    loadInlineAsset(env, "/static/theme-init.js"),
-  ]);
+  const [inlineCss, themeInitScript, notificationsScriptUrl] =
+    await Promise.all([
+      loadInlineAsset(env, "/static/style.css"),
+      loadInlineAsset(env, "/static/theme-init.js"),
+      resolveAssetUrl(env, "/static/notifications.js"),
+    ]);
   const { nonce, cspHeaders } = await htmlSecurityHeaders(env, themeInitScript);
   const html = renderNotificationsPage({
     entries,
@@ -1802,6 +1806,7 @@ async function handleNotifications(
     appVersion,
     inlineCss,
     themeInitScript,
+    notificationsScriptUrl,
     nonce,
   });
   const clientHeaders = withHeaders(cspHeaders, {
@@ -1964,21 +1969,73 @@ function loadFallbackIcon(env: Env): Promise<ArrayBuffer> {
   return fallbackFeedIconBytes;
 }
 
-function loadInlineAsset(env: Env, path: string): Promise<string> {
-  let pending = inlineAssetCache.get(path);
+// Content-hashed browser asset names, read once per isolate from the
+// generated static/manifest.json. A checkout without a build has no manifest;
+// every lookup then falls back to the unhashed filename, which still exists.
+type AssetManifest = Readonly<Record<string, string>>;
+
+let assetManifestPromise: Promise<AssetManifest> | null = null;
+
+function loadAssetManifest(env: Env): Promise<AssetManifest> {
+  assetManifestPromise ??= readAssetManifest(env).catch(() => {
+    // A transient Assets failure must not degrade every later render for the
+    // life of the isolate; retry on the next request.
+    assetManifestPromise = null;
+    return {};
+  });
+  return assetManifestPromise;
+}
+
+async function readAssetManifest(env: Env): Promise<AssetManifest> {
+  const response = await env.ASSETS.fetch(
+    "https://signal-internal.invalid/static/manifest.json",
+  );
+  if (!response.ok) return {};
+  try {
+    const parsed: unknown = await response.json();
+    return isAssetManifest(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function isAssetManifest(value: unknown): value is AssetManifest {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  return Object.values(value).every((entry) => typeof entry === "string");
+}
+
+/** Maps "/static/app.js" to its content-hashed sibling from the manifest, or
+ * returns the path unchanged when the manifest has no entry for it. */
+function resolveAssetPath(manifest: AssetManifest, path: string): string {
+  const name = path.startsWith("/static/")
+    ? path.slice("/static/".length)
+    : path;
+  const hashed = manifest[name];
+  return hashed ? `/static/${hashed}` : path;
+}
+
+async function resolveAssetUrl(env: Env, path: string): Promise<string> {
+  return resolveAssetPath(await loadAssetManifest(env), path);
+}
+
+async function loadInlineAsset(env: Env, path: string): Promise<string> {
+  const resolved = resolveAssetPath(await loadAssetManifest(env), path);
+  let pending = inlineAssetCache.get(resolved);
   if (!pending) {
-    pending = env.ASSETS.fetch(`https://signal-internal.invalid${path}`)
+    pending = env.ASSETS.fetch(`https://signal-internal.invalid${resolved}`)
       .then((response) => {
         if (!response.ok) {
-          throw new Error(`asset ${path} returned ${response.status}`);
+          throw new Error(`asset ${resolved} returned ${response.status}`);
         }
         return response.text();
       })
       .catch((error) => {
-        inlineAssetCache.delete(path);
+        inlineAssetCache.delete(resolved);
         throw error;
       });
-    inlineAssetCache.set(path, pending);
+    inlineAssetCache.set(resolved, pending);
   }
   return pending;
 }

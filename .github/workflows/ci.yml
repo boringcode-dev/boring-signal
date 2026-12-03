@@ -30,6 +30,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check generated asset build is current
+        run: npm run check:assets
+
       - name: Type check
         run: npm run typecheck
 
