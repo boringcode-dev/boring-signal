@@ -101,6 +101,7 @@ import {
   shouldEmbedQuery,
 } from "./searchCache.ts";
 import { buildLlmsTxt } from "../../../core/llms.ts";
+import { renderSitemap } from "../../../core/sitemap.ts";
 import {
   feedContentType,
   feedEtag,
@@ -169,6 +170,13 @@ const PAGE_SIZE = 12;
 const FEED_ITEM_LIMIT = 50;
 const FEED_CACHE_TTL_SECONDS = 300;
 const FEED_CACHE_CONTROL = `public, max-age=${FEED_CACHE_TTL_SECONDS}`;
+
+// /sitemap.xml is public, changes only when items are pruned or added, and
+// the query is one index-backed page read; cache it for an hour. The cap
+// keeps a cache-miss render cheap while still listing far more items than
+// any crawl budget is likely to visit.
+const SITEMAP_CACHE_TTL_SECONDS = 3600;
+const SITEMAP_MAX_ENTRIES = 2000;
 
 // A second [triggers] cron entry for the weekly prune was tried and reverted:
 // Cloudflare's schedules API rejected the multi-cron deploy ("Some triggers
@@ -458,6 +466,18 @@ async function routeRequest(
   if (url.pathname === "/api/related") return handleRelated(url, repo);
   if (url.pathname === "/api/version") return handleVersion(env);
   if (url.pathname === "/llms.txt") return handleLlmsTxt(url, env);
+  if (url.pathname === "/sitemap.xml") {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return methodNotAllowed("GET, HEAD");
+    }
+    return handleSitemap(url, env, repo);
+  }
+  if (url.pathname === "/robots.txt") {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return methodNotAllowed("GET, HEAD");
+    }
+    return handleRobotsTxt(url);
+  }
   if (url.pathname === "/mcp") {
     return handleMcpRequest(request, {
       repo,
@@ -930,6 +950,67 @@ function handleLlmsTxt(url: URL, env: Env): Response {
         "Cache-Control": "public, max-age=3600",
       },
     },
+  );
+}
+
+/** Crawl hints served by the Worker rather than a static file, so the
+ * Sitemap URL follows the host the request actually arrived on (production,
+ * a preview, or local dev). */
+function handleRobotsTxt(url: URL): Response {
+  const body = [
+    "User-agent: *",
+    "Allow: /",
+    "",
+    `Sitemap: ${url.origin}/sitemap.xml`,
+    "",
+  ].join("\n");
+  return new Response(body, {
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": `public, max-age=${SITEMAP_CACHE_TTL_SECONDS}`,
+    },
+  });
+}
+
+/** Lists the home page and every stored item permalink. Item rows are pruned
+ * weekly, so the sitemap only ever contains URLs that still return 200. */
+async function handleSitemap(
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+): Promise<Response> {
+  const appVersion = currentAppVersion(env);
+  const cacheRequest = sitemapCacheRequest(url.origin, appVersion);
+  // Local `wrangler dev` pins APP_VERSION to "dev"; skipping the edge cache
+  // there keeps newly ingested items visible without clearing it.
+  if (appVersion !== "dev") {
+    const cached = await readEdgeCache(cacheRequest);
+    if (cached) return cached;
+  }
+
+  const entries = await repo.listSitemapEntries(SITEMAP_MAX_ENTRIES);
+  const headers = new Headers({
+    "Content-Type": "application/xml; charset=utf-8",
+    "Cache-Control": `public, max-age=${SITEMAP_CACHE_TTL_SECONDS}`,
+  });
+  const xml = renderSitemap(url.origin, entries);
+  if (appVersion !== "dev") {
+    await writeEdgeCache(
+      cacheRequest,
+      new Response(xml, { headers }),
+      SITEMAP_CACHE_TTL_SECONDS,
+    );
+  }
+  return new Response(xml, { headers });
+}
+
+/** Synthetic GET request used purely as a Cache API key (see
+ * homeCacheRequest); APP_VERSION invalidates it across deploys. */
+function sitemapCacheRequest(origin: string, appVersion: string): Request {
+  const raw = `sitemap:v1:${origin}|${appVersion}`;
+  return new Request(
+    `https://signal-internal.invalid/sitemap-cache?k=${encodeURIComponent(raw)}`,
+    { method: "GET" },
   );
 }
 

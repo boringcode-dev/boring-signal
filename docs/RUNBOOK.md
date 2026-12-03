@@ -190,6 +190,8 @@ Common failures:
 
 `GET /feed.xml` (RSS 2.0), `GET /feed.atom` (Atom 1.0), and `GET /feed.json` (JSON Feed 1.1) publish the stored feed; `/feed/<source>.xml|.atom|.json` scopes a single source (`hackernews`, `github`, `huggingface`, or `feed:<id>` for a user feed). Each item's GUID is its server-rendered permalink at `/item/<source>/<external_id>`, which returns canonical, Open Graph, and schema.org JSON-LD metadata. Feeds and permalinks serve only stored D1 rows.
 
+`GET /robots.txt` allows all crawlers and points at `GET /sitemap.xml`, which lists the home page plus up to 2,000 stored item permalinks (newest first, one row per story cluster). Both are built from the request origin, so a preview or local dev documents itself; the sitemap is edge-cached for an hour and keyed on `APP_VERSION`.
+
 **Conditional requests and caching.** `ETag` and `Last-Modified` come from `sync_state.last_success_at` for the feed's scope (the latest success across sources for the combined feeds). A conditional request that matches returns `304` before any item query runs. The Cache API copy is keyed on the same refresh stamp plus origin, format, scope, `APP_VERSION`, and hub flag, so a successful refresh invalidates it; the 300-second TTL is only a backstop. Local `wrangler dev` pins `APP_VERSION` to `dev` and skips the feed cache (the Cache API is a no-op locally anyway), but ETag/304 still work.
 
 **Feed validation.** RSS and Atom were checked with the [W3C Feed Validation Service](https://validator.w3.org/feed/) ("valid RSS feed" / "valid Atom 1.0 feed"). Its recommendations are limited to the expected raw-submission self-URL mismatch (the document's `rel="self"` points at the deployment, not validator.w3.org) and its preference for hex character references in plain-text titles; neither affects validity or reader interoperability. JSON Feed structure (version, required `id`, absolute URLs) is covered by `core/test/feed.spec.ts`; `validator.jsonfeed.org` only accepts a public URL, so validate a deployed feed by entering `https://<deployment>/feed.json` there. Serializers are pure string builders — no I/O, no per-request AI — and `core/test/feed.spec.ts` covers control characters, quotes, ampersands, emoji, GUID stability, and hub advertisement.
@@ -203,6 +205,8 @@ curl -s -D - http://127.0.0.1:8788/feed.xml | head -20
 curl -s -D - -H 'If-None-Match: <etag from above>' http://127.0.0.1:8788/feed.xml   # 304
 curl -s http://127.0.0.1:8788/feed/github.json
 curl -s http://127.0.0.1:8788/item/hackernews/<external_id>
+curl -s http://127.0.0.1:8788/robots.txt
+curl -s http://127.0.0.1:8788/sitemap.xml | head -20
 ```
 
 **WebSub (optional, external hub required).** Set both variables as Worker vars:

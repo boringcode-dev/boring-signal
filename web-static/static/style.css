@@ -2544,6 +2544,18 @@ body.is-dialog-open {
   text-decoration: none;
 }
 
+/* Mobile tap targets: the source links are inline, so keep them clear of the
+   48px finger area by widening the line box and the gap between links. */
+@media (max-width: 560px) {
+  .digest-bullet-sources {
+    line-height: 2.2;
+  }
+
+  .digest-bullet-sources a {
+    margin-inline: 0.2rem;
+  }
+}
+
 .digest-bullet-sources a:hover {
   text-decoration: underline;
 }
@@ -3050,7 +3062,7 @@ body.is-dialog-open {
   gap: 0.35rem;
   padding-left: 2.35rem;
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   word-break: break-word;
@@ -3395,7 +3407,7 @@ body.is-dialog-open {
   gap: 0.4rem;
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.66rem;
+  font-size: 0.75rem;
   letter-spacing: 0.04em;
   line-height: 1.4;
   text-align: center;
@@ -3618,7 +3630,7 @@ body.is-dialog-open {
   }
 
   .item-host {
-    font-size: 0.72rem;
+    font-size: 0.75rem;
   }
 }
 
@@ -3882,7 +3894,7 @@ body.is-dialog-open {
 .item-page-date {
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }

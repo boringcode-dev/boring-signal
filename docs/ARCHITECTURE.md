@@ -22,6 +22,7 @@
 | [`core/saved.ts`](../core/saved.ts)                                                   | Read-later archive payload validation, per-key storage caps, and oldest-first eviction.        |
 | [`core/mcp.ts`](../core/mcp.ts)                                                       | Read-only MCP JSON-RPC handling, protocol negotiation, and tool mapping.                      |
 | [`core/llms.ts`](../core/llms.ts)                                                     | `/llms.txt` generator documenting the public API for agents.                                  |
+| [`core/sitemap.ts`](../core/sitemap.ts)                                               | `/sitemap.xml` serializer for the home page and stored item permalinks.                       |
 | [`core/sources/`](../core/sources)                                                    | Upstream source adapters plus shared HTTP/HTML parsing helpers.                                |
 | [`platforms/cloudflare/src/index.ts`](../platforms/cloudflare/src/index.ts)           | Worker request router, scheduled entrypoint, and Queue consumer wiring.                       |
 | [`platforms/cloudflare/src/refreshQueue.ts`](../platforms/cloudflare/src/refreshQueue.ts) | Refresh message schema/validation, retry classification, dead-letter routing, and run-completion detection. |
@@ -44,7 +45,7 @@
 
 ## Runtime flow
 
-1. The Worker handles `/`, `/notifications`, `/notifications/list`, `/status`, `/api/items`, `/api/notifications`, `/api/state`, `/api/saved`, `/api/preview`, `/api/related`, `/api/refresh`, `/api/feeds` (plus `/discover`, `/opml`, and `/:id`), `/feed-icons/:id`, `/feed.xml`, `/feed.atom`, `/feed.json`, `/feed/:source.:format`, `/item/:source/:externalId`, `/healthz`, `/mcp`, and `/llms.txt`. Old `/briefings` URLs redirect to `/notifications`.
+1. The Worker handles `/`, `/notifications`, `/notifications/list`, `/status`, `/api/items`, `/api/notifications`, `/api/state`, `/api/saved`, `/api/preview`, `/api/related`, `/api/refresh`, `/api/feeds` (plus `/discover`, `/opml`, and `/:id`), `/feed-icons/:id`, `/feed.xml`, `/feed.atom`, `/feed.json`, `/feed/:source.:format`, `/item/:source/:externalId`, `/healthz`, `/mcp`, `/llms.txt`, `/sitemap.xml`, and `/robots.txt`. Old `/briefings` URLs redirect to `/notifications`.
 2. Source adapters fetch upstream content and normalize it into `FeedItem` values. The registry (`core/sources/index.ts` `build(feeds)`) contains the three built-ins plus one `RssSource` per enabled user feed, so a custom feed is refreshed by exactly the same pipeline.
 3. Snapshots are upserted into D1 by `(source, external_id)`.
 4. The service layer turns stored items into card summaries and HTML/JSON responses.

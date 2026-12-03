@@ -36,6 +36,7 @@ import {
 } from "../../../core/saved.ts";
 import { itemKey } from "../../../core/personalize/rank.ts";
 import { fetchedAtForView } from "../../../core/sources/listInMemory.ts";
+import type { SitemapEntry } from "../../../core/sitemap.ts";
 import { MODEL_ID as EMBEDDING_MODEL_ID } from "./embedder.ts";
 import type { StoredFeedIcon } from "./feedIcons.ts";
 
@@ -430,6 +431,27 @@ export class D1Repository implements FeedRepository {
       .bind(source, externalId)
       .first<ItemRow>();
     return row ? rowToFeedItem(row) : null;
+  }
+
+  /** Rows for /sitemap.xml: one per clustered story (is_primary), in the
+   * same recency order the home feed uses, so only the columns the sitemap
+   * serializer needs are read. */
+  async listSitemapEntries(limit: number): Promise<SitemapEntry[]> {
+    const { results } = await this.db
+      .prepare(
+        `SELECT source, external_id, feed_sort_at FROM items
+         WHERE is_primary = 1
+         ORDER BY feed_sort_at DESC, first_seen_at DESC,
+           source_rank ASC, source ASC, external_id ASC
+         LIMIT ?`,
+      )
+      .bind(limit)
+      .all<{ source: string; external_id: string; feed_sort_at: string }>();
+    return results.map((row) => ({
+      source: row.source,
+      externalId: row.external_id,
+      lastmod: row.feed_sort_at,
+    }));
   }
 
   async listFeedItems(
