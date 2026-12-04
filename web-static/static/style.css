@@ -1352,6 +1352,16 @@ body.is-dialog-open {
   border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
 }
 
+.dialog-button--danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 44%, var(--border));
+}
+
+.dialog-button--danger:hover {
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  border-color: color-mix(in srgb, var(--danger) 60%, var(--border));
+}
+
 .shortcuts-list {
   display: grid;
   gap: 0.1rem;

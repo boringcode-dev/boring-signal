@@ -130,6 +130,13 @@
   const syncGenerateKeyButton = document.querySelector("[data-sync-generate]");
   const syncApplyKeyButton = document.querySelector("[data-sync-apply]");
   const syncStopButton = document.querySelector("[data-sync-stop]");
+  const syncStopCancelButton = document.querySelector("[data-sync-stop-cancel]");
+  const syncStopConfirmButton = document.querySelector(
+    "[data-sync-stop-confirm]",
+  );
+  const syncConfirmActions = document.querySelector(
+    "[data-sync-actions-confirm]",
+  );
   const syncStatusIcon = document.querySelector("[data-sync-status-icon]");
   const syncStatusText = document.querySelector("[data-sync-status-text]");
   const exportButton = document.querySelector("[data-export-button]");
@@ -4475,6 +4482,7 @@
     }
     syncOffActions?.classList.toggle("is-hidden", hasKey);
     syncOnActions?.classList.toggle("is-hidden", !hasKey);
+    syncConfirmActions?.classList.add("is-hidden");
     if (syncCopyKeyButton) syncCopyKeyButton.disabled = !hasKey;
     if (syncStopButton) syncStopButton.disabled = !hasKey;
     if (syncApplyKeyButton) {
@@ -5288,19 +5296,44 @@
     });
   }
 
+  function stopSyncOnThisDevice() {
+    syncKey = "";
+    persistSyncKey("");
+    persistSyncLastAt(0);
+    if (syncKeyInput) syncKeyInput.value = "";
+    resetSavedArchiveState();
+    syncSyncControls();
+    showToast("Sync disabled on this device");
+  }
+
   if (syncStopButton) {
     syncStopButton.addEventListener("click", () => {
       if (!syncKey) {
         showToast("Sync is already off", "error");
         return;
       }
-      syncKey = "";
-      persistSyncKey("");
-      persistSyncLastAt(0);
-      if (syncKeyInput) syncKeyInput.value = "";
-      resetSavedArchiveState();
-      syncSyncControls();
-      showToast("Sync disabled on this device");
+      syncOnActions?.classList.add("is-hidden");
+      syncConfirmActions?.classList.remove("is-hidden");
+      syncStopConfirmButton?.focus();
+    });
+  }
+
+  if (syncStopCancelButton) {
+    syncStopCancelButton.addEventListener("click", () => {
+      syncConfirmActions?.classList.add("is-hidden");
+      syncOnActions?.classList.remove("is-hidden");
+      syncStopButton?.focus();
+    });
+  }
+
+  if (syncStopConfirmButton) {
+    syncStopConfirmButton.addEventListener("click", () => {
+      if (!syncKey) {
+        syncConfirmActions?.classList.add("is-hidden");
+        syncSyncControls();
+        return;
+      }
+      stopSyncOnThisDevice();
     });
   }
 

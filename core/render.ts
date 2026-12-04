@@ -719,6 +719,21 @@ export function renderIndexPage(data: PageData): string {
               <span>Stop syncing</span>
             </button>
           </div>
+          <div class="config-dialog-actions is-hidden" data-sync-actions-confirm>
+            <button class="dialog-button" type="button" data-sync-stop-cancel>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              </svg>
+              <span>Keep syncing</span>
+            </button>
+            <button class="dialog-button dialog-button--danger" type="button" data-sync-stop-confirm>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M9 9l6 6M15 9l-6 6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              </svg>
+              <span>Stop syncing</span>
+            </button>
+          </div>
           <p class="config-section-copy config-sync-status" data-sync-status role="status" aria-live="polite">
             <svg class="config-sync-status-icon is-hidden" data-sync-status-icon viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
