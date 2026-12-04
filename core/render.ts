@@ -688,6 +688,13 @@ export function renderIndexPage(data: PageData): string {
               </svg>
               <span>Start syncing</span>
             </button>
+            <button class="dialog-button" type="button" data-sync-paste>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="8.5" y="4.5" width="7" height="3.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M8.5 6H7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-1.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              </svg>
+              <span>Paste key</span>
+            </button>
             <button class="dialog-button dialog-button-primary" type="button" data-sync-generate>
               <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>

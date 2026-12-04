@@ -126,6 +126,7 @@
   const syncOffActions = document.querySelector("[data-sync-actions-off]");
   const syncOnActions = document.querySelector("[data-sync-actions-on]");
   const syncCopyKeyButton = document.querySelector("[data-sync-copy]");
+  const syncPasteKeyButton = document.querySelector("[data-sync-paste]");
   const syncGenerateKeyButton = document.querySelector("[data-sync-generate]");
   const syncApplyKeyButton = document.querySelector("[data-sync-apply]");
   const syncStopButton = document.querySelector("[data-sync-stop]");
@@ -5202,14 +5203,40 @@
     true,
   );
 
-  syncKeyInput?.addEventListener("input", () => {
-    if (syncKey) return;
+  function refreshSyncApplyState() {
     if (syncApplyKeyButton) {
       syncApplyKeyButton.disabled = !isValidSyncKey(
-        (syncKeyInput.value || "").trim(),
+        (syncKeyInput?.value || "").trim(),
       );
     }
+  }
+
+  syncKeyInput?.addEventListener("input", () => {
+    if (syncKey) return;
+    refreshSyncApplyState();
   });
+
+  if (syncPasteKeyButton) {
+    syncPasteKeyButton.addEventListener("click", async () => {
+      if (syncKey) return;
+      let pasted = "";
+      try {
+        pasted = (await navigator.clipboard.readText()).trim();
+      } catch {
+        showToast("Couldn't read the clipboard", "error");
+        return;
+      }
+      if (!isValidSyncKey(pasted)) {
+        showToast("The clipboard doesn't hold a sync key", "error");
+        return;
+      }
+      if (syncKeyInput) {
+        syncKeyInput.value = pasted;
+        refreshSyncApplyState();
+      }
+      showToast("Key pasted — press Start syncing");
+    });
+  }
 
   if (syncGenerateKeyButton) {
     syncGenerateKeyButton.addEventListener("click", () => {

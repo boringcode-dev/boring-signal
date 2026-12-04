@@ -946,6 +946,16 @@ button {
   flex: 0 0 auto;
 }
 
+/* Three actions share one row when there is space; on narrow dialogs they
+ * wrap as whole buttons instead of breaking labels inside a pill. */
+.config-dialog-actions[data-sync-actions-off] {
+  flex-wrap: wrap;
+}
+
+.config-dialog-actions[data-sync-actions-off] .dialog-button {
+  white-space: nowrap;
+}
+
 .config-options {
   display: grid;
   gap: 0.65rem;
