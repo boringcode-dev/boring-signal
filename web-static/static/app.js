@@ -5223,7 +5223,12 @@
       try {
         pasted = (await navigator.clipboard.readText()).trim();
       } catch {
-        showToast("Couldn't read the clipboard", "error");
+        // Browsers gate direct clipboard reads behind a permission prompt
+        // and some refuse them outright. Fall back to a manual paste into
+        // the focused field, which the input listener already validates.
+        syncKeyInput?.focus();
+        syncKeyInput?.select();
+        showToast("Your browser blocked clipboard access — paste the key into the field instead");
         return;
       }
       if (!isValidSyncKey(pasted)) {
