@@ -515,6 +515,25 @@ export function renderIndexPage(data: PageData): string {
         </section>
         </div>
         <div class="config-tab-panel" id="config-panel-reading" role="tabpanel" aria-labelledby="config-tab-reading" data-config-panel="reading" hidden>
+        <section class="config-section" data-bookmarks-section aria-labelledby="config-bookmarks-title">
+          <div class="config-section-header">
+            <h3 id="config-bookmarks-title" class="config-section-title">Bookmarks</h3>
+            <p class="config-section-copy">Save articles for later and show the Saved filter.</p>
+          </div>
+          <div class="config-options">
+            <label class="config-option">
+              <input type="checkbox" data-bookmarks-toggle />
+              <span class="config-option-icon" aria-hidden="true">
+                <svg class="choice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8">
+                  <path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z"/>
+                </svg>
+              </span>
+              <span class="config-option-body">
+                <span class="config-option-title">Enable bookmarks</span>
+              </span>
+            </label>
+          </div>
+        </section>
         <section class="config-section" data-article-preview-section aria-labelledby="config-reading-title">
           <div class="config-section-header">
             <h3 id="config-reading-title" class="config-section-title">Article preview</h3>
@@ -567,25 +586,6 @@ export function renderIndexPage(data: PageData): string {
               <span class="config-option-body">
                 <span class="config-option-title">Sort by momentum</span>
                 <span class="config-option-copy">Uses the velocity signal already records for GitHub stars and Hacker News points.</span>
-              </span>
-            </label>
-          </div>
-        </section>
-        <section class="config-section" data-bookmarks-section aria-labelledby="config-bookmarks-title">
-          <div class="config-section-header">
-            <h3 id="config-bookmarks-title" class="config-section-title">Bookmarks</h3>
-            <p class="config-section-copy">Save articles for later and show the Saved filter.</p>
-          </div>
-          <div class="config-options">
-            <label class="config-option">
-              <input type="checkbox" data-bookmarks-toggle />
-              <span class="config-option-icon" aria-hidden="true">
-                <svg class="choice-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8">
-                  <path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z"/>
-                </svg>
-              </span>
-              <span class="config-option-body">
-                <span class="config-option-title">Enable bookmarks</span>
               </span>
             </label>
           </div>
@@ -679,16 +679,16 @@ export function renderIndexPage(data: PageData): string {
             <h3 id="config-sync-title" class="config-section-title">Sync across devices</h3>
             <p class="config-section-copy">Keep bookmarks, visited links, interests, and settings aligned between this device and your others. There is no account — the key is the only credential. Anyone who has it can read and change the synced copy; if you lose it, the synced copy is unreachable.</p>
           </div>
-          <input class="interests-input" type="text" data-sync-key-display readonly aria-label="Current sync key" placeholder="No sync key yet" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
-          <div class="config-dialog-actions">
-            <button class="dialog-button" type="button" data-sync-copy>
+          <input class="interests-input" type="text" data-sync-key-input aria-label="Sync key" placeholder="Paste a key from another device" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <div class="config-dialog-actions" data-sync-actions-off>
+            <button class="dialog-button" type="button" data-sync-apply disabled>
               <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
-                <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+                <path d="M5 12h12.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+                <path d="M13 7.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
               </svg>
-              <span>Copy key</span>
+              <span>Start syncing</span>
             </button>
-            <button class="dialog-button" type="button" data-sync-generate>
+            <button class="dialog-button dialog-button-primary" type="button" data-sync-generate>
               <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
                 <path d="M12 8.2v7.6M8.2 12h7.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
@@ -696,8 +696,14 @@ export function renderIndexPage(data: PageData): string {
               <span>New key</span>
             </button>
           </div>
-          <input class="interests-input" type="text" data-sync-key-input placeholder="Paste a key from another device" aria-label="Key from another device" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
-          <div class="config-dialog-actions">
+          <div class="config-dialog-actions is-hidden" data-sync-actions-on>
+            <button class="dialog-button" type="button" data-sync-copy>
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="8.5" y="8.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              </svg>
+              <span>Copy key</span>
+            </button>
             <button class="dialog-button" type="button" data-sync-stop>
               <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
@@ -705,15 +711,14 @@ export function renderIndexPage(data: PageData): string {
               </svg>
               <span>Stop syncing</span>
             </button>
-            <button class="dialog-button" type="button" data-sync-apply>
-              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 12h12.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
-                <path d="M13 7.5l4.5 4.5-4.5 4.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              </svg>
-              <span>Use key</span>
-            </button>
           </div>
-          <p class="config-section-copy" data-sync-status role="status" aria-live="polite">Sync is off. This device works fully offline without a key.</p>
+          <p class="config-section-copy config-sync-status" data-sync-status role="status" aria-live="polite">
+            <svg class="config-sync-status-icon is-hidden" data-sync-status-icon viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+              <path d="M12 7.5V12l3 1.8" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
+            <span data-sync-status-text>Sync is off. This device works fully offline without a key.</span>
+          </p>
         </section>
         <section class="config-section" aria-labelledby="config-export-title">
           <div class="config-section-header">

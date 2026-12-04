@@ -122,13 +122,15 @@
     "[data-notifications-status]",
   );
   const notificationsMore = document.querySelector("[data-notifications-more]");
-  const syncKeyDisplay = document.querySelector("[data-sync-key-display]");
   const syncKeyInput = document.querySelector("[data-sync-key-input]");
+  const syncOffActions = document.querySelector("[data-sync-actions-off]");
+  const syncOnActions = document.querySelector("[data-sync-actions-on]");
   const syncCopyKeyButton = document.querySelector("[data-sync-copy]");
   const syncGenerateKeyButton = document.querySelector("[data-sync-generate]");
   const syncApplyKeyButton = document.querySelector("[data-sync-apply]");
   const syncStopButton = document.querySelector("[data-sync-stop]");
-  const syncStatus = document.querySelector("[data-sync-status]");
+  const syncStatusIcon = document.querySelector("[data-sync-status-icon]");
+  const syncStatusText = document.querySelector("[data-sync-status-text]");
   const exportButton = document.querySelector("[data-export-button]");
   const importButton = document.querySelector("[data-import-button]");
   const importInput = document.querySelector("[data-import-input]");
@@ -309,6 +311,7 @@
     "startups, engineering, open-source, Artificial Intelligence (AI), Machine Learning (ML)";
   const installPromptHiddenStorageKey = `${STORAGE_PREFIX}installPromptHidden`;
   const syncKeyStorageKey = `${STORAGE_PREFIX}syncKey`;
+  const syncLastAtStorageKey = `${STORAGE_PREFIX}syncLastAt`;
   const syncTombstonesStorageKey = `${STORAGE_PREFIX}removedBookmarks`;
   // Read-later archive (issue #48): when sync is off, archives are scoped to
   // a locally generated key so the saved bodies stay personal to this device.
@@ -4402,27 +4405,82 @@
     };
   }
 
-  function setSyncStatus(message) {
-    if (syncStatus) syncStatus.textContent = message;
+  function setSyncStatus(message, { icon = false } = {}) {
+    if (syncStatusText) syncStatusText.textContent = message;
+    syncStatusIcon?.classList.toggle("is-hidden", !icon);
   }
 
-  function syncSyncControls() {
-    if (syncKeyDisplay) syncKeyDisplay.value = syncKey;
-    if (syncKeyInput) syncKeyInput.value = "";
-    if (syncCopyKeyButton) syncCopyKeyButton.disabled = !syncKey;
-    if (syncStopButton) syncStopButton.disabled = !syncKey;
+  function loadSyncLastAt() {
+    try {
+      const stored = Number(localStorage.getItem(syncLastAtStorageKey));
+      return Number.isFinite(stored) && stored > 0 ? stored : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  function persistSyncLastAt(timestamp) {
+    try {
+      if (timestamp) {
+        localStorage.setItem(syncLastAtStorageKey, String(timestamp));
+      } else {
+        localStorage.removeItem(syncLastAtStorageKey);
+      }
+    } catch {
+      // Storage unavailable: the label simply resets on reload.
+    }
+  }
+
+  function syncLastAtLabel(timestamp) {
+    const then = new Date(timestamp);
+    const time = then.toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+    if (then.toDateString() === new Date().toDateString()) {
+      return `Last synced at ${time}.`;
+    }
+    const date = then.toLocaleDateString([], {
+      month: "short",
+      day: "numeric",
+    });
+    return `Last synced ${date}, ${time}.`;
+  }
+
+  function renderSyncStatus() {
     if (!syncKey) {
       setSyncStatus(
         "Sync is off. This device works fully offline without a key.",
       );
+      return;
+    }
+    const lastAt = loadSyncLastAt();
+    if (lastAt) {
+      setSyncStatus(syncLastAtLabel(lastAt), { icon: true });
+    } else {
+      setSyncStatus("Not synced from this device yet.");
     }
   }
 
-  function syncClockLabel() {
-    return new Date().toLocaleTimeString([], {
-      hour: "numeric",
-      minute: "2-digit",
-    });
+  function syncSyncControls() {
+    const hasKey = Boolean(syncKey);
+    if (hasKey) {
+      if (syncKeyInput) {
+        syncKeyInput.value = syncKey;
+        syncKeyInput.readOnly = true;
+      }
+    } else if (syncKeyInput) {
+      syncKeyInput.readOnly = false;
+    }
+    syncOffActions?.classList.toggle("is-hidden", hasKey);
+    syncOnActions?.classList.toggle("is-hidden", !hasKey);
+    if (syncCopyKeyButton) syncCopyKeyButton.disabled = !hasKey;
+    if (syncStopButton) syncStopButton.disabled = !hasKey;
+    if (syncApplyKeyButton) {
+      syncApplyKeyButton.disabled =
+        hasKey || !isValidSyncKey((syncKeyInput?.value || "").trim());
+    }
+    renderSyncStatus();
   }
 
   function applySyncedState(rawBlob) {
@@ -4585,7 +4643,7 @@
     }
     syncInFlight = true;
     lastSyncAttemptAt = Date.now();
-    if (push) setSyncStatus("Syncing…");
+    if (push) setSyncStatus("Syncing…", { icon: true });
     try {
       if (!push) {
         const pulled = await syncRequest("GET");
@@ -4609,7 +4667,9 @@
           syncPendingPush = true;
         }
       }
-      setSyncStatus(`Synced at ${syncClockLabel()}.`);
+      const syncedAt = Date.now();
+      persistSyncLastAt(syncedAt);
+      setSyncStatus(syncLastAtLabel(syncedAt), { icon: true });
     } catch (error) {
       setSyncStatus(
         error?.syncStatus === 429
@@ -5142,10 +5202,20 @@
     true,
   );
 
+  syncKeyInput?.addEventListener("input", () => {
+    if (syncKey) return;
+    if (syncApplyKeyButton) {
+      syncApplyKeyButton.disabled = !isValidSyncKey(
+        (syncKeyInput.value || "").trim(),
+      );
+    }
+  });
+
   if (syncGenerateKeyButton) {
     syncGenerateKeyButton.addEventListener("click", () => {
       syncKey = generateSyncKey();
       persistSyncKey(syncKey);
+      persistSyncLastAt(0);
       resetSavedArchiveState();
       syncSyncControls();
       showToast("Sync key created");
@@ -5176,6 +5246,7 @@
       }
       syncKey = next;
       persistSyncKey(syncKey);
+      persistSyncLastAt(0);
       resetSavedArchiveState();
       syncSyncControls();
       showToast("Sync key saved");
@@ -5193,6 +5264,8 @@
       }
       syncKey = "";
       persistSyncKey("");
+      persistSyncLastAt(0);
+      if (syncKeyInput) syncKeyInput.value = "";
       resetSavedArchiveState();
       syncSyncControls();
       showToast("Sync disabled on this device");
