@@ -186,9 +186,6 @@
   const previewMenuDownloadButton = document.querySelector(
     "[data-preview-menu-download]",
   );
-  const previewMenuOfflineRow = document.querySelector(
-    "[data-preview-menu-offline]",
-  );
   const previewOfflineBadge = document.querySelector(
     "[data-preview-offline-badge]",
   );
@@ -212,9 +209,6 @@
   const cardMenuOpenLink = document.querySelector("[data-card-menu-open]");
   const cardMenuDownloadButton = document.querySelector(
     "[data-card-menu-download]",
-  );
-  const cardMenuOfflineRow = document.querySelector(
-    "[data-card-menu-offline]",
   );
   const previewSourceIcon = document.querySelector("[data-preview-source-icon]");
   const previewSourceLabel = document.querySelector(
@@ -2759,12 +2753,6 @@
         !bookmarksEnabled || !saved || offline,
       );
     }
-    if (previewMenuOfflineRow) {
-      previewMenuOfflineRow.classList.toggle(
-        "is-hidden",
-        !(bookmarksEnabled && saved && offline),
-      );
-    }
     if (typeof previewActionsDialog.showModal === "function") {
       previewActionsDialog.showModal();
     } else {
@@ -2818,12 +2806,6 @@
       cardMenuDownloadButton.classList.toggle(
         "is-hidden",
         !bookmarksEnabled || !saved || offline,
-      );
-    }
-    if (cardMenuOfflineRow) {
-      cardMenuOfflineRow.classList.toggle(
-        "is-hidden",
-        !(bookmarksEnabled && saved && offline),
       );
     }
     currentCardActionButton?.setAttribute("aria-expanded", "true");

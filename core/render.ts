@@ -994,12 +994,6 @@ ${errorsBlock}
                     <span class="config-option-title">Download for offline</span>
                   </span>
                 </button>
-                <div class="config-option config-option--static preview-actions-dialog-option is-hidden" data-preview-menu-offline role="status">
-                  <span class="config-option-icon" aria-hidden="true">${offlineBadgeIcon}</span>
-                  <span class="config-option-body">
-                    <span class="config-option-title">Available offline</span>
-                  </span>
-                </div>
               </div>
             </div>
           </dialog>
@@ -1094,12 +1088,6 @@ ${errorsBlock}
                 <span class="config-option-title">Download for offline</span>
               </span>
             </button>
-            <div class="config-option config-option--static preview-actions-dialog-option is-hidden" data-card-menu-offline role="status">
-              <span class="config-option-icon" aria-hidden="true">${offlineBadgeIcon}</span>
-              <span class="config-option-body">
-                <span class="config-option-title">Available offline</span>
-              </span>
-            </div>
           </div>
         </div>
       </dialog>

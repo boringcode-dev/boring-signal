@@ -247,8 +247,6 @@ describe("renderIndexPage", () => {
     );
     expect(html).toContain("data-card-menu-download");
     expect(html).toContain("data-preview-menu-download");
-    expect(html).toContain("data-card-menu-offline");
-    expect(html).toContain("data-preview-menu-offline");
     expect(html).toContain("Available offline");
   });
 

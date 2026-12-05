@@ -984,15 +984,6 @@ button {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
 }
 
-.config-option--static {
-  cursor: default;
-}
-
-.config-option--static:hover {
-  background: var(--surface);
-  border-color: var(--border);
-}
-
 .config-option:has(input:disabled) {
   cursor: default;
   opacity: 0.55;
