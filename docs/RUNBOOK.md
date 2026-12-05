@@ -377,7 +377,7 @@ The Worker logs `preview_unavailable` and `preview_empty` events with the URL, r
 
 ## Read-later archive (saved_articles)
 
-Saving a bookmark archives the extracted preview payload in the D1 `saved_articles` table (migration `0012_saved_articles.sql`). The table is deliberately not related to `items`: the weekly prune only deletes feed rows, so an archived article survives after its source row ages out. Rows are keyed by `(key_hash, url)`, where `key_hash` is the SHA-256 of the client's `X-Sync-Key` (the sync key when sync is on, otherwise a locally generated archive key). An unknown key returns `404`/an empty list, and no public route renders archived bodies.
+While Article preview is enabled, saving a bookmark archives the extracted preview payload in the D1 `saved_articles` table (migration `0012_saved_articles.sql`). The table is deliberately not related to `items`: the weekly prune only deletes feed rows, so an archived article survives after its source row ages out. Rows are keyed by `(key_hash, url)`, where `key_hash` is the SHA-256 of the client's `X-Sync-Key` (the sync key when sync is on, otherwise a locally generated archive key). An unknown key returns `404`/an empty list, and no public route renders archived bodies.
 
 Caps and eviction:
 
@@ -388,7 +388,7 @@ Caps and eviction:
 
 Deleting a bookmark deletes its archive (`DELETE /api/saved?url=…`, idempotent) and only that article's cached payload (`saved-forget` with the URL). An offline removal is queued in `localStorage` under `signal.pendingArchiveDeletes` and retried on reconnect or the next page load; the queue is persisted after each success, so a crash mid-flush retries the rest. A sync-key change clears the whole saved cache (`saved-forget-all`) because those payloads belong to the old key.
 
-Client-side archive failures are not silent: transient failures (offline, `429`, `5xx`) stay queued in `signal.pendingArchiveSaves` and retry on reconnect/launch, and the failure toast offers **Retry**; permanent failures (blocked/empty/unsupported, `404`, `413`, `422`) say the article cannot be archived. The Worker logs `saved_request_failed` for an unexpected endpoint error and `saved_payload_corrupt` when a stored `blocks_json` row no longer validates (an ordinary cache miss is not logged). Saved full-text search failures show a "showing title matches only" toast.
+Client-side archive failures are not silent: transient failures (offline, `429`, `5xx`) stay queued in `signal.pendingArchiveSaves` and retry on reconnect/launch, and the failure toast offers **Retry**; permanent failures (blocked/empty/unsupported, `404`, `413`, `422`) say the article cannot be archived. The client keeps the archived URLs from `GET /api/saved` in memory (the service-worker cache serves that list offline) so both `…` dialogs hide **Download for offline** once an archive exists and the card and preview header show the **Available offline** badge; with Article preview disabled no archive is created and neither indicator appears. The Worker logs `saved_request_failed` for an unexpected endpoint error and `saved_payload_corrupt` when a stored `blocks_json` row no longer validates (an ordinary cache miss is not logged). Saved full-text search failures show a "showing title matches only" toast.
 
 Useful checks:
 

@@ -183,6 +183,12 @@
     "[data-preview-menu-share]",
   );
   const previewMenuOpenLink = document.querySelector("[data-preview-menu-open]");
+  const previewMenuDownloadButton = document.querySelector(
+    "[data-preview-menu-download]",
+  );
+  const previewOfflineBadge = document.querySelector(
+    "[data-preview-offline-badge]",
+  );
   const cardActionsDialog = document.querySelector(
     "[data-card-actions-dialog]",
   );
@@ -963,6 +969,82 @@
     });
   }
 
+  // Which saved articles have a server-side archive. The list endpoint is
+  // cached by the service worker, so the badge survives an offline reload.
+  const archivedUrls = new Set();
+  let archivedUrlsRequestId = 0;
+
+  function isArchivedOffline(rawUrl) {
+    const url = normalizeVisitedHref(rawUrl || "");
+    return url !== "" && archivedUrls.has(url);
+  }
+
+  function applyOfflineState() {
+    if (cardsGrid) {
+      cardsGrid.querySelectorAll(".item-card").forEach((card) => {
+        const link = card.querySelector(".item-title a");
+        const badge = card.querySelector("[data-offline-badge]");
+        if (!link || !badge) return;
+        badge.classList.toggle(
+          "is-hidden",
+          !articlePreviewEnabled ||
+            !bookmarksEnabled ||
+            !isArchivedOffline(link.getAttribute("href") || ""),
+        );
+      });
+    }
+    if (previewOfflineBadge) {
+      previewOfflineBadge.classList.toggle(
+        "is-hidden",
+        !articlePreviewEnabled ||
+          !bookmarksEnabled ||
+          !currentPreviewItem ||
+          !isArchivedOffline(currentPreviewItem.url),
+      );
+    }
+  }
+
+  function markArchivedOffline(rawUrl) {
+    const url = normalizeVisitedHref(rawUrl || "");
+    if (url === "") return;
+    archivedUrls.add(url);
+    applyOfflineState();
+  }
+
+  function unmarkArchivedOffline(rawUrl) {
+    const url = normalizeVisitedHref(rawUrl || "");
+    if (url === "") return;
+    archivedUrls.delete(url);
+    applyOfflineState();
+  }
+
+  async function refreshArchivedUrls() {
+    if (!bookmarksEnabled || !articlePreviewEnabled) {
+      archivedUrls.clear();
+      applyOfflineState();
+      return;
+    }
+    const requestId = ++archivedUrlsRequestId;
+    try {
+      const response = await fetch("/api/saved", {
+        headers: savedRequestHeaders(),
+      });
+      if (!response.ok) return;
+      const payload = await response.json();
+      if (requestId !== archivedUrlsRequestId) return;
+      if (payload?.offline === true && payload?.cache_miss === true) return;
+      archivedUrls.clear();
+      const items = Array.isArray(payload?.items) ? payload.items : [];
+      items.forEach((item) => {
+        const url = normalizeVisitedHref(item?.url || "");
+        if (url !== "") archivedUrls.add(url);
+      });
+      applyOfflineState();
+    } catch {
+      // Keep the last known set; the download state is best-effort.
+    }
+  }
+
   function loadPendingArchiveUrls(storageKey) {
     try {
       const parsed = JSON.parse(localStorage.getItem(storageKey) || "null");
@@ -1066,6 +1148,7 @@
   async function flushPendingArchiveSaves() {
     if (
       !browserOnline ||
+      !articlePreviewEnabled ||
       archiveSaveFlushInFlight ||
       pendingArchiveSaves.length === 0
     ) {
@@ -1105,6 +1188,8 @@
     savedArchiveMatches = null;
     savedSearchFailedQuery = null;
     forgetSavedCache();
+    archivedUrls.clear();
+    void refreshArchivedUrls();
   }
 
   async function deleteArchivedArticle(rawUrl) {
@@ -1113,6 +1198,7 @@
     savedArchiveQuery = null;
     savedArchiveMatches = null;
     removePendingArchiveSave(url);
+    unmarkArchivedOffline(url);
     forgetSavedCache(url);
     queueArchiveDelete(url);
     await flushPendingArchiveDeletes();
@@ -1148,6 +1234,7 @@
   async function archiveSavedArticle(bookmark, { announce = false } = {}) {
     const url = normalizeVisitedHref(bookmark?.url);
     if (!url) return false;
+    if (!articlePreviewEnabled) return false;
     if (!isBookmarked(url)) {
       removePendingArchiveSave(url);
       return false;
@@ -1241,6 +1328,7 @@
       removePendingArchiveSave(url);
       savedArchiveQuery = null;
       savedArchiveMatches = null;
+      markArchivedOffline(url);
       // Warm the service worker cache so the archived copy opens offline
       // even if the reader never opens the article before losing the network.
       try {
@@ -1365,6 +1453,7 @@
       previewBookmarkButton.setAttribute("title", previewBookmarkLabel);
       previewBookmarkButton.disabled = !currentPreviewItem;
     }
+    applyOfflineState();
   }
 
   function previewCardIndex() {
@@ -2659,6 +2748,15 @@
   const openPreviewActionsDialog = () => {
     if (!previewActionsDialog || previewActionsDialog.open) return;
     updatePreviewActionsHeader();
+    const url = currentPreviewItem?.url || "";
+    const saved = url !== "" && isBookmarked(url);
+    const offline = saved && isArchivedOffline(url);
+    if (previewMenuDownloadButton) {
+      previewMenuDownloadButton.classList.toggle(
+        "is-hidden",
+        !articlePreviewEnabled || !bookmarksEnabled || !saved || offline,
+      );
+    }
     if (typeof previewActionsDialog.showModal === "function") {
       previewActionsDialog.showModal();
     } else {
@@ -2706,10 +2804,12 @@
     if (cardMenuOpenLink) {
       cardMenuOpenLink.href = data.url || "#";
     }
+    const saved = isBookmarked(data.url);
+    const offline = saved && isArchivedOffline(data.url);
     if (cardMenuDownloadButton) {
       cardMenuDownloadButton.classList.toggle(
         "is-hidden",
-        !bookmarksEnabled || !isBookmarked(data.url),
+        !articlePreviewEnabled || !bookmarksEnabled || !saved || offline,
       );
     }
     currentCardActionButton?.setAttribute("aria-expanded", "true");
@@ -3429,7 +3529,10 @@
     if (isBookmarked(previewUrl)) {
       try {
         const archived = await fetchSavedArchive(previewUrl, signal);
-        if (archived.ok) return archived;
+        if (archived.ok) {
+          markArchivedOffline(previewUrl);
+          return archived;
+        }
         if (!browserOnline && archived.status !== 404) return archived;
       } catch (error) {
         if (signal?.aborted) throw error;
@@ -3659,6 +3762,14 @@
       const item = currentPreviewItem;
       closePreviewActionsDialog({ restoreFocus: true });
       if (item) shareArticle(item);
+    });
+  }
+
+  if (previewMenuDownloadButton) {
+    previewMenuDownloadButton.addEventListener("click", () => {
+      const item = currentPreviewItem;
+      closePreviewActionsDialog({ restoreFocus: true });
+      if (item) void downloadArticleForOffline(item);
     });
   }
 
@@ -4558,10 +4669,12 @@
       persistAiPersonalizationEnabled(aiPersonalizationEnabled);
       articlePreviewEnabled = nextArticlePreview;
       persistArticlePreviewEnabled(articlePreviewEnabled);
+      void refreshArchivedUrls();
       mermaidEnabled = nextMermaid;
       persistMermaidEnabled(mermaidEnabled);
       bookmarksEnabled = nextBookmarksEnabled;
       persistBookmarksEnabled(bookmarksEnabled);
+      void refreshArchivedUrls();
       momentumSortEnabled = nextMomentumSort;
       persistMomentumSortEnabled(momentumSortEnabled);
       activeSort = momentumSortEnabled ? "momentum" : "date";
@@ -4980,6 +5093,7 @@
     if (articlePreviewEnabledChanged) {
       articlePreviewEnabled = nextArticlePreviewEnabled;
       persistArticlePreviewEnabled(articlePreviewEnabled);
+      void refreshArchivedUrls();
       applyArticlePreviewEnabledState();
       if (!articlePreviewEnabled) {
         closeArticlePreview();
@@ -5008,6 +5122,7 @@
     if (bookmarksEnabledChanged) {
       bookmarksEnabled = nextBookmarksEnabled;
       persistBookmarksEnabled(bookmarksEnabled);
+      void refreshArchivedUrls();
       const previousFilter = activeFilter;
       ensureActiveFilterIsVisible();
       bookmarkFilterChanged = activeFilter !== previousFilter;
@@ -5882,6 +5997,7 @@
     refetchCurrentViewAfterReconnect().catch(() => {});
     flushPendingArchiveDeletes().catch(() => {});
     flushPendingArchiveSaves().catch(() => {});
+    refreshArchivedUrls().catch(() => {});
   });
 
   // Sync is opportunistic: pull when the app becomes visible again, when the
@@ -5895,6 +6011,7 @@
     if (event.key !== bookmarksStorageKey) return;
     bookmarks = loadBookmarks();
     applyBookmarkState();
+    refreshArchivedUrls().catch(() => {});
     renderFilters();
     if (activeFilter === "saved") {
       renderSavedFeed({ query: activeQuery });
@@ -5958,6 +6075,7 @@
   applyPreviewActiveCardState();
   updatePreviewNavigation();
   localizeBriefDates();
+  void refreshArchivedUrls();
   const shouldBootstrapRefetch =
     activeFilter === "saved" ||
     activeSort === "momentum" ||
