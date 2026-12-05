@@ -186,6 +186,9 @@
   const previewMenuDownloadButton = document.querySelector(
     "[data-preview-menu-download]",
   );
+  const previewOfflineBadge = document.querySelector(
+    "[data-preview-offline-badge]",
+  );
   const cardActionsDialog = document.querySelector(
     "[data-card-actions-dialog]",
   );
@@ -976,21 +979,49 @@
     return url !== "" && archivedUrls.has(url);
   }
 
+  function applyOfflineState() {
+    if (cardsGrid) {
+      cardsGrid.querySelectorAll(".item-card").forEach((card) => {
+        const link = card.querySelector(".item-title a");
+        const badge = card.querySelector("[data-offline-badge]");
+        if (!link || !badge) return;
+        badge.classList.toggle(
+          "is-hidden",
+          !articlePreviewEnabled ||
+            !bookmarksEnabled ||
+            !isArchivedOffline(link.getAttribute("href") || ""),
+        );
+      });
+    }
+    if (previewOfflineBadge) {
+      previewOfflineBadge.classList.toggle(
+        "is-hidden",
+        !articlePreviewEnabled ||
+          !bookmarksEnabled ||
+          !currentPreviewItem ||
+          !isArchivedOffline(currentPreviewItem.url),
+      );
+    }
+  }
+
   function markArchivedOffline(rawUrl) {
     const url = normalizeVisitedHref(rawUrl || "");
     if (url === "") return;
     archivedUrls.add(url);
+    applyOfflineState();
   }
 
   function unmarkArchivedOffline(rawUrl) {
     const url = normalizeVisitedHref(rawUrl || "");
     if (url === "") return;
     archivedUrls.delete(url);
+    applyOfflineState();
   }
 
   async function refreshArchivedUrls() {
     if (!bookmarksEnabled || !articlePreviewEnabled) {
       archivedUrls.clear();
+      applyOfflineState();
       return;
     }
     const requestId = ++archivedUrlsRequestId;
@@ -1008,6 +1039,7 @@
         const url = normalizeVisitedHref(item?.url || "");
         if (url !== "") archivedUrls.add(url);
       });
+      applyOfflineState();
     } catch {
       // Keep the last known set; the download state is best-effort.
     }
@@ -1421,6 +1453,7 @@
       previewBookmarkButton.setAttribute("title", previewBookmarkLabel);
       previewBookmarkButton.disabled = !currentPreviewItem;
     }
+    applyOfflineState();
   }
 
   function previewCardIndex() {

@@ -227,12 +227,26 @@ describe("renderIndexPage", () => {
     );
   });
 
-  it("renders the offline download actions hidden by default", () => {
-    const html = renderPage();
+  it("renders offline badges and download actions hidden by default", () => {
+    const card: CardView = {
+      source: "github",
+      index: 1,
+      title: "acme/repo",
+      url: "https://github.com/acme/repo",
+      briefDateKind: "",
+      host: "github.com",
+      alsoOn: [],
+      duplicates: [],
+    };
+    const html = renderPage([card]);
+    expect(html).toContain(
+      '<span class="item-offline-badge is-hidden" data-offline-badge role="img" aria-label="Available offline"',
+    );
+    expect(html).toContain(
+      '<span class="preview-offline-badge is-hidden" data-preview-offline-badge role="img" aria-label="Available offline"',
+    );
     expect(html).toContain("data-card-menu-download");
     expect(html).toContain("data-preview-menu-download");
-    expect(html).not.toContain("data-offline-badge");
-    expect(html).not.toContain("data-preview-offline-badge");
   });
 
   it("renders standalone cards without cluster controls", () => {

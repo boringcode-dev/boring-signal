@@ -3189,6 +3189,24 @@ body.is-dialog-open {
   height: 1.05rem;
 }
 
+/* Saved articles whose archive is ready show this in the host row and the
+   preview header. */
+.item-offline-badge,
+.preview-offline-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.item-offline-badge .theme-icon,
+.preview-offline-badge .theme-icon {
+  display: block;
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
 .item-bookmark.is-saved,
 .preview-panel-bookmark.is-saved {
   color: var(--accent);
