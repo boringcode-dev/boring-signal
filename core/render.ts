@@ -11,8 +11,8 @@ import type {
   ErrorView,
 } from "./domain.ts";
 
-// Cloud with a check: the article is saved and archived for offline reading.
-const offlineBadgeIcon = `<svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.6"/><path d="M9.4 14.4l1.8 1.8 3.4-3.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>`;
+// Check inside a circle, the standard "available offline" pin.
+const offlineBadgeIcon = `<svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.2 12.3l2.6 2.6 5-5.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>`;
 
 export interface SourceFilterView {
   key: string;
