@@ -984,6 +984,15 @@ button {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
 }
 
+.config-option--static {
+  cursor: default;
+}
+
+.config-option--static:hover {
+  background: var(--surface);
+  border-color: var(--border);
+}
+
 .config-option:has(input:disabled) {
   cursor: default;
   opacity: 0.55;
@@ -3184,6 +3193,24 @@ body.is-dialog-open {
 }
 
 .item-action-icon {
+  display: block;
+  width: 1.05rem;
+  height: 1.05rem;
+}
+
+/* Saved articles whose archive is ready show this instead of an accent
+   download action, in the host row and the preview header alike. */
+.item-offline-badge,
+.preview-offline-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.item-offline-badge .theme-icon,
+.preview-offline-badge .theme-icon {
   display: block;
   width: 1.05rem;
   height: 1.05rem;
