@@ -3200,6 +3200,11 @@ body.is-dialog-open {
   color: var(--accent);
 }
 
+/* Match the bookmark and overflow columns in .item-actions. */
+.item-offline-badge {
+  width: 1.6rem;
+}
+
 .item-offline-badge .theme-icon,
 .preview-offline-badge .theme-icon {
   display: block;
