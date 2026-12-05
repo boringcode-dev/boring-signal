@@ -307,7 +307,8 @@ export function renderIndexPage(data: PageData): string {
       : "";
   const cardsHiddenClass = data.cards.length === 0 ? " is-hidden" : "";
   const emptyHiddenClass = data.cards.length > 0 ? " is-hidden" : "";
-  const footerHiddenClass = data.cards.length === 0 ? " is-hidden" : "";
+  const footerHiddenClass =
+    data.cards.length === 0 || !data.hasNext ? " is-hidden" : "";
   const viewMoreHidden =
     data.cards.length === 0 || !data.hasNext ? " hidden" : "";
   // The header bell is server-rendered; its unread dot and dropdown items are
@@ -965,7 +966,7 @@ ${errorsBlock}
                     <span class="config-option-title">Comments</span>
                   </span>
                 </a>
-                <a class="config-option preview-actions-dialog-option" data-preview-menu-open href="#" target="_blank" rel="noreferrer noopener" aria-label="Open source" title="Open source">
+                <a class="config-option preview-actions-dialog-option" data-preview-menu-open href="#" target="_blank" rel="noreferrer noopener" aria-label="Open original" title="Open original">
                   <span class="config-option-icon" aria-hidden="true">
                     <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
                       <path d="M14 5h5v5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
@@ -974,7 +975,7 @@ ${errorsBlock}
                     </svg>
                   </span>
                   <span class="config-option-body">
-                    <span class="config-option-title">Open source</span>
+                    <span class="config-option-title">Open original</span>
                   </span>
                 </a>
               </div>
@@ -1047,7 +1048,7 @@ ${errorsBlock}
                 <span class="config-option-title">Comments</span>
               </span>
             </a>
-            <a class="config-option preview-actions-dialog-option" data-card-menu-open href="#" target="_blank" rel="noreferrer noopener" aria-label="Open source" title="Open source">
+            <a class="config-option preview-actions-dialog-option" data-card-menu-open href="#" target="_blank" rel="noreferrer noopener" aria-label="Open original" title="Open original">
               <span class="config-option-icon" aria-hidden="true">
                 <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M14 5h5v5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
@@ -1056,7 +1057,7 @@ ${errorsBlock}
                 </svg>
               </span>
               <span class="config-option-body">
-                <span class="config-option-title">Open source</span>
+                <span class="config-option-title">Open original</span>
               </span>
             </a>
             <button class="config-option preview-actions-dialog-option is-hidden" type="button" data-card-menu-download aria-label="Download for offline" title="Download for offline">

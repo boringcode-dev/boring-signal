@@ -2635,16 +2635,20 @@ body.is-dialog-open {
 }
 
 /* Without a View more button the last entry's rule is the page's closing
-   line. With one, the footer's border supplies the line after the button,
-   spaced exactly like the homepage's View more footer. */
+   line. With one, footer-actions draws the line above the button and the
+   site footer's border draws the line after it. */
 .notifications-body .site-footer {
   border-top: none;
-  margin-top: 0;
 }
 
 .notifications-body.has-more .site-footer {
   border-top: 1px solid var(--border);
-  margin-top: 0.55rem;
+}
+
+.notifications-body.has-more
+  .notifications-list
+  > .briefing-entry:last-of-type {
+  border-bottom: 0;
 }
 
 .briefing-summary {
@@ -2769,6 +2773,11 @@ body.is-dialog-open {
   transition:
     background 140ms ease,
     box-shadow 140ms ease;
+}
+
+/* The feed's closing rule belongs to the footer block below the list. */
+.cards-grid > .item-card:last-child {
+  border-bottom: 0;
 }
 
 .item-card:hover {
@@ -3364,13 +3373,14 @@ body.is-dialog-open {
   display: flex;
   justify-content: center;
   padding-top: 0.55rem;
+  padding-bottom: 0.55rem;
+  border-top: 1px solid var(--border);
 }
 
 .site-footer {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  margin-top: 0.55rem;
   padding: 0.85rem 0 0.2rem;
   border-top: 1px solid var(--border);
 }
@@ -3910,7 +3920,8 @@ body.is-dialog-open {
 
 .status-checked {
   margin: var(--notifications-gap) 0 0;
-  padding: 0 0.2rem;
+  padding: 0 0.2rem var(--notifications-gap);
+  border-bottom: 1px solid var(--border);
   color: var(--muted);
   font-family: var(--font-mono);
   font-size: 0.66rem;
