@@ -1400,7 +1400,9 @@ export class D1Repository implements FeedRepository {
 
   async listFeeds(): Promise<FeedRecord[]> {
     const { results } = await this.db
-      .prepare(`SELECT ${FEED_COLUMNS} FROM feeds ORDER BY id ASC`)
+      .prepare(
+        `SELECT ${FEED_COLUMNS} FROM feeds ORDER BY sort_order ASC, id ASC`,
+      )
       .all<FeedRow>();
     return results.map(rowToFeedRecord);
   }
