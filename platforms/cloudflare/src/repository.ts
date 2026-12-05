@@ -656,6 +656,17 @@ export class D1Repository implements FeedRepository {
     return row?.value ?? 0;
   }
 
+  /** Monotonic stamp bumped when a feeds column rendered into the source
+   * registry changes (migration 0020). The home page cache key includes it so
+   * an admin reorder or feed edit is visible on the next request instead of
+   * waiting out the five-minute edge TTL. */
+  async feedsVersion(): Promise<number> {
+    const row = await this.db
+      .prepare(`SELECT value FROM item_counters WHERE name = 'feeds_version'`)
+      .first<{ value: number }>();
+    return row?.value ?? 0;
+  }
+
   async pruneOldItems(maxPerSource: number): Promise<number> {
     // GitHub retention follows the explicit GitHub view: keep the most
     // recently seen rows (and the current Trending order within a snapshot),

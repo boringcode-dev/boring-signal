@@ -556,9 +556,12 @@ async function handleHome(
 
   // APP_VERSION changes on every deploy, so it both keys the cache and
   // prevents stale HTML in production. Local `wrangler dev` pins it to
-  // "dev", which would hide template/CSS edits behind a warm cache.
+  // "dev", which would hide template/CSS edits behind a warm cache. Feed
+  // configuration is written outside a deploy, so the key also carries the
+  // feeds_version counter and an admin reorder lands on the next request.
   const homeCacheEnabled = appVersion !== "dev";
-  const cacheRequest = homeCacheRequest(url, appVersion);
+  const feedsVersion = homeCacheEnabled ? await repo.feedsVersion() : 0;
+  const cacheRequest = homeCacheRequest(url, appVersion, feedsVersion);
   if (homeCacheEnabled) {
     const cached = await readEdgeCache(cacheRequest);
     if (cached) return clientCacheResponse(cached);
@@ -2081,9 +2084,14 @@ async function loadInlineAsset(env: Env, path: string): Promise<string> {
  * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
  * use, so it's guaranteed not to collide with a real host. The raw query
  * string is part of the key because it drives source/search filters and the
- * canonical URL; APP_VERSION invalidates the cache across deploys. */
-function homeCacheRequest(url: URL, appVersion: string): Request {
-  const raw = `home:v1:${url.origin}${url.pathname}${url.search}|${appVersion}`;
+ * canonical URL; APP_VERSION invalidates the cache across deploys, and
+ * feedsVersion invalidates it after a feed configuration write. */
+function homeCacheRequest(
+  url: URL,
+  appVersion: string,
+  feedsVersion: number,
+): Request {
+  const raw = `home:v2:${url.origin}${url.pathname}${url.search}|${appVersion}|${feedsVersion}`;
   const cacheUrl = `https://signal-internal.invalid/home-cache?k=${encodeURIComponent(raw)}`;
   return new Request(cacheUrl, { method: "GET" });
 }
