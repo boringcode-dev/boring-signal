@@ -186,9 +186,6 @@
   const previewMenuDownloadButton = document.querySelector(
     "[data-preview-menu-download]",
   );
-  const previewOfflineBadge = document.querySelector(
-    "[data-preview-offline-badge]",
-  );
   const cardActionsDialog = document.querySelector(
     "[data-card-actions-dialog]",
   );
@@ -979,46 +976,21 @@
     return url !== "" && archivedUrls.has(url);
   }
 
-  function applyOfflineState() {
-    if (cardsGrid) {
-      cardsGrid.querySelectorAll(".item-card").forEach((card) => {
-        const link = card.querySelector(".item-title a");
-        const badge = card.querySelector("[data-offline-badge]");
-        if (!link || !badge) return;
-        badge.classList.toggle(
-          "is-hidden",
-          !bookmarksEnabled ||
-            !isArchivedOffline(link.getAttribute("href") || ""),
-        );
-      });
-    }
-    if (previewOfflineBadge) {
-      previewOfflineBadge.classList.toggle(
-        "is-hidden",
-        !bookmarksEnabled ||
-          !currentPreviewItem ||
-          !isArchivedOffline(currentPreviewItem.url),
-      );
-    }
-  }
-
   function markArchivedOffline(rawUrl) {
     const url = normalizeVisitedHref(rawUrl || "");
-    if (url === "" || archivedUrls.has(url)) return;
+    if (url === "") return;
     archivedUrls.add(url);
-    applyOfflineState();
   }
 
   function unmarkArchivedOffline(rawUrl) {
     const url = normalizeVisitedHref(rawUrl || "");
-    if (url === "" || !archivedUrls.delete(url)) return;
-    applyOfflineState();
+    if (url === "") return;
+    archivedUrls.delete(url);
   }
 
   async function refreshArchivedUrls() {
-    if (!bookmarksEnabled) {
+    if (!bookmarksEnabled || !articlePreviewEnabled) {
       archivedUrls.clear();
-      applyOfflineState();
       return;
     }
     const requestId = ++archivedUrlsRequestId;
@@ -1036,9 +1008,8 @@
         const url = normalizeVisitedHref(item?.url || "");
         if (url !== "") archivedUrls.add(url);
       });
-      applyOfflineState();
     } catch {
-      // Keep the last known set; the badge is best-effort.
+      // Keep the last known set; the download state is best-effort.
     }
   }
 
@@ -1145,6 +1116,7 @@
   async function flushPendingArchiveSaves() {
     if (
       !browserOnline ||
+      !articlePreviewEnabled ||
       archiveSaveFlushInFlight ||
       pendingArchiveSaves.length === 0
     ) {
@@ -1185,7 +1157,6 @@
     savedSearchFailedQuery = null;
     forgetSavedCache();
     archivedUrls.clear();
-    applyOfflineState();
     void refreshArchivedUrls();
   }
 
@@ -1231,6 +1202,7 @@
   async function archiveSavedArticle(bookmark, { announce = false } = {}) {
     const url = normalizeVisitedHref(bookmark?.url);
     if (!url) return false;
+    if (!articlePreviewEnabled) return false;
     if (!isBookmarked(url)) {
       removePendingArchiveSave(url);
       return false;
@@ -1449,7 +1421,6 @@
       previewBookmarkButton.setAttribute("title", previewBookmarkLabel);
       previewBookmarkButton.disabled = !currentPreviewItem;
     }
-    applyOfflineState();
   }
 
   function previewCardIndex() {
@@ -2750,7 +2721,7 @@
     if (previewMenuDownloadButton) {
       previewMenuDownloadButton.classList.toggle(
         "is-hidden",
-        !bookmarksEnabled || !saved || offline,
+        !articlePreviewEnabled || !bookmarksEnabled || !saved || offline,
       );
     }
     if (typeof previewActionsDialog.showModal === "function") {
@@ -2805,7 +2776,7 @@
     if (cardMenuDownloadButton) {
       cardMenuDownloadButton.classList.toggle(
         "is-hidden",
-        !bookmarksEnabled || !saved || offline,
+        !articlePreviewEnabled || !bookmarksEnabled || !saved || offline,
       );
     }
     currentCardActionButton?.setAttribute("aria-expanded", "true");
@@ -4665,6 +4636,7 @@
       persistAiPersonalizationEnabled(aiPersonalizationEnabled);
       articlePreviewEnabled = nextArticlePreview;
       persistArticlePreviewEnabled(articlePreviewEnabled);
+      void refreshArchivedUrls();
       mermaidEnabled = nextMermaid;
       persistMermaidEnabled(mermaidEnabled);
       bookmarksEnabled = nextBookmarksEnabled;
@@ -5088,6 +5060,7 @@
     if (articlePreviewEnabledChanged) {
       articlePreviewEnabled = nextArticlePreviewEnabled;
       persistArticlePreviewEnabled(articlePreviewEnabled);
+      void refreshArchivedUrls();
       applyArticlePreviewEnabledState();
       if (!articlePreviewEnabled) {
         closeArticlePreview();
