@@ -63,7 +63,7 @@ npx lighthouse https://signal.boringcode.dev --view
   - GitHub repo titles are normalized to canonical `owner/repo` form from the repo URL path
   - Hugging Face cards show **upvotes**
   - published/fetched dates are formatted in the browser locale while preserving the stored UTC calendar date
-- **Card host-row actions** for optional bookmarks and a more-actions dialog with Share, Hacker News comments, and Open source
+- **Card host-row actions** for optional bookmarks and a more-actions dialog with Share, Hacker News comments, and Open original
 - **Responsive, minimalist UI** with:
   - source filters
   - real source icons in filters, dialog rows, and card metadata
@@ -84,7 +84,7 @@ npx lighthouse https://signal.boringcode.dev --view
 - **Scheduled refresh** every 1 hour on wall-clock boundaries
 - **Manual refresh** from the header re-fetches the current feed view from backend stored items only; it does **not** re-fetch upstream sources
 - **Persisted visited-link dimming** for feed card titles across reload/reopen using local storage
-- **Optional article preview** (off by default, toggled in Settings) that opens a article view beside the feed on wide screens or full-screen on phones, with inline links/emphasis, image captions, tables, code blocks with language labels and one-tap copy, optional Mermaid diagram rendering, publication date/reading time, a related-reading strip ranked from stored embeddings, a Workers AI Markdown fallback for PDFs, Office documents, and HTML pages with no readable blocks, a Browser Run fallback for JavaScript-rendered pages, source-specific Hacker News comments, and an **Open source** button
+- **Optional article preview** (off by default, toggled in Settings) that opens a article view beside the feed on wide screens or full-screen on phones, with inline links/emphasis, image captions, tables, code blocks with language labels and one-tap copy, optional Mermaid diagram rendering, publication date/reading time, a related-reading strip ranked from stored embeddings, a Workers AI Markdown fallback for PDFs, Office documents, and HTML pages with no readable blocks, a Browser Run fallback for JavaScript-rendered pages, source-specific Hacker News comments, and an **Open original** button
 - **Saved articles** with an optional per-card bookmark toggle, a `Saved` filter, and a preview-panel toggle; bookmark controls are disabled by default and can be enabled in Settings, with saved items stored locally under `signal.bookmarks`
 - **Full-text read-later archive** — saving a bookmark stores the article's extracted preview blocks in D1, so the saved article opens with full text offline, survives the weekly prune, can be searched by body text, and offers a **Download for offline** action; archives are scoped to the sync key (or an on-device archive key) and are never exposed publicly
 - **Optional anonymous multi-device sync** — a random sync key generated in Settings keeps bookmarks, visited links, interests, and preferences aligned across the macOS app and phone PWA with no account; the key is sent only in a request header and only its hash is stored. Settings → Sync also exports/imports the same state as JSON
@@ -518,13 +518,13 @@ Presentation-layer note:
 - transient upstream `429`/`5xx` responses are retried once with jitter; blocked sources, timeouts, unsupported formats, and failed fetches get specific messages
 - the visible loading message is visually hidden while the skeleton is shown; the panel remains `aria-busy` and a live region announces the loading state
 - `Cmd`/`Ctrl`/`Shift`-clicking a title still opens the article in a new tab
-- the panel shows the extracted title, byline, publication date/reading time, rich text with validated inline links/emphasis/inline code, image blocks with captions and intrinsic dimensions, and semantic tables; images load directly from the source with lazy loading and no referrer; `Open source` opens the original page
+- the panel shows the extracted title, byline, publication date/reading time, rich text with validated inline links/emphasis/inline code, image blocks with captions and intrinsic dimensions, and semantic tables; images load directly from the source with lazy loading and no referrer; `Open original` opens the publisher page
 - consecutive list items render as one list and prose uses the full preview width; figures are capped in height so a single image cannot dominate the panel
 - code blocks keep the page's language hint (for example `ts` or `bash`) in a small header with a **Copy** button, and long lines scroll horizontally instead of wrapping
 - when Mermaid rendering is enabled, Mermaid code blocks render as diagrams with a **Source** toggle and **Copy** button; the renderer is self-hosted, loaded on first use, follows the active theme, and falls back to the source text if a diagram cannot be rendered
 - previews are source-aware: GitHub README previews drop the `GitHub - ` title prefix and decorative SVG/badge images, while Hugging Face paper previews render the abstract, authors, arXiv/PDF/project/GitHub links, and citing model, dataset, space, and collection lists instead of community comment chrome
 - Hacker News items also show a **Comments** action inside the preview and card `…` dialogs; other sources omit it
-- each card’s `…` dialog includes an **Open source** action that opens the article directly without opening the preview
+- each card’s `…` dialog includes an **Open original** action that opens the article directly without opening the preview
 - **Share** uses the device/browser share sheet when available and falls back to copying the article link; it is available in both the card and preview `…` dialogs
 - external links inside the preview open in a new tab with `noopener noreferrer` and no referrer
 - the article currently being previewed is highlighted in the feed; the preview header shows the card’s stats/date metadata without repeating the title

@@ -2159,7 +2159,7 @@
   };
 
   const renderViewMore = () => {
-    const showActions = loadedCount > 0;
+    const showActions = loadedCount > 0 && hasNext;
     if (footerActions) {
       footerActions.classList.toggle("is-hidden", !showActions);
     }

@@ -12,6 +12,7 @@ function renderPage(
   cards: CardView[] = [],
   notificationsHref?: string,
   sourceFilters: SourceFilterView[] = [],
+  hasNext = false,
 ): string {
   return renderIndexPage({
     cards,
@@ -23,7 +24,7 @@ function renderPage(
     searchOpen: false,
     emptyMessage: "No items yet.",
     pageSize: 12,
-    hasNext: false,
+    hasNext,
     currentYear: 2026,
     canonicalUrl: "https://example.com/",
     socialImageUrl: "https://example.com/og.png",
@@ -205,6 +206,25 @@ describe("renderIndexPage", () => {
       'class="item-duplicates is-hidden" id="cluster-duplicates-1"',
     );
     expect(html).toContain('class="item-duplicate-title"');
+  });
+
+  it("hides the footer actions when the feed has no more pages", () => {
+    const card: CardView = {
+      source: "github",
+      index: 1,
+      title: "acme/repo",
+      url: "https://github.com/acme/repo",
+      briefDateKind: "",
+      host: "github.com",
+      alsoOn: [],
+      duplicates: [],
+    };
+    expect(renderPage([card])).toContain(
+      'class="footer-actions is-hidden" data-footer-actions',
+    );
+    expect(renderPage([card], undefined, [], true)).toContain(
+      '<div class="footer-actions" data-footer-actions>',
+    );
   });
 
   it("renders standalone cards without cluster controls", () => {
