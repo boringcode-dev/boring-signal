@@ -240,11 +240,13 @@ describe("renderIndexPage", () => {
     };
     const html = renderPage([card]);
     expect(html).toContain(
-      '<span class="item-offline-badge is-hidden" data-offline-badge role="img" aria-label="Available offline"',
+      '<button class="item-action item-offline-badge is-hidden" type="button" data-offline-badge aria-label="Available offline"',
     );
     expect(html).toContain(
-      '<span class="preview-offline-badge is-hidden" data-preview-offline-badge role="img" aria-label="Available offline"',
+      '<button class="icon-button preview-offline-badge is-hidden" type="button" data-preview-offline-badge aria-label="Available offline"',
     );
+    expect(html).toContain('id="offline-available-tooltip"');
+    expect(html).toContain('role="tooltip"');
     expect(html).toContain("data-card-menu-download");
     expect(html).toContain("data-preview-menu-download");
   });

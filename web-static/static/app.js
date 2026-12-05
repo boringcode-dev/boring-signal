@@ -224,6 +224,46 @@
   const previewBookmarkButton = document.querySelector(
     "[data-preview-bookmark]",
   );
+  const actionTooltip = document.querySelector("[data-action-tooltip]");
+  let actionTooltipAnchor = null;
+
+  const hideActionTooltip = () => {
+    if (!actionTooltip || actionTooltip.classList.contains("is-hidden")) return;
+    actionTooltip.classList.add("is-hidden");
+    actionTooltipAnchor = null;
+  };
+
+  const showActionTooltip = (anchor) => {
+    if (!actionTooltip || !anchor) return;
+    actionTooltipAnchor = anchor;
+    actionTooltip.classList.remove("is-hidden");
+    const gap = 8;
+    const rect = anchor.getBoundingClientRect();
+    const size = actionTooltip.getBoundingClientRect();
+    const fitsBelow =
+      rect.bottom + gap + size.height <= window.innerHeight - gap;
+    const top = Math.min(
+      Math.max(gap, fitsBelow ? rect.bottom + gap : rect.top - size.height - gap),
+      window.innerHeight - size.height - gap,
+    );
+    const left = Math.min(
+      Math.max(gap, rect.left + rect.width / 2 - size.width / 2),
+      window.innerWidth - size.width - gap,
+    );
+    actionTooltip.style.top = `${top}px`;
+    actionTooltip.style.left = `${left}px`;
+  };
+
+  const toggleActionTooltip = (anchor) => {
+    if (
+      actionTooltipAnchor === anchor &&
+      !actionTooltip?.classList.contains("is-hidden")
+    ) {
+      hideActionTooltip();
+    } else {
+      showActionTooltip(anchor);
+    }
+  };
   const personalizedIndicator = document.querySelector(
     "[data-personalized-indicator]",
   );
@@ -543,7 +583,7 @@
         <a href="${escapeAttr(item.url || "#")}" target="_blank" rel="noreferrer">${escapeHtml(item.title || "")}</a>
       </h2>
       ${item.brief ? `<p class="item-brief"${item.brief_prefix ? ` data-brief-prefix="${escapeAttr(item.brief_prefix)}"` : ""}${item.brief_suffix ? ` data-brief-suffix="${escapeAttr(item.brief_suffix)}"` : ""}${item.brief_date_iso ? ` data-brief-date-iso="${escapeAttr(item.brief_date_iso)}" data-brief-date-kind="${escapeAttr(item.brief_date_kind || "")}"` : ""}><span class="item-brief-text">${escapeHtml(item.brief)}</span></p>` : ""}
-      <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeAttr(item.source || "")}" src="${escapeAttr(sourceIconPaths[item.source] || "")}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(item.host || hostLabel(item.url || ""))}</span>${momentumBadge}${clusterToggle}<span class="item-actions"><span class="item-offline-badge is-hidden" data-offline-badge role="img" aria-label="Available offline" title="Available offline">${offlineBadgeIcon}</span><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false">${bookmarkIcons}</button><button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog">${moreIcon}</button></span></p>${clusterPanel}
+      <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeAttr(item.source || "")}" src="${escapeAttr(sourceIconPaths[item.source] || "")}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(item.host || hostLabel(item.url || ""))}</span>${momentumBadge}${clusterToggle}<span class="item-actions"><button class="item-action item-offline-badge is-hidden" type="button" data-offline-badge aria-label="Available offline" aria-describedby="offline-available-tooltip" title="Available offline">${offlineBadgeIcon}</button><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false">${bookmarkIcons}</button><button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog">${moreIcon}</button></span></p>${clusterPanel}
     </article>
   `;
   };
@@ -1004,6 +1044,9 @@
           !currentPreviewItem ||
           !isArchivedOffline(currentPreviewItem.url),
       );
+    }
+    if (actionTooltipAnchor?.classList.contains("is-hidden")) {
+      hideActionTooltip();
     }
   }
 
@@ -3782,6 +3825,30 @@
     });
   }
 
+  previewOfflineBadge?.addEventListener("click", () => {
+    toggleActionTooltip(previewOfflineBadge);
+  });
+
+  document.addEventListener("pointerdown", (event) => {
+    if (!actionTooltip || actionTooltip.classList.contains("is-hidden")) return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("[data-offline-badge]")
+    ) {
+      return;
+    }
+    hideActionTooltip();
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") hideActionTooltip();
+  });
+  window.addEventListener("resize", hideActionTooltip);
+  window.addEventListener("scroll", hideActionTooltip, {
+    passive: true,
+    capture: true,
+  });
+
   previewActionsCloseButton?.addEventListener("click", () => {
     closePreviewActionsDialog({ restoreFocus: true });
   });
@@ -3885,6 +3952,7 @@
       previewCloseButton,
     ].filter(Boolean);
     if (actionButtons.some((button) => button.parentElement !== target)) {
+      hideActionTooltip();
       for (const button of actionButtons) {
         target.append(button);
       }
@@ -5912,6 +5980,13 @@
       if (moreButton) {
         event.preventDefault();
         openCardActionsDialog(moreButton.closest(".item-card"), moreButton);
+        return;
+      }
+
+      const offlineBadge = event.target.closest("[data-offline-badge]");
+      if (offlineBadge) {
+        event.preventDefault();
+        toggleActionTooltip(offlineBadge);
         return;
       }
 
