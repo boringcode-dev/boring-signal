@@ -3200,16 +3200,27 @@ body.is-dialog-open {
   color: var(--accent);
 }
 
-/* Match the bookmark and overflow columns in .item-actions. */
-.item-offline-badge {
-  width: 1.6rem;
-}
-
 .item-offline-badge .theme-icon,
 .preview-offline-badge .theme-icon {
   display: block;
   width: 1.05rem;
   height: 1.05rem;
+}
+
+/* Click-triggered label for the offline badge; positioned by app.js. */
+.action-tooltip {
+  position: fixed;
+  z-index: 60;
+  max-width: 14rem;
+  padding: 0.32rem 0.55rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.55rem;
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: 0.72rem;
+  line-height: 1.35;
+  box-shadow: var(--shadow);
+  pointer-events: none;
 }
 
 .item-bookmark.is-saved,
