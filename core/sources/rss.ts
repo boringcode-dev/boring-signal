@@ -23,8 +23,10 @@ import {
  * row cap the caller may pass. */
 export const MAX_FEED_ITEMS_PER_REFRESH = 50;
 /** Body cap for one feed document; feeds above this are truncated and will
- * fail parsing rather than exhausting the Worker's memory. */
-export const MAX_FEED_BYTES = 1_000_000;
+ * fail parsing rather than exhausting the Worker's memory. Full-content
+ * archive feeds (a blog's whole post history) outgrow 1 MB as they age, so
+ * the cap leaves room for them; each invocation parses one source. */
+export const MAX_FEED_BYTES = 4_000_000;
 const FETCH_TIMEOUT_MS = 15_000;
 const MAX_TITLE_LENGTH = 500;
 const MAX_SUMMARY_LENGTH = 500;
@@ -184,12 +186,76 @@ const feedParser = new XMLParser({
 });
 
 /**
- * Parses an RSS 2.0 or Atom document into FeedItems. Throws when the
+ * Parses an RSS 2.0 or Atom document into FeedItems. Only the prefix through
+ * the newest MAX_FEED_ITEMS_PER_REFRESH items is parsed, so a long archive
+ * feed cannot exhaust the Worker's CPU budget; the full document is parsed
+ * when that prefix is missing or not well-formed on its own. Throws when the
  * document is neither. Items without a usable http(s) link are skipped, and
  * the result is capped at MAX_FEED_ITEMS_PER_REFRESH in document order
  * (feeds list newest first).
  */
 export function parseFeedDocument(
+  xml: string,
+  sourceKey: string,
+  feedUrl: string,
+): ParsedFeed {
+  const prefix = itemPrefix(xml, MAX_FEED_ITEMS_PER_REFRESH);
+  if (prefix !== null) {
+    try {
+      return parseFeedXml(prefix, sourceKey, feedUrl);
+    } catch {
+      // The cut may have landed inside markup the scanner does not model;
+      // fall back to the whole document rather than fail a valid feed.
+    }
+  }
+  return parseFeedXml(xml, sourceKey, feedUrl);
+}
+
+/**
+ * Returns the document prefix through the closing tag of the `limit`-th
+ * <item> or <entry>, with its parent elements closed. Returns null when the
+ * document holds fewer. CDATA sections and comments are skipped so markup
+ * inside them never counts as an item boundary.
+ */
+function itemPrefix(xml: string, limit: number): string | null {
+  let pos = 0;
+  let seen = 0;
+  while (pos < xml.length) {
+    const open = xml.indexOf("<", pos);
+    if (open === -1) return null;
+    if (xml.startsWith("<!--", open)) {
+      const end = xml.indexOf("-->", open + 4);
+      if (end === -1) return null;
+      pos = end + 3;
+      continue;
+    }
+    if (xml.startsWith("<![CDATA[", open)) {
+      const end = xml.indexOf("]]>", open + 9);
+      if (end === -1) return null;
+      pos = end + 3;
+      continue;
+    }
+    const end = xml.indexOf(">", open + 1);
+    if (end === -1) return null;
+    if (xml.startsWith("</", open)) {
+      const qualified = xml.slice(open + 2, end).trim();
+      const name = qualified.includes(":")
+        ? qualified.slice(qualified.lastIndexOf(":") + 1)
+        : qualified;
+      if (name === "item" || name === "entry") {
+        seen += 1;
+        if (seen >= limit) {
+          const parent = name === "entry" ? "</feed>" : "</channel></rss>";
+          return xml.slice(0, end + 1) + parent;
+        }
+      }
+    }
+    pos = end + 1;
+  }
+  return null;
+}
+
+function parseFeedXml(
   xml: string,
   sourceKey: string,
   feedUrl: string,

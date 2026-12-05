@@ -90,6 +90,36 @@ describe("parseFeedDocument (RSS 2.0)", () => {
     expect(parsed.items[49]!.sourceRank).toBe(50);
   });
 
+  it("parses only the newest items when the document tail is broken", () => {
+    const items = Array.from(
+      { length: 50 },
+      (_, i) =>
+        `<item><title>Post ${i}</title><link>https://blog.example.com/${i}</link></item>`,
+    ).join("");
+    const parsed = parseFeedDocument(
+      `<rss version="2.0"><channel><title>Big</title>${items}<![CDATA[broken`,
+      "feed:1",
+      "https://blog.example.com/feed.xml",
+    );
+    expect(parsed.items).toHaveLength(50);
+    expect(parsed.items[49]!.title).toBe("Post 49");
+  });
+
+  it("does not count item markup inside CDATA as the cutoff", () => {
+    const items = Array.from({ length: 51 }, (_, i) =>
+      i === 0
+        ? `<item><title>Post 0</title><link>https://blog.example.com/0</link><description><![CDATA[code </item> sample]]></description></item>`
+        : `<item><title>Post ${i}</title><link>https://blog.example.com/${i}</link></item>`,
+    ).join("");
+    const parsed = parseFeedDocument(
+      `<rss version="2.0"><channel><title>Big</title>${items}<![CDATA[broken`,
+      "feed:1",
+      "https://blog.example.com/feed.xml",
+    );
+    expect(parsed.items).toHaveLength(50);
+    expect(parsed.items[49]!.title).toBe("Post 49");
+  });
+
   it("rejects documents that are neither RSS nor Atom", () => {
     expect(() =>
       parseFeedDocument(
@@ -242,6 +272,21 @@ describe("RssSource.fetchResult", () => {
       etag: '"stored"',
       lastModified: "Tue, 03 Jun 2025 12:00:00 GMT",
     });
+  });
+
+  it("parses a full-content archive feed above 1 MB", async () => {
+    const description = "x".repeat(20_000);
+    const items = Array.from(
+      { length: 60 },
+      (_, i) =>
+        `<item><title>Post ${i}</title><link>https://blog.example.com/${i}</link><description>${description}</description></item>`,
+    ).join("");
+    const body = `<rss version="2.0"><channel><title>Archive</title>${items}</channel></rss>`;
+    expect(body.length).toBeGreaterThan(1_000_000);
+    const { fetchImpl } = fakeFetch(() => new Response(body, { status: 200 }));
+    const source = new RssSource(feedRecord(), { fetchImpl });
+    const result = await source.fetchResult();
+    expect(result.items).toHaveLength(50);
   });
 
   it("fails instead of parsing a body that exceeded the byte cap", async () => {
