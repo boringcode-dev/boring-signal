@@ -112,7 +112,7 @@ except the admin.
 ```bash
 # Inspect per-feed status from D1 (read-only)
 npx wrangler d1 execute boring-signal --remote --command \
-  "SELECT id, url, enabled, last_fetched_at, last_error FROM feeds ORDER BY id"
+  "SELECT id, url, enabled, sort_order, last_fetched_at, last_error FROM feeds ORDER BY sort_order, id"
 
 # Force one feed's refresh (internal route; requires the refresh secret)
 curl -s -X POST https://signal.boringcode.dev/internal/refresh/feed/2 \
@@ -132,6 +132,9 @@ Interpreting the feed row and `/status`:
 - `enabled` — disabled feeds stay stored but are not enqueued, fetched, or
   listed as source filters. Disable a feed through the admin, or directly:
   `UPDATE feeds SET enabled = 0 WHERE id = ?`.
+- `sort_order` — display order, written only by the admin app; the reader
+  lists feeds by `sort_order ASC, id ASC`. Existing rows default to 0 until
+  the admin's first reorder normalizes them.
 
 Removing a feed through the admin deletes its `items`, `sync_state`,
 refresh-lock, and cached-icon rows in the same D1 batch as the feed row. A

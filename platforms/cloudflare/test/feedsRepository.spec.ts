@@ -64,6 +64,16 @@ describe("D1Repository feeds", () => {
     );
   }
 
+  function insertOrderedFeed(
+    url: string,
+    title: string,
+    sortOrder: number,
+  ): void {
+    db.prepare(
+      `INSERT INTO feeds (url, title, site_url, sort_order) VALUES (?, ?, ?, ?)`,
+    ).run(url, title, "", sortOrder);
+  }
+
   it("stores validators and self-description on success, keeping them on failure", async () => {
     insertFeed("https://blog.example.com/rss", "Stored");
     const attemptedAtIso = "2026-12-02T00:00:00.000Z";
@@ -148,5 +158,33 @@ describe("D1Repository feeds", () => {
     expect(icon?.contentType).toBe("image/x-icon");
     expect(new Uint8Array(icon!.data)).toEqual(new Uint8Array([9, 8]));
     expect(count(db, "feed_icons")).toBe(1);
+  });
+
+  it("lists feeds in ascending sort_order rather than id order", async () => {
+    insertOrderedFeed("https://first.example/rss", "First", 2);
+    insertOrderedFeed("https://second.example/rss", "Second", 0);
+    insertOrderedFeed("https://third.example/rss", "Third", 1);
+
+    const feeds = await repo.listFeeds();
+
+    expect(feeds.map((feed) => feed.title)).toEqual([
+      "Second",
+      "Third",
+      "First",
+    ]);
+  });
+
+  it("breaks equal sort_order ties by id", async () => {
+    insertOrderedFeed("https://first.example/rss", "First", 1);
+    insertOrderedFeed("https://second.example/rss", "Second", 1);
+    insertOrderedFeed("https://third.example/rss", "Third", 0);
+
+    const feeds = await repo.listFeeds();
+
+    expect(feeds.map((feed) => feed.title)).toEqual([
+      "Third",
+      "First",
+      "Second",
+    ]);
   });
 });

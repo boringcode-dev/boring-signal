@@ -1776,10 +1776,12 @@
   }
 
   function visibleFilterKeys() {
+    // Display in registry order (built-ins, then custom feeds in the admin's
+    // sort_order) so a stored selection cannot pin an outdated feed order.
+    const selected = new Set(selectedSources);
+    const ordered = availableSourceKeys().filter((key) => selected.has(key));
     const keys =
-      selectedSources.length > 1
-        ? ["all", ...selectedSources]
-        : [...selectedSources];
+      selectedSources.length > 1 ? ["all", ...ordered] : [...ordered];
     if (bookmarksEnabled) keys.push("saved");
     return keys;
   }
