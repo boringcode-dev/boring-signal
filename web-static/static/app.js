@@ -469,6 +469,9 @@
 
   const bookmarkIcons = `<svg class="bookmark-icon bookmark-icon--outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="bookmark-icon bookmark-icon--filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="currentColor"/></svg>`;
   const moreIcon = `<svg class="item-action-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>`;
+  // Mirrors core/render.ts so cards rendered from the API or saved bookmarks
+  // carry the same offline badge as the server-rendered ones.
+  const offlineBadgeIcon = `<svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.2h15" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/><path d="M8.3 11.4l2.6 2.6 4.8-5.1" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>`;
 
   const clusterSourceLabels = {
     hackernews: "Hacker News",
@@ -540,7 +543,7 @@
         <a href="${escapeAttr(item.url || "#")}" target="_blank" rel="noreferrer">${escapeHtml(item.title || "")}</a>
       </h2>
       ${item.brief ? `<p class="item-brief"${item.brief_prefix ? ` data-brief-prefix="${escapeAttr(item.brief_prefix)}"` : ""}${item.brief_suffix ? ` data-brief-suffix="${escapeAttr(item.brief_suffix)}"` : ""}${item.brief_date_iso ? ` data-brief-date-iso="${escapeAttr(item.brief_date_iso)}" data-brief-date-kind="${escapeAttr(item.brief_date_kind || "")}"` : ""}><span class="item-brief-text">${escapeHtml(item.brief)}</span></p>` : ""}
-      <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeAttr(item.source || "")}" src="${escapeAttr(sourceIconPaths[item.source] || "")}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(item.host || hostLabel(item.url || ""))}</span>${momentumBadge}${clusterToggle}<span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false">${bookmarkIcons}</button><button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog">${moreIcon}</button></span></p>${clusterPanel}
+      <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeAttr(item.source || "")}" src="${escapeAttr(sourceIconPaths[item.source] || "")}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(item.host || hostLabel(item.url || ""))}</span>${momentumBadge}${clusterToggle}<span class="item-actions"><span class="item-offline-badge is-hidden" data-offline-badge role="img" aria-label="Available offline" title="Available offline">${offlineBadgeIcon}</span><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false">${bookmarkIcons}</button><button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog">${moreIcon}</button></span></p>${clusterPanel}
     </article>
   `;
   };
@@ -3876,6 +3879,7 @@
       ? previewFooter
       : previewActionsContainer;
     const actionButtons = [
+      previewOfflineBadge,
       previewBookmarkButton,
       previewOverflowButton,
       previewCloseButton,

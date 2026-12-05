@@ -3512,6 +3512,13 @@ body.is-dialog-open {
     display: none;
   }
 
+  /* The badge moves into the footer with the other actions; match their
+     footprint so the row stays aligned. */
+  .preview-panel-footer .preview-offline-badge {
+    width: var(--control-height);
+    height: var(--control-height);
+  }
+
   .preview-panel-header {
     padding:
       max(var(--preview-panel-padding), env(safe-area-inset-top))
@@ -3541,12 +3548,14 @@ body.is-dialog-open {
 
 @media (max-width: 560px) and (orientation: portrait) {
   .preview-panel-footer .preview-panel-nav,
-  .preview-panel-footer .icon-button {
+  .preview-panel-footer .icon-button,
+  .preview-panel-footer .preview-offline-badge {
     height: 2.75rem;
     min-height: 2.75rem;
   }
 
-  .preview-panel-footer .icon-button {
+  .preview-panel-footer .icon-button,
+  .preview-panel-footer .preview-offline-badge {
     flex: 0 0 auto;
     width: 2.75rem;
   }
