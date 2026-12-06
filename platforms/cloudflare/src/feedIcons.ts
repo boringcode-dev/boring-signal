@@ -10,7 +10,7 @@
 // only, with a sniffed type so a server that sends a wrong Content-Type
 // still produces a safe response.
 
-import { fetchFeedUrl } from "../../../core/feeds.ts";
+import { fetchFeedUrl, normalizeFeedUrl } from "../../../core/feeds.ts";
 
 export const FEED_ICON_PATH_PREFIX = "/feed-icons/";
 export const FEED_FALLBACK_ICON = "/static/source-icons/rss.svg";
@@ -21,6 +21,16 @@ const FETCH_TIMEOUT_MS = 5_000;
  * fallback chain. SVG is deliberately absent: a remote SVG served from this
  * origin could run script on direct navigation. */
 const FEED_ICON_PATHS = ["/favicon.ico", "/favicon.png"];
+/** Cap for the site page fetched to discover declared icon links. */
+const MAX_FEED_ICON_PAGE_BYTES = 512 * 1024;
+/** <link> rel values that name a usable raster icon. `mask-icon` is absent
+ * because Safari's pinned-tab icons are SVG. */
+const ICON_LINK_RELS = new Set([
+  "icon",
+  "apple-touch-icon",
+  "apple-touch-icon-precomposed",
+  "fluid-icon",
+]);
 /** Icons rarely change: a month in the browser, the same at the edge. */
 export const FEED_ICON_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 /** A failed upstream fetch is retried after an hour, not a month. */
@@ -108,8 +118,10 @@ export function sniffFeedIconType(bytes: Uint8Array): string | null {
  * (public http(s) only, every redirect hop validated), caps the body size,
  * and returns the bytes with a safe content type. Sites without a
  * conventional `/favicon.ico` are retried at `/favicon.png` (Substack-style
- * publications, for example, only serve the PNG). Any failure is a null —
- * callers serve the bundled fallback instead of the upstream site.
+ * publications, for example, only serve the PNG), then at the icons their
+ * home page declares in `<link rel="icon">` (static-site generators, for
+ * example, only publish hashed/PNG icons). Any failure is a null — callers
+ * serve the bundled fallback instead of the upstream site.
  */
 export async function fetchFeedIcon(
   url: string,
@@ -123,7 +135,104 @@ export async function fetchFeedIcon(
     const icon = await fetchOneFeedIcon(candidate, options);
     if (icon) return icon;
   }
+  const pageUrl = sitePageUrl(url);
+  if (pageUrl) {
+    for (const candidate of await discoverIconLinks(pageUrl, options)) {
+      const icon = await fetchOneFeedIcon(candidate, options);
+      if (icon) return icon;
+    }
+  }
   return null;
+}
+
+function sitePageUrl(url: string): string | null {
+  try {
+    const page = new URL(url);
+    return page.origin === "null" ? null : `${page.origin}/`;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the site home page and returns the raster icon URLs it declares. */
+async function discoverIconLinks(
+  pageUrl: string,
+  options: {
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    userAgent?: string;
+  },
+): Promise<string[]> {
+  let response: Response;
+  let finalUrl: string;
+  try {
+    ({ response, finalUrl } = await fetchFeedUrl(
+      pageUrl,
+      {
+        headers: {
+          Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+          "User-Agent": options.userAgent ?? "signal/0.1",
+        },
+        signal: AbortSignal.timeout(options.timeoutMs ?? FETCH_TIMEOUT_MS),
+      },
+      options.fetchImpl ?? fetch,
+    ));
+  } catch {
+    return [];
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    return [];
+  }
+  const declaredLength = Number(response.headers.get("content-length") ?? "");
+  if (
+    Number.isFinite(declaredLength) &&
+    declaredLength > MAX_FEED_ICON_PAGE_BYTES
+  ) {
+    await response.body?.cancel().catch(() => {});
+    return [];
+  }
+  const data = await readCappedBody(response, MAX_FEED_ICON_PAGE_BYTES);
+  if (!data) return [];
+  return iconLinksFromHtml(new TextDecoder().decode(data), finalUrl);
+}
+
+/**
+ * Absolute public-http(s) icon URLs declared by the page, in document
+ * order. SVG declarations are skipped: serving a remote SVG from this origin
+ * would let it run script on direct navigation.
+ */
+function iconLinksFromHtml(html: string, baseUrl: string): string[] {
+  const links: string[] = [];
+  for (const tag of html.match(/<link\b[^>]*>/gi) ?? []) {
+    const rel = (attribute(tag, "rel") ?? "").toLowerCase().split(/\s+/);
+    if (!rel.some((token) => ICON_LINK_RELS.has(token))) continue;
+    const href = attribute(tag, "href");
+    if (!href) continue;
+    const resolved = resolveIconHref(href, baseUrl);
+    if (resolved && !links.includes(resolved)) links.push(resolved);
+  }
+  return links;
+}
+
+function attribute(tag: string, name: string): string | null {
+  const match = new RegExp(
+    `(?:^|[\\s/])${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`,
+    "i",
+  ).exec(tag);
+  if (!match) return null;
+  return match[1] ?? match[2] ?? match[3] ?? null;
+}
+
+function resolveIconHref(href: string, baseUrl: string): string | null {
+  let resolved: URL;
+  try {
+    resolved = new URL(href.replace(/&amp;/gi, "&"), baseUrl);
+  } catch {
+    return null;
+  }
+  if (/\.svg$/i.test(resolved.pathname)) return null;
+  return normalizeFeedUrl(resolved.toString());
 }
 
 function feedIconCandidateUrls(url: string): string[] {

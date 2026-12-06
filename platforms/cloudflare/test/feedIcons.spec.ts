@@ -132,6 +132,64 @@ describe("fetchFeedIcon", () => {
     ]);
   });
 
+  it("discovers icons the site page declares when conventional paths are missing", async () => {
+    const requests: string[] = [];
+    const icon = await fetchFeedIcon(ICON_URL, {
+      fetchImpl: async (input) => {
+        const url = String(input);
+        requests.push(url);
+        if (url === "https://blog.example.com/") {
+          return new Response(
+            `<html><head><link rel="icon" href="/static/favicon-32x32.png" type="image/png"></head></html>`,
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        if (url === "https://blog.example.com/static/favicon-32x32.png") {
+          return new Response(pngBytes(), {
+            headers: { "content-type": "image/png" },
+          });
+        }
+        return new Response("missing", { status: 404 });
+      },
+    });
+    expect(icon?.contentType).toBe("image/png");
+    expect(requests).toEqual([
+      "https://blog.example.com/favicon.ico",
+      "https://blog.example.com/favicon.png",
+      "https://blog.example.com/",
+      "https://blog.example.com/static/favicon-32x32.png",
+    ]);
+  });
+
+  it("resolves relative icon links and skips SVG declarations", async () => {
+    const requests: string[] = [];
+    const icon = await fetchFeedIcon(ICON_URL, {
+      fetchImpl: async (input) => {
+        const url = String(input);
+        requests.push(url);
+        if (url === "https://blog.example.com/") {
+          return new Response(
+            `<link rel="mask-icon" href="/pinned.svg"><link rel="icon" type="image/svg+xml" href="/logo.svg"><link rel="shortcut icon" href="icon.png">`,
+            { headers: { "content-type": "text/html" } },
+          );
+        }
+        if (url === "https://blog.example.com/icon.png") {
+          return new Response(pngBytes(), {
+            headers: { "content-type": "image/png" },
+          });
+        }
+        return new Response("missing", { status: 404 });
+      },
+    });
+    expect(icon?.contentType).toBe("image/png");
+    expect(requests).toEqual([
+      "https://blog.example.com/favicon.ico",
+      "https://blog.example.com/favicon.png",
+      "https://blog.example.com/",
+      "https://blog.example.com/icon.png",
+    ]);
+  });
+
   it("rejects HTML and SVG payloads even when declared as images", async () => {
     const html = await fetchFeedIcon(ICON_URL, {
       fetchImpl: async () =>

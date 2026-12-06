@@ -372,7 +372,7 @@ Triggers an immediate upstream refresh across all sources, including enabled use
 
 ### `GET /feed-icons/:id`
 
-Serves a user feed's site icon. The first request per feed fetches the site's conventional favicon paths in order (`/favicon.ico`, then `/favicon.png`) server-side (same public-http(s) policy and 5-second timeout per attempt as feed fetching), stores the bytes in D1, and serves them with `Cache-Control: public, max-age=2592000, immutable`; later requests come from the browser cache, then Cloudflare's edge cache, then D1. Raster formats only — an SVG or non-image response falls back to the bundled RSS glyph with a one-hour cache so a later upstream fix is picked up.
+Serves a user feed's site icon. The first request per feed fetches the site's conventional favicon paths in order (`/favicon.ico`, then `/favicon.png`) server-side (same public-http(s) policy and 5-second timeout per attempt as feed fetching); when neither exists, it reads the site's home page and follows the raster icons that page declares in `<link rel="icon">`. The bytes are stored in D1 and served with `Cache-Control: public, max-age=2592000, immutable`; later requests come from the browser cache, then Cloudflare's edge cache, then D1. Raster formats only — an SVG or non-image response falls back to the bundled RSS glyph with a one-hour cache so a later upstream fix is picked up.
 
 ### `GET /llms.txt`
 

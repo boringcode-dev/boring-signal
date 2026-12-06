@@ -142,9 +142,10 @@ queued refresh message for a just-deleted feed is dead-lettered as
 `invalid_message` on the next delivery; that is expected.
 
 **Feed icons.** `/feed-icons/<id>` fetches the feed site's conventional
-favicon paths on the first request (`/favicon.ico`, then `/favicon.png`),
-stores the raster bytes in `feed_icons`
-(`0013_feed_icons.sql`, 100 KB cap), and serves them with
+favicon paths on the first request (`/favicon.ico`, then `/favicon.png`); if
+both are missing it reads the site's home page and follows the raster icons
+declared there in `<link rel="icon">`. It stores the raster bytes in
+`feed_icons` (`0013_feed_icons.sql`, 100 KB cap), and serves them with
 `Cache-Control: public, max-age=2592000, immutable` plus a matching edge-cache
 entry. SVG and non-image responses, oversized bodies, and upstream errors
 serve the bundled RSS glyph with a one-hour cache so the fetch is retried
