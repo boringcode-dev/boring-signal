@@ -4338,6 +4338,16 @@ body.is-dialog-open {
   :root[data-ui-layout='sidebar'] body.is-preview-open .feed-column {
     visibility: hidden;
   }
+
+  /* With the rail collapsed the content column is wider; pin the panel to
+     that full width directly so it cannot lag behind the rail state. */
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    body.is-preview-open
+    .preview-panel {
+    width: calc(
+      100vw - 3.5rem - var(--safe-left) - var(--safe-right) - 1.25rem
+    );
+  }
 }
 
 @media (max-width: 560px) and (orientation: portrait) and (display-mode: standalone) {

@@ -379,7 +379,6 @@
   const STORAGE_PREFIX = "signal.";
 
   const sourceConfigStorageKey = `${STORAGE_PREFIX}sources`;
-  const knownSourcesStorageKey = `${STORAGE_PREFIX}knownSources`;
   const densityConfigStorageKey = `${STORAGE_PREFIX}uiDensity`;
   const layoutConfigStorageKey = `${STORAGE_PREFIX}uiLayout`;
   const visitedLinksStorageKey = `${STORAGE_PREFIX}visited`;
@@ -446,7 +445,6 @@
   let momentumSortEnabled = loadMomentumSortEnabled();
   let activeSort = momentumSortEnabled ? "momentum" : "date";
   let selectedSources = loadSelectedSources();
-  rememberAvailableSources();
   let uiDensity = loadUIDensity();
   let uiLayout = loadUILayout();
   let themePreference = loadThemePreference();
@@ -1655,72 +1653,24 @@
     }
   }
 
+  /** Fresh browsers start with the built-in feeds selected; custom feeds
+   * (`feed:` keys) stay out of the bar until the user enables them in
+   * Settings → Sources. */
+  function defaultSelectedSourceKeys() {
+    return availableSourceKeys().filter((key) => !key.startsWith("feed:"));
+  }
+
   function loadSelectedSources() {
     try {
       const parsed = JSON.parse(
         localStorage.getItem(sourceConfigStorageKey) || "null",
       );
       const normalized = normalizeSelectedSources(parsed);
-      const base =
-        normalized.length > 0 ? normalized : [...availableSourceKeys()];
-      // Custom feeds that appeared after this browser last saw the registry
-      // (added through the admin, or before this browser saw them) join the
-      // selection once, so For You and the combined view include them
-      // without a Settings visit. Built-ins are not auto-added: a
-      // deliberately hidden built-in stays hidden.
-      const added = newlyAvailableFeedKeys().filter(
-        (key) => !base.includes(key),
-      );
-      if (added.length === 0) return base;
-      const merged = [...base, ...added];
-      try {
-        localStorage.setItem(
-          sourceConfigStorageKey,
-          JSON.stringify(merged),
-        );
-      } catch {
-        // Storage unavailable: the selection still applies this session.
-      }
-      return merged;
+      if (normalized.length > 0) return normalized;
     } catch {
-      return [...availableSourceKeys()];
+      // Fall through to the defaults.
     }
-  }
-
-  function loadKnownSourceKeys() {
-    try {
-      const parsed = JSON.parse(
-        localStorage.getItem(knownSourcesStorageKey) || "null",
-      );
-      return Array.isArray(parsed)
-        ? parsed.filter((value) => typeof value === "string")
-        : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function rememberAvailableSources() {
-    try {
-      localStorage.setItem(
-        knownSourcesStorageKey,
-        JSON.stringify(availableSourceKeys()),
-      );
-    } catch {
-      // Storage unavailable; nothing to remember between sessions.
-    }
-  }
-
-  /** Feed keys this browser has not seen in the registry yet. On the first
-   * run after this version (no known-sources record) every configured feed
-   * counts as new, which repairs selections saved before the feed existed. */
-  function newlyAvailableFeedKeys() {
-    const known = loadKnownSourceKeys();
-    return availableSourceKeys().filter(
-      (key) =>
-        key.startsWith("feed:") &&
-        (known === null || !known.includes(key)),
-    );
+    return defaultSelectedSourceKeys();
   }
 
   function loadUIDensity() {
@@ -5030,7 +4980,7 @@
         : {};
     const nextSourcesRaw = normalizeSelectedSources(prefs.sources);
     const nextSources =
-      nextSourcesRaw.length > 0 ? nextSourcesRaw : [...availableSourceKeys()];
+      nextSourcesRaw.length > 0 ? nextSourcesRaw : defaultSelectedSourceKeys();
     const nextDensity = normalizeUIDensity(prefs.density);
     const nextLayout = normalizeUILayout(prefs.layout);
     const nextTheme = normalizeThemePreference(prefs.theme);
