@@ -416,6 +416,12 @@ button {
   --filter-gap: 0.3rem;
 }
 
+/* The notifications and status pages render the feed navigation only for
+   the sidebar layout; their top bar is just the brand and back link. */
+.controls-row.sidebar-only {
+  display: none;
+}
+
 .filter-cluster {
   position: relative;
   display: inline-flex;
@@ -476,6 +482,7 @@ button {
   align-items: center;
   justify-content: center;
   height: var(--control-height);
+  text-decoration: none;
   min-height: var(--control-height);
   min-width: 3.1rem;
   padding: 0 0.62rem;
@@ -493,6 +500,23 @@ button {
   width: var(--control-height);
   padding: 0;
   border-radius: 0.55rem;
+}
+
+/* Anchors the stale and saved dots to the icon itself, so they stay on the
+   icon when the sidebar widens the row. */
+.filter-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The source and saved chips are icon-only in the top bar; the sidebar
+   layout reveals these labels. */
+.filter-button--icon .filter-label,
+.filter-button--saved .filter-label {
+  display: none;
 }
 
 .filter-button--for-you {
@@ -886,6 +910,24 @@ button {
 
 .search-icon-close {
   display: none;
+}
+
+.search-inline-icon {
+  display: none;
+}
+
+/* The server-rendered sidebar search (notifications/status) has no client
+   script, so a reset button stands in for the feed page's clear control and
+   appears only while the field has a value. */
+.sidebar-search-clear {
+  display: none;
+  flex: 0 0 auto;
+}
+
+.controls-row.sidebar-only
+  .search-cluster:has(.search-input:not(:placeholder-shown))
+  .sidebar-search-clear {
+  display: inline-flex;
 }
 
 .search-toggle.is-active .search-icon-search {
@@ -3471,6 +3513,12 @@ body.is-dialog-open {
   pointer-events: none;
 }
 
+.filter-icon-wrap .filter-badge,
+.filter-icon-wrap .filter-stale-dot {
+  top: -0.2rem;
+  right: -0.22rem;
+}
+
 :root[data-ui-density='compact'] {
   --control-height: 2rem;
   --filter-gap: 0.35rem;
@@ -3630,6 +3678,12 @@ body.is-dialog-open {
   gap: 0.3rem;
   padding: 0.85rem 0 0.2rem;
   border-top: 1px solid var(--border);
+}
+
+/* Only the sidebar layout shows this copy; the main footer takes over again
+   when the top bar is active. */
+.sidebar-footer {
+  display: none;
 }
 
 .site-footer p {
@@ -3802,6 +3856,278 @@ body.is-dialog-open {
     z-index: 20;
     width: var(--preview-panel-width);
     max-height: none;
+  }
+}
+
+/* Left sidebar layout (Appearance → Layout). Opt-in and wide screens only:
+   a full-height sticky column with brand, actions, a persistent search box,
+   and a scrollable labeled feed list. The page footer moves into the sidebar,
+   and narrow screens keep the top bar. */
+@media (min-width: 901px) and (orientation: landscape) {
+  :root[data-ui-layout='sidebar'] {
+    --sidebar-width: 16rem;
+  }
+
+  :root[data-ui-layout='sidebar'] body {
+    display: grid;
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  :root[data-ui-layout='sidebar'] .page-header {
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    width: auto;
+    max-width: none;
+    height: 100vh;
+    margin: 0;
+    padding: max(1rem, env(safe-area-inset-top)) 0.9rem
+      max(0.9rem, env(safe-area-inset-bottom));
+    border-right: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+    background: color-mix(in srgb, var(--surface) 55%, transparent);
+  }
+
+  :root[data-ui-layout='sidebar'] .page-body {
+    grid-column: 2;
+    grid-row: 1;
+    width: min(1060px, calc(100% - 2rem));
+    margin: 0 auto;
+    padding-top: 0.9rem;
+  }
+
+  :root[data-ui-layout='sidebar'] body.is-preview-open .page-body {
+    width: calc(100% - 1.25rem);
+    max-width: none;
+  }
+
+  /* The fixed preview keeps 65% of the content column (not the viewport),
+     so the feed column and the panel still meet without overlapping while
+     the sidebar stays visible. */
+  :root[data-ui-layout='sidebar'] body.is-preview-open {
+    --preview-panel-width: calc(
+      (100vw - var(--sidebar-width) - var(--safe-left) - var(--safe-right) -
+            1.25rem) *
+        0.65
+    );
+  }
+
+  /* The footer lives at the bottom of the sidebar; the in-flow copy on the
+     feed, notifications, and status pages is suppressed so it never appears
+     twice. */
+  :root[data-ui-layout='sidebar'] .sidebar-footer {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-top: auto;
+    padding-top: 0.7rem;
+    border-top: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  }
+
+  :root[data-ui-layout='sidebar'] .sidebar-footer p {
+    margin: 0;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    letter-spacing: 0.03em;
+    line-height: 1.4;
+  }
+
+  :root[data-ui-layout='sidebar'] .site-footer {
+    display: none;
+  }
+
+  /* The header already separates the sidebar from the content, so the feed
+     list does not need its own top rule. */
+  :root[data-ui-layout='sidebar'] .cards-grid {
+    border-top: 0;
+  }
+
+  /* On the notifications page, the last entry drops its closing rule and the
+     View more row draws the line instead, so the two never stack. */
+  :root[data-ui-layout='sidebar']
+    .notifications-list
+    > .briefing-entry:last-of-type {
+    border-bottom: 0;
+  }
+
+  :root[data-ui-layout='sidebar']
+    .notifications-body
+    [data-notifications-footer] {
+    border-top: 1px solid var(--border);
+  }
+
+  :root[data-ui-layout='sidebar'] .header-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+    padding-bottom: 0.7rem;
+  }
+
+  /* The sidebar's For You link is the way back to the feed; the top-bar back
+     pill would be a duplicate. */
+  :root[data-ui-layout='sidebar'] .notifications-header .notifications-back,
+  :root[data-ui-layout='sidebar'] .status-header .status-back {
+    display: none;
+  }
+
+  :root[data-ui-layout='sidebar'] .header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.3rem;
+  }
+
+  /* Install/update pills keep only their icons so the actions stay on one
+     row instead of wrapping under the brand. */
+  :root[data-ui-layout='sidebar'] .pill-button {
+    justify-content: center;
+    width: var(--control-height);
+    min-width: var(--control-height);
+    padding: 0;
+    gap: 0;
+  }
+
+  :root[data-ui-layout='sidebar'] .pill-button > span {
+    display: none;
+  }
+
+  /* Slightly smaller action targets keep all six (offline badge, update,
+     install, notifications, refresh, settings) on one row. */
+  :root[data-ui-layout='sidebar'] .header-actions .icon-button,
+  :root[data-ui-layout='sidebar'] .header-actions .pill-button,
+  :root[data-ui-layout='sidebar'] .connection-indicator {
+    width: 2rem;
+    height: 2rem;
+    min-width: 2rem;
+  }
+
+  /* The menu is wider than the sidebar; drop it into the content column
+     instead of letting right anchoring push it off the left edge. */
+  :root[data-ui-layout='sidebar'] .notifications-menu {
+    left: 0;
+    right: auto;
+    width: min(22rem, calc(100vw - 16rem));
+  }
+
+  :root[data-ui-layout='sidebar'] .controls-row {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.6rem;
+    min-height: 0;
+  }
+
+  /* Search sits above the feed list and stays visible: the sidebar has room,
+     and hiding it behind a toggle pushed it below a long feed list. */
+  :root[data-ui-layout='sidebar'] .search-cluster {
+    order: -1;
+    flex: 0 0 auto;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  :root[data-ui-layout='sidebar'] .search-form {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: none;
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* The clear button only appears while the sidebar search has a value. */
+  :root[data-ui-layout='sidebar']
+    .search-cluster:has(.search-input:placeholder-shown)
+    .search-toggle {
+    display: none;
+  }
+
+  :root[data-ui-layout='sidebar'] .search-inline-icon {
+    display: block;
+    position: absolute;
+    top: 50%;
+    left: 0.6rem;
+    width: 0.85rem;
+    height: 0.85rem;
+    color: var(--muted);
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+
+  :root[data-ui-layout='sidebar'] .search-input {
+    width: 100%;
+    flex: 1 1 auto;
+    height: var(--control-height);
+    min-height: var(--control-height);
+    padding: 0 0.6rem 0 1.85rem;
+    border: 1px solid var(--border);
+    border-radius: 0.55rem;
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+  }
+
+  :root[data-ui-layout='sidebar'] .search-input:focus {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  }
+
+  :root[data-ui-layout='sidebar'] .filter-cluster {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    min-height: 0;
+  }
+
+  :root[data-ui-layout='sidebar'] .segmented {
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: stretch;
+    align-self: stretch;
+    gap: 0.16rem;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  :root[data-ui-layout='sidebar'] .filter-button {
+    justify-content: flex-start;
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    min-height: 2.05rem;
+    padding: 0.4rem 0.55rem;
+    gap: 0.6rem;
+    border-radius: 0.55rem;
+    text-align: left;
+  }
+
+  :root[data-ui-layout='sidebar'] .filter-button--icon,
+  :root[data-ui-layout='sidebar'] .filter-button--saved {
+    width: 100%;
+    min-width: 0;
+    padding: 0.4rem 0.55rem;
+  }
+
+  :root[data-ui-layout='sidebar'] .filter-button--icon .filter-label,
+  :root[data-ui-layout='sidebar'] .filter-button--saved .filter-label {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  :root[data-ui-layout='sidebar'] .filter-button--for-you {
+    gap: 0.6rem;
   }
 }
 

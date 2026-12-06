@@ -62,6 +62,7 @@ export interface SyncBookmarkTombstone {
 export interface SyncPreferences {
   theme: string;
   density: "current" | "compact";
+  layout: "top" | "sidebar";
   sources: string[];
   aiPersonalizationEnabled: boolean;
   articlePreviewEnabled: boolean;
@@ -180,6 +181,7 @@ export function normalizeSyncPreferences(raw: unknown): SyncPreferences {
   return {
     theme,
     density: record.density === "compact" ? "compact" : "current",
+    layout: record.layout === "sidebar" ? "sidebar" : "top",
     // Mirrors the client's loadSelectedSources: an empty selection means
     // "every source", never "no sources".
     sources: sources.size > 0 ? [...sources] : [...KNOWN_SOURCES],

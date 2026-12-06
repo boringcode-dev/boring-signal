@@ -156,11 +156,67 @@ function renderFilterButton(filter: SourceFilterView): string {
     ? `${filter.label} — update overdue`
     : filter.label;
   if (filter.key === "all") {
-    return `<button class="filter-button${activeClass}${staleClass}" type="button" data-filter="${escapeHtml(filter.key)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${escapeHtml(filter.label)}${staleBadge}</button>`;
+    return `<button class="filter-button${activeClass}${staleClass}" type="button" data-filter="${escapeHtml(filter.key)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"><span class="filter-label">${escapeHtml(filter.label)}</span>${staleBadge}</button>`;
   }
   return `<button class="filter-button${activeClass}${staleClass} filter-button--icon" type="button" data-filter="${escapeHtml(filter.key)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">
-              <img class="source-icon-image source-icon-image--filter source-icon-image--${escapeHtml(filter.key)}" src="${escapeHtml(filter.iconPath ?? "")}" alt="" aria-hidden="true" />${staleBadge}
+              <span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeHtml(filter.key)}" src="${escapeHtml(filter.iconPath ?? "")}" alt="" aria-hidden="true" />${staleBadge}</span><span class="filter-label">${escapeHtml(filter.label)}</span>
             </button>`;
+}
+
+export interface SidebarSourceLink {
+  key: string;
+  label: string;
+  iconPath: string;
+}
+
+/** The feed-navigation half of the sidebar for the server-rendered pages
+ * (notifications, status). Hidden outside the sidebar layout; links open the
+ * feed with the chosen source and the search submits to it. */
+export function renderSidebarControls(sources: SidebarSourceLink[]): string {
+  const sourceLinks = sources
+    .map(
+      (source) => `<a class="filter-button filter-button--icon" href="/?source=${escapeHtml(encodeURIComponent(source.key))}" aria-label="${escapeHtml(source.label)}" title="${escapeHtml(source.label)}"><span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeHtml(source.key)}" src="${escapeHtml(source.iconPath)}" alt="" aria-hidden="true" /></span><span class="filter-label">${escapeHtml(source.label)}</span></a>`,
+    )
+    .join("\n            ");
+  return `<div class="controls-row sidebar-only" data-sidebar-controls>
+        <div class="filter-cluster">
+          <nav class="segmented" aria-label="Source filters">
+            <a class="filter-button filter-button--for-you" href="/" aria-label="For You" title="For You">
+              <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.937A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L13.5 8.5a2 2 0 0 0 1.437 1.437l6.135 1.582a.5.5 0 0 1 0 .962L14.937 14.063A2 2 0 0 0 13.5 15.5l-1.582 6.135a.5.5 0 0 1-.963 0z" fill="currentColor"/></svg>
+              <span class="filter-label">For You</span>
+            </a>
+            ${sourceLinks}
+          </nav>
+        </div>
+        <div class="search-cluster">
+          <form class="search-form is-open" role="search" method="get" action="/">
+            <label class="sr-only" for="sidebar-search">Search feed</label>
+            <svg class="search-inline-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
+            <input id="sidebar-search" class="search-input" type="search" name="q" value="" placeholder="Search title, summary, author, host" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" />
+            <button class="icon-button sidebar-search-clear" type="reset" aria-label="Clear search" title="Clear search">
+              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+                <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              </svg>
+            </button>
+          </form>
+        </div>
+      </div>`;
+}
+
+export function renderSidebarFooter(
+  year: number,
+  { includeStatusLink = true }: { includeStatusLink?: boolean } = {},
+): string {
+  const statusLink = includeStatusLink
+    ? ` <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a>`
+    : "";
+  return `<footer class="sidebar-footer">
+        <p><span class="footer-copyright">© ${year} · signal. is a boringcode project</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a>${statusLink}</p>
+      </footer>`;
 }
 
 function renderErrorBanner(error: ErrorView): string {
@@ -304,7 +360,7 @@ export function renderIndexPage(data: PageData): string {
   const errorsBlock =
     data.errors.length > 0
       ? `
-    <section class="shell error-stack">
+    <section class="error-stack">
       ${data.errors.map(renderErrorBanner).join("\n      ")}
     </section>`
       : "";
@@ -439,6 +495,10 @@ export function renderIndexPage(data: PageData): string {
         <div class="search-cluster">
           <form class="search-form${searchFormOpenClass}" data-search-form role="search" method="get" action="/">
             <label class="sr-only" for="signal-search">Search feed</label>
+            <svg class="search-inline-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
             <input type="hidden" name="source" value="${hiddenSourceValue}" data-search-source />
             <input id="signal-search" class="search-input" type="search" name="q" value="${escapeHtml(data.searchQuery)}" placeholder="Search title, summary, author, host" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" data-search-input />
           </form>
@@ -454,6 +514,7 @@ export function renderIndexPage(data: PageData): string {
           </button>
         </div>
       </div>
+      ${renderSidebarFooter(data.currentYear)}
     </header>
 
     <dialog class="config-dialog" data-source-config-dialog>
@@ -513,6 +574,40 @@ export function renderIndexPage(data: PageData): string {
                   </svg>
                 </span>
                 <span class="config-option-title">Compact</span>
+              </span>
+            </label>
+          </div>
+        </section>
+        <section class="config-section" aria-labelledby="config-layout-title">
+          <div class="config-section-header">
+            <h3 id="config-layout-title" class="config-section-title">Layout</h3>
+            <p class="config-section-copy">Move navigation into a left sidebar on desktop and tablet landscape screens. Phones and portrait screens keep the top bar.</p>
+          </div>
+          <div class="config-options config-options--two-column">
+            <label class="config-option config-option--choice">
+              <input type="radio" name="ui-layout" value="top" data-layout-option checked />
+              <span class="config-option-body config-option-body--choice">
+                <span class="config-option-icon" aria-hidden="true">
+                  <svg class="choice-icon" viewBox="0 0 24 24">
+                    <rect x="4" y="4.5" width="16" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                    <path d="M4 9.2h16" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                    <path d="M7 6.8h3.5M7 12h10M7 16h7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.4" opacity="0.75"/>
+                  </svg>
+                </span>
+                <span class="config-option-title">Top bar</span>
+              </span>
+            </label>
+            <label class="config-option config-option--choice">
+              <input type="radio" name="ui-layout" value="sidebar" data-layout-option />
+              <span class="config-option-body config-option-body--choice">
+                <span class="config-option-icon" aria-hidden="true">
+                  <svg class="choice-icon" viewBox="0 0 24 24">
+                    <rect x="4" y="4.5" width="16" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                    <path d="M9.2 4.5v15" fill="none" stroke="currentColor" stroke-width="1.6"/>
+                    <path d="M6.6 8h1M6.6 11.2h1M6.6 14.4h1M11.5 8h6M11.5 12h8M11.5 16h5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.4" opacity="0.75"/>
+                  </svg>
+                </span>
+                <span class="config-option-title">Left sidebar</span>
               </span>
             </label>
           </div>
@@ -868,8 +963,8 @@ export function renderIndexPage(data: PageData): string {
         </div>
       </div>
     </dialog>
-${errorsBlock}
     <main class="shell page-body" data-page-body>
+      ${errorsBlock}
       <div class="feed-column">
       <p class="personalized-indicator is-hidden" data-personalized-indicator>
         <svg class="personalized-indicator-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -1113,6 +1208,8 @@ export interface NotificationsPageData {
   /** Active notification-type filter. Daily briefings are the only
    * notification type today. */
   typeFilter: string;
+  /** Source links for the shared sidebar layout. */
+  sidebarSources: SidebarSourceLink[];
   currentYear: number;
   canonicalUrl: string;
   appVersion: string;
@@ -1199,6 +1296,8 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
           <span>Back to feed</span>
         </a>
       </div>
+      ${renderSidebarControls(data.sidebarSources)}
+      ${renderSidebarFooter(data.currentYear)}
     </header>
     <main class="shell page-body notifications-body${data.hasOlder ? " has-more" : ""}">
       <section class="notifications-panel" aria-labelledby="notifications-title">

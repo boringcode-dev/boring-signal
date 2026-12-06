@@ -7,6 +7,7 @@ import type { FeedItem } from "./domain.ts";
 import {
   escapeHtml,
   renderAlternateFeedLinks,
+  renderSidebarFooter,
   sourceIconPath,
   sourceLabel,
 } from "./render.ts";
@@ -218,6 +219,7 @@ export function renderItemPage(data: ItemPageData): string {
           <span>Back to feed</span>
         </a>
       </div>
+      ${renderSidebarFooter(data.currentYear, { includeStatusLink: false })}
     </header>
     <main class="shell page-body item-page-body">
       <article class="item-card item-page-card" data-source="${escapeHtml(item.source)}">

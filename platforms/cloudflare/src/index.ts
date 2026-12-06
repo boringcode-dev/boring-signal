@@ -399,7 +399,7 @@ async function routeRequest(
     return handleItemPage(url, env, repo, await getSources(), itemRoute);
   }
   if (url.pathname === "/notifications") {
-    return handleNotifications(url, env, repo);
+    return handleNotifications(url, env, repo, await getSources());
   }
   if (url.pathname === "/notifications/list") {
     return handleNotificationsList(url, env, repo);
@@ -1805,6 +1805,7 @@ async function handleNotifications(
   url: URL,
   env: Env,
   repo: D1Repository,
+  sources: Source[],
 ): Promise<Response> {
   if (!digestEnabled(env)) return new Response("not found", { status: 404 });
 
@@ -1813,11 +1814,17 @@ async function handleNotifications(
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
   const stamp = await repo.latestDigestId();
+  const sidebarSources = sources.map((source) => ({
+    key: source.key(),
+    label: source.label(),
+    iconPath: sourceIconPath(source) ?? FEED_FALLBACK_ICON,
+  }));
   const cacheRequest = notificationsCacheRequest(
     typeFilter,
     offset,
     stamp,
     appVersion,
+    sidebarSources.map((source) => source.key).join(","),
   );
   if (cacheEnabled) {
     const cached = await readEdgeCache(cacheRequest);
@@ -1838,6 +1845,7 @@ async function handleNotifications(
     pageSize: NOTIFICATIONS_PAGE_SIZE,
     hasOlder,
     typeFilter,
+    sidebarSources,
     currentYear: new Date().getUTCFullYear(),
     canonicalUrl: `${url.origin}${url.pathname}${url.search}`,
     appVersion,
@@ -1871,8 +1879,9 @@ function notificationsCacheRequest(
   offset: number,
   stamp: number,
   appVersion: string,
+  sourceStamp: string,
 ): Request {
-  const raw = `notifications:v2:${typeFilter}|${offset}|${stamp}|${appVersion}`;
+  const raw = `notifications:v2:${typeFilter}|${offset}|${stamp}|${appVersion}|${sourceStamp}`;
   const url = `https://signal-internal.invalid/notifications-page-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }

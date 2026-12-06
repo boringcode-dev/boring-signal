@@ -481,18 +481,19 @@ Presentation-layer note:
 
 - the configure button opens a `Settings` dialog
 - settings are grouped into tabs:
-  - `Appearance` — Theme and UI density
+  - `Appearance` — Theme, UI density, and layout
   - `Reading` — Article preview (including Mermaid diagrams), feed sorting (momentum), bookmarks, and AI personalization
   - `Sources` — visible built-in and custom sources
 - custom feeds are managed in the companion [`boring-signal-admin`](https://github.com/boringcode-dev/boring-signal-admin) app; a feed added there appears here as a source filter and is selected automatically when the page next loads
 - tabs support click, arrow keys, Home, and End; validation jumps to `Sources` or `Reading` when that tab needs attention
-- themes are shown as a 2-column swatch grid; density options sit below in a 2-column row
+- themes are shown as a 2-column swatch grid; density and layout options sit below in 2-column rows
 - the selected theme is applied when the dialog is saved, and the settings form scrolls internally on short screens
 - clicking the dialog backdrop closes it
 - background page scrolling is locked while the dialog is open
 - momentum sorting is off by default and stored in `localStorage` under `signal.momentumSortEnabled`; it is included in multi-device sync and JSON export/import, and enabling it re-fetches the feed with `sort=momentum` and reveals the GitHub Δ24h/Δ7d badges
 - selected sources are stored in `localStorage` under `signal.sources`
 - selected density is stored in `localStorage` under `signal.uiDensity`
+- selected layout is stored in `localStorage` under `signal.uiLayout`; `top` (default) keeps the header across the top, while `sidebar` moves navigation into a full-height left column on desktop and tablet landscape screens (901px and wider, landscape orientation) with a persistent search box, labeled feed rows, and the page footer at the bottom. The notifications and status pages render the same feed navigation in their sidebar (with no separate back pill), and the preference is included in multi-device sync and JSON export/import. Phones and portrait screens always use the top bar
 - selected theme is stored in `localStorage` under `signal.theme`; valid values are `system` (default), `dark`, `light`, `sepia`, `terminal`, `glacier`, and `ember`
 - `system` resolves to the device's current light/dark preference and follows changes live; existing `dark`/`light` preferences keep working
 - an inline pre-paint theme init script applies the stored preference before first paint, avoiding a light/dark flash (the script is read from `web-static/static/theme-init.js` and inlined with the stylesheet)

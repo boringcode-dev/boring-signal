@@ -179,6 +179,29 @@ describe("renderIndexPage", () => {
     expect(html).toContain('class="footer-link" href="/status"');
   });
 
+  it("renders the layout choices and keeps filter labels in the markup", () => {
+    const html = renderPage([], undefined, [
+      { key: "all", label: "For You", active: true },
+      {
+        key: "github",
+        label: "GitHub Trending",
+        iconPath: "/static/source-icons/github.svg",
+        active: false,
+      },
+    ]);
+    expect(html).toContain(
+      'name="ui-layout" value="top" data-layout-option checked',
+    );
+    expect(html).toContain(
+      'name="ui-layout" value="sidebar" data-layout-option',
+    );
+    expect(html).toContain('<span class="filter-label">For You</span>');
+    expect(html).toContain(
+      '<span class="filter-label">GitHub Trending</span>',
+    );
+    expect(html).toContain('class="sidebar-footer"');
+  });
+
   it("renders cross-source chips and a collapsible duplicate list", () => {
     const card: CardView = {
       source: "hackernews",
@@ -365,6 +388,13 @@ function renderNotifications(
     pageSize: 30,
     hasOlder: false,
     typeFilter: "briefing",
+    sidebarSources: [
+      {
+        key: "github",
+        label: "GitHub Trending",
+        iconPath: "/static/source-icons/github.svg",
+      },
+    ],
     currentYear: 2026,
     canonicalUrl: "https://example.com/notifications",
     appVersion: "test",
@@ -377,6 +407,13 @@ function renderNotifications(
 }
 
 describe("renderNotificationsPage", () => {
+  it("renders the shared sidebar feed navigation", () => {
+    const html = renderNotifications([briefingEntry({ id: 1 })]);
+    expect(html).toContain('class="controls-row sidebar-only"');
+    expect(html).toContain('href="/?source=github"');
+    expect(html).toContain('id="sidebar-search"');
+  });
+
   it("lists briefings newest first with the newest one open", () => {
     const html = renderNotifications([
       briefingEntry({ id: 2, headline: "Newest" }),

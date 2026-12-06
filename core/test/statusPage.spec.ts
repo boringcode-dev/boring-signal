@@ -28,6 +28,18 @@ function render(
     health,
     checkedAtIso: new Date(NOW).toISOString(),
     alertFailureThreshold,
+    sidebarSources: [
+      {
+        key: "hackernews",
+        label: "Hacker News",
+        iconPath: "/static/source-icons/hackernews.svg",
+      },
+      {
+        key: "github",
+        label: "GitHub Trending",
+        iconPath: "/static/source-icons/github.svg",
+      },
+    ],
     currentYear: 2026,
     canonicalUrl: "https://example.com/status",
     appVersion: "test",
@@ -37,6 +49,13 @@ function render(
 }
 
 describe("renderStatusPage", () => {
+  it("renders the shared sidebar feed navigation", () => {
+    const html = render({});
+    expect(html).toContain('class="controls-row sidebar-only"');
+    expect(html).toContain('href="/?source=github"');
+    expect(html).toContain('id="sidebar-search"');
+  });
+
   it("renders per-source state, last success, and freshness detail", () => {
     const html = render({
       hackernews: {

@@ -5,12 +5,18 @@
 
 import type { SourceHealth } from "./health.ts";
 import { HEALTH_MS_PER_HOUR, HEALTH_MS_PER_MINUTE } from "./health.ts";
-import { escapeHtml } from "./render.ts";
+import {
+  escapeHtml,
+  renderSidebarControls,
+  renderSidebarFooter,
+  type SidebarSourceLink,
+} from "./render.ts";
 
 export interface StatusPageData {
   health: SourceHealth[];
   checkedAtIso: string;
   alertFailureThreshold: number;
+  sidebarSources: SidebarSourceLink[];
   currentYear: number;
   canonicalUrl: string;
   appVersion: string;
@@ -197,6 +203,8 @@ export function renderStatusPage(data: StatusPageData): string {
           <span>Back to feed</span>
         </a>
       </div>
+      ${renderSidebarControls(data.sidebarSources)}
+      ${renderSidebarFooter(data.currentYear, { includeStatusLink: false })}
     </header>
     <main class="shell page-body status-body">
       <section class="status-panel" aria-labelledby="status-title">

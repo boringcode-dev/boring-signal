@@ -5,6 +5,7 @@ import { buildSourceHealthReport } from "../../../core/health.ts";
 import { renderStatusPage } from "../../../core/statusPage.ts";
 import type { Source } from "../../../core/sources/index.ts";
 import { loadConfig } from "./config.ts";
+import { FEED_FALLBACK_ICON } from "./feedIcons.ts";
 import { sourceIconPath } from "./sourceIcons.ts";
 import type { Env } from "./env.d.ts";
 import type { D1Repository } from "./repository.ts";
@@ -42,6 +43,11 @@ export async function handleStatusPage(
     health,
     checkedAtIso: new Date(nowMs).toISOString(),
     alertFailureThreshold: config.healthFailureAlertThreshold,
+    sidebarSources: sources.map((source) => ({
+      key: source.key(),
+      label: source.label(),
+      iconPath: sourceIconPath(source) ?? FEED_FALLBACK_ICON,
+    })),
     currentYear: new Date(nowMs).getUTCFullYear(),
     canonicalUrl: `${url.origin}${url.pathname}`,
     appVersion: env.APP_VERSION?.trim() || "dev",

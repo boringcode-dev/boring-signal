@@ -30,6 +30,11 @@
     if (density === "compact") {
       document.documentElement.dataset.uiDensity = "compact";
     }
+
+    const layout = localStorage.getItem("signal.uiLayout");
+    if (layout === "sidebar") {
+      document.documentElement.dataset.uiLayout = "sidebar";
+    }
   } catch {
     // localStorage can be unavailable in private or restricted contexts.
   }

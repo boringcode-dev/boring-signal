@@ -124,6 +124,9 @@
   const densityOptions = Array.from(
     document.querySelectorAll("[data-density-option]"),
   );
+  const layoutOptions = Array.from(
+    document.querySelectorAll("[data-layout-option]"),
+  );
   const themeOptions = Array.from(
     document.querySelectorAll("[data-theme-option]"),
   );
@@ -367,6 +370,7 @@
   const sourceConfigStorageKey = `${STORAGE_PREFIX}sources`;
   const knownSourcesStorageKey = `${STORAGE_PREFIX}knownSources`;
   const densityConfigStorageKey = `${STORAGE_PREFIX}uiDensity`;
+  const layoutConfigStorageKey = `${STORAGE_PREFIX}uiLayout`;
   const visitedLinksStorageKey = `${STORAGE_PREFIX}visited`;
   const visitedLinksLimit = 500;
   const bookmarksStorageKey = `${STORAGE_PREFIX}bookmarks`;
@@ -433,6 +437,7 @@
   let selectedSources = loadSelectedSources();
   rememberAvailableSources();
   let uiDensity = loadUIDensity();
+  let uiLayout = loadUILayout();
   let themePreference = loadThemePreference();
   let visitedLinks = loadVisitedLinks();
   let bookmarks = loadBookmarks();
@@ -731,6 +736,10 @@
 
   function normalizeUIDensity(rawValue) {
     return rawValue === "compact" ? "compact" : "current";
+  }
+
+  function normalizeUILayout(rawValue) {
+    return rawValue === "sidebar" ? "sidebar" : "top";
   }
 
   function normalizeVisitedHref(rawValue) {
@@ -1713,6 +1722,16 @@
     }
   }
 
+  function loadUILayout() {
+    try {
+      return normalizeUILayout(
+        localStorage.getItem(layoutConfigStorageKey) || "top",
+      );
+    } catch {
+      return "top";
+    }
+  }
+
   function normalizeThemePreference(rawValue) {
     return themePreferences.includes(rawValue) ? rawValue : "system";
   }
@@ -1742,6 +1761,11 @@
 
   function persistUIDensity() {
     localStorage.setItem(densityConfigStorageKey, uiDensity);
+    markPreferencesChanged();
+  }
+
+  function persistUILayout() {
+    localStorage.setItem(layoutConfigStorageKey, uiLayout);
     markPreferencesChanged();
   }
 
@@ -1931,6 +1955,27 @@
     }
   }
 
+  const sidebarLayoutMedia = window.matchMedia?.(
+    "(min-width: 901px) and (orientation: landscape)",
+  );
+
+  function layoutUsesSidebar() {
+    return uiLayout === "sidebar" && sidebarLayoutMedia?.matches === true;
+  }
+
+  function applyUILayout(nextLayout, { persist = true } = {}) {
+    uiLayout = normalizeUILayout(nextLayout);
+    if (uiLayout === "sidebar") {
+      root.dataset.uiLayout = "sidebar";
+    } else {
+      root.removeAttribute("data-ui-layout");
+    }
+    renderSearch();
+    if (persist) {
+      persistUILayout();
+    }
+  }
+
   function shouldRestrictAllSources() {
     return (
       selectedSources.length > 0 &&
@@ -1989,9 +2034,9 @@
           // The dot marks presence; the count stays in the label/tooltip.
           const label =
             count > 0 ? `Saved articles, ${count} saved` : "Saved articles";
-          return `<button class="filter-button filter-button--saved${isActive ? " is-active" : ""}" type="button" data-filter="saved" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">${bookmarkIcons}${count > 0 ? `<span class="filter-badge" aria-hidden="true"></span>` : ""}</button>`;
+          return `<button class="filter-button filter-button--saved${isActive ? " is-active" : ""}" type="button" data-filter="saved" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}"><span class="filter-icon-wrap">${bookmarkIcons}${count > 0 ? `<span class="filter-badge" aria-hidden="true"></span>` : ""}</span><span class="filter-label">Saved</span></button>`;
         }
-        return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></button>`;
+        return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></span><span class="filter-label">${escapeAttr(sourceLabels[key] || key)}</span></button>`;
       })
       .join("")); // Fixed local source definitions only; all interpolated values are escaped above.
     updateFilterOverflow();
@@ -2432,6 +2477,12 @@
     });
   }
 
+  function syncLayoutOptions() {
+    layoutOptions.forEach((option) => {
+      option.checked = option.value === uiLayout;
+    });
+  }
+
   function currentSourceSelection() {
     return sourceOptionInputs()
       .filter((option) => option.checked)
@@ -2440,6 +2491,10 @@
 
   function currentDensitySelection() {
     return densityOptions.find((option) => option.checked)?.value || "current";
+  }
+
+  function currentLayoutSelection() {
+    return layoutOptions.find((option) => option.checked)?.value || "top";
   }
 
   function ensureActiveFilterIsVisible() {
@@ -2665,7 +2720,8 @@
   };
 
   const renderSearch = () => {
-    const isVisible = searchOpen || Boolean(activeQuery);
+    const sidebarLayout = layoutUsesSidebar();
+    const isVisible = searchOpen || Boolean(activeQuery) || sidebarLayout;
     if (searchForm) {
       searchForm.classList.toggle("is-open", isVisible);
       searchForm.setAttribute("aria-hidden", String(!isVisible));
@@ -2681,14 +2737,13 @@
     if (searchToggle) {
       searchToggle.classList.toggle("is-active", isVisible);
       searchToggle.setAttribute("aria-expanded", String(isVisible));
-      searchToggle.setAttribute(
-        "aria-label",
-        isVisible ? "Close search" : "Search feed",
-      );
-      searchToggle.setAttribute(
-        "title",
-        isVisible ? "Close search" : "Search feed",
-      );
+      const toggleLabel = sidebarLayout
+        ? "Clear search"
+        : isVisible
+          ? "Close search"
+          : "Search feed";
+      searchToggle.setAttribute("aria-label", toggleLabel);
+      searchToggle.setAttribute("title", toggleLabel);
     }
     if (searchSourceInput) {
       searchSourceInput.value =
@@ -2697,9 +2752,19 @@
           : activeFilter;
     }
     if (controlsRow) {
-      controlsRow.classList.toggle("is-search-active", isVisible);
+      controlsRow.classList.toggle(
+        "is-search-active",
+        isVisible && !sidebarLayout,
+      );
     }
   };
+
+  // Crossing the sidebar breakpoint (window resize or tablet rotation)
+  // changes whether the search box is permanently open; re-sync it.
+  sidebarLayoutMedia?.addEventListener?.("change", () => {
+    if (uiLayout !== "sidebar") return;
+    renderSearch();
+  });
 
   const updateURL = () => {
     const url = new URL(window.location.href);
@@ -4515,6 +4580,14 @@
     searchTimer = window.setTimeout(async () => {
       const nextQuery = currentSearchInputValue();
       if (nextQuery.length < 2) {
+        // Clearing or shortening a query below the search threshold returns
+        // to the unfiltered feed instead of leaving stale results on screen.
+        if (!activeQuery) return;
+        try {
+          await applySearch("", { loadingMessage: "Loading feed…" });
+        } catch (error) {
+          showToast("Failed to clear search", "error");
+        }
         return;
       }
       try {
@@ -4762,6 +4835,7 @@
     return {
       theme: themePreference,
       density: uiDensity,
+      layout: uiLayout,
       sources: selectedSources.slice(),
       aiPersonalizationEnabled,
       articlePreviewEnabled,
@@ -4886,6 +4960,7 @@
     const nextSources =
       nextSourcesRaw.length > 0 ? nextSourcesRaw : [...availableSourceKeys()];
     const nextDensity = normalizeUIDensity(prefs.density);
+    const nextLayout = normalizeUILayout(prefs.layout);
     const nextTheme = normalizeThemePreference(prefs.theme);
     const nextInterests =
       typeof rawBlob.interests === "string"
@@ -4953,6 +5028,8 @@
       persistSelectedSources();
       uiDensity = nextDensity;
       persistUIDensity();
+      uiLayout = nextLayout;
+      persistUILayout();
       themePreference = nextTheme;
       localStorage.setItem(themeStorageKey, themePreference);
     } finally {
@@ -4961,9 +5038,11 @@
 
     applyTheme(nextTheme, { persist: false });
     applyUIDensity(nextDensity, { persist: false });
+    applyUILayout(nextLayout, { persist: false });
     applyArticlePreviewEnabledState();
     syncConfigOptions();
     syncDensityOptions();
+    syncLayoutOptions();
     syncPersonalizationOptions();
     syncArticlePreviewOption();
     syncMermaidOption();
@@ -5175,6 +5254,7 @@
   function openConfigDialog() {
     syncConfigOptions();
     syncDensityOptions();
+    syncLayoutOptions();
     syncThemeOptions();
     syncPersonalizationOptions();
     syncArticlePreviewOption();
@@ -5290,6 +5370,7 @@
   async function applyDialogSettings(
     nextSources,
     nextDensity,
+    nextLayout,
     nextTheme,
     nextPersonalizationEnabled,
     nextInterests,
@@ -5313,6 +5394,7 @@
       return;
     }
     const normalizedDensity = normalizeUIDensity(nextDensity);
+    const normalizedLayout = normalizeUILayout(nextLayout);
     const normalizedTheme = normalizeThemePreference(nextTheme);
     const sourcesChanged =
       normalizedSources.length !== selectedSources.length ||
@@ -5320,6 +5402,7 @@
         (value, index) => value !== selectedSources[index],
       );
     const densityChanged = normalizedDensity !== uiDensity;
+    const layoutChanged = normalizedLayout !== uiLayout;
     const themeChanged = normalizedTheme !== themePreference;
     const interestsChanged = normalizedInterests !== interests;
     const personalizationEnabledChanged =
@@ -5338,6 +5421,10 @@
 
     if (densityChanged) {
       applyUIDensity(normalizedDensity);
+    }
+
+    if (layoutChanged) {
+      applyUILayout(normalizedLayout);
     }
 
     if (interestsChanged) {
@@ -5406,6 +5493,7 @@
       !momentumSortChanged
     ) {
       syncDensityOptions();
+      syncLayoutOptions();
       closeConfigDialog();
       return;
     }
@@ -5414,6 +5502,7 @@
     persistSelectedSources();
     syncConfigOptions();
     syncDensityOptions();
+    syncLayoutOptions();
     closeConfigDialog();
     await refetchCurrentView({ loadingMessage: "Loading feed…" });
   }
@@ -5582,6 +5671,7 @@
         await applyDialogSettings(
           currentSourceSelection(),
           currentDensitySelection(),
+          currentLayoutSelection(),
           currentThemeSelection(),
           aiPersonalizationToggle?.checked ?? false,
           interestsInput?.value ?? "",
@@ -6377,9 +6467,11 @@
 
   applyTheme(themePreference, { persist: false });
   applyUIDensity(uiDensity, { persist: false });
+  applyUILayout(uiLayout, { persist: false });
 
   syncConfigOptions();
   syncDensityOptions();
+  syncLayoutOptions();
   syncArticlePreviewOption();
   syncMermaidOption();
   applyMomentumUiState();
