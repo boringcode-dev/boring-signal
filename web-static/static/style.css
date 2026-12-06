@@ -4076,12 +4076,16 @@ body.is-dialog-open {
     width: 100%;
     min-height: var(--control-height);
     margin-left: 0;
+    /* The closed field keeps zero width, so a flex gap would still steal
+       space from the full-width Search row; space the close control
+       explicitly instead. */
+    gap: 0;
   }
 
   :root[data-ui-layout='sidebar'] .search-form {
     position: relative;
-    flex: 1 1 auto;
-    width: 100%;
+    flex: 0 0 0;
+    width: 0;
     max-width: none;
     max-height: 0;
     opacity: 0;
@@ -4095,6 +4099,8 @@ body.is-dialog-open {
   }
 
   :root[data-ui-layout='sidebar'] .search-form.is-open {
+    flex: 1 1 auto;
+    width: 100%;
     max-height: 3.4rem;
     opacity: 1;
     visibility: visible;
@@ -4108,6 +4114,9 @@ body.is-dialog-open {
      the top bar's magnifier/close toggle appears beside it as the close. */
   :root[data-ui-layout='sidebar'] .search-cluster .sidebar-search-trigger {
     display: flex;
+    width: 100%;
+    height: var(--control-height);
+    min-height: var(--control-height);
   }
 
   :root[data-ui-layout='sidebar']:not([data-sidebar-collapsed='true'])
@@ -4122,14 +4131,12 @@ body.is-dialog-open {
 
   :root[data-ui-layout='sidebar']
     .search-cluster:has(.search-form.is-open)
-    .search-toggle {
-    display: inline-flex;
-  }
-
+    .search-toggle,
   :root[data-ui-layout='sidebar']
     .search-cluster:has(.search-form.is-open)
     .sidebar-search-close-button {
     display: inline-flex;
+    margin-left: 0.45rem;
   }
 
   /* Match the top bar's field: no box, a bottom rule only. */
@@ -4238,6 +4245,15 @@ body.is-dialog-open {
   :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
     .search-cluster {
     justify-content: center;
+  }
+
+  /* In the rail the Search icon matches the other rail rows instead of the
+     expanded field height. */
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    .search-cluster
+    .sidebar-search-trigger {
+    height: auto;
+    min-height: 2.05rem;
   }
 
   :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .search-form,
