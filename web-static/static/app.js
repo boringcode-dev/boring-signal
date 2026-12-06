@@ -1988,6 +1988,17 @@
     const panel = headerActions.getBoundingClientRect();
     if (panel.width === 0) return;
     const button = sidebarActionsButton.getBoundingClientRect();
+    // In the rail the panel hangs from the "…" button, not the whole
+    // brand-plus-tools header; the expanded sidebar uses the CSS offset.
+    if (root.dataset.sidebarCollapsed === "true") {
+      const headerTop = headerActions.parentElement?.getBoundingClientRect();
+      if (headerTop) {
+        const rem = Number.parseFloat(getComputedStyle(root).fontSize) || 16;
+        headerActions.style.top = `${button.bottom + rem * 0.4 - headerTop.top}px`;
+      }
+    } else {
+      headerActions.style.removeProperty("top");
+    }
     const offset = button.left + button.width / 2 - panel.left;
     headerActions.style.setProperty(
       "--actions-pointer",
@@ -2058,6 +2069,19 @@
       // Storage being unavailable only loses the state across reloads.
     }
     syncSidebarToggle();
+    // Collapsing the rail also closes an empty search field that the rail's
+    // search button opened.
+    if (
+      collapsed &&
+      !activeQuery &&
+      (searchOpen || (searchInput && searchInput.value))
+    ) {
+      cancelPendingSearch();
+      ignoreNextEmptySearchInput = false;
+      searchOpen = false;
+      if (searchInput) searchInput.value = "";
+      renderSearch();
+    }
     if (sidebarActionsOpen()) positionSidebarActionsPointer();
   }
 

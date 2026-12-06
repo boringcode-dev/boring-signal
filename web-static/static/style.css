@@ -436,7 +436,7 @@ button {
    sidebar layout is rendered. Its icon flips with the persisted state. */
 .header-top .sidebar-toggle {
   display: none;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 999px;
 }
 
@@ -4017,8 +4017,13 @@ body.is-dialog-open {
 
   :root[data-ui-layout='sidebar'] .sidebar-actions-toggle {
     display: inline-flex;
-    border: 1px solid var(--border);
+    border: 0;
     border-radius: 999px;
+  }
+
+  :root[data-ui-layout='sidebar'] .sidebar-actions-toggle[aria-expanded='true'] {
+    color: var(--accent);
+    background: var(--accent-soft);
   }
 
   /* The sidebar's For You link is the way back to the feed; the top-bar back
@@ -4034,7 +4039,7 @@ body.is-dialog-open {
      sits outside that scroll box. */
   :root[data-ui-layout='sidebar'] .header-actions {
     position: absolute;
-    top: calc(100% + 0.4rem);
+    top: calc(100% - 0.35rem);
     right: 0;
     left: auto;
     z-index: 35;
