@@ -982,6 +982,7 @@ button {
 .config-tab-panels {
   flex: 1 1 auto;
   min-height: 0;
+  max-height: min(55vh, 26rem);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-bottom: 0.25rem;
@@ -2551,7 +2552,7 @@ body.is-dialog-open {
 
 .notifications-menu {
   position: absolute;
-  top: calc(100% - 0.15rem);
+  top: calc(100% - 0.1rem);
   right: 0;
   z-index: 40;
   width: min(22rem, calc(100vw - 2rem));
