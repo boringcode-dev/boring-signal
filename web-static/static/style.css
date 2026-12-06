@@ -4059,6 +4059,7 @@ body.is-dialog-open {
   }
 
   :root[data-ui-layout='sidebar'] .notifications-menu {
+    top: calc(100% + 0.55rem);
     left: 0;
     right: auto;
     width: min(22rem, calc(100vw - var(--sidebar-width)));
