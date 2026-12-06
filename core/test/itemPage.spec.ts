@@ -31,6 +31,8 @@ function render(overrides: Partial<FeedItem> = {}): string {
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
     currentYear: 2026,
+    sidebarSources: [],
+    appScriptUrl: "/static/app.js",
   });
 }
 
@@ -42,6 +44,16 @@ function extractJsonLd(html: string): Record<string, unknown> {
 }
 
 describe("buildItemJsonLd", () => {
+  it("renders the shared sidebar navigation and header actions", () => {
+    const html = render();
+    expect(html).toContain('class="controls-row sidebar-only"');
+    expect(html).toContain('id="sidebar-search"');
+    expect(html).toContain('data-refresh-button');
+    expect(html).toContain('data-source-config-dialog');
+    expect(html).toContain('src="/static/app.js"');
+    expect(html).toContain('class="sidebar-footer"');
+  });
+
   it("describes Hacker News items as discussions", () => {
     const json = buildItemJsonLd(
       item(),

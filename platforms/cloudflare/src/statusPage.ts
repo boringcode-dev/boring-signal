@@ -4,7 +4,7 @@
 import { buildSourceHealthReport } from "../../../core/health.ts";
 import { renderStatusPage } from "../../../core/statusPage.ts";
 import type { Source } from "../../../core/sources/index.ts";
-import { loadConfig } from "./config.ts";
+import { digestEnabled, loadConfig } from "./config.ts";
 import { FEED_FALLBACK_ICON } from "./feedIcons.ts";
 import { sourceIconPath } from "./sourceIcons.ts";
 import type { Env } from "./env.d.ts";
@@ -16,12 +16,14 @@ export interface StatusPageOptions {
   repo: D1Repository;
   sources: Source[];
   loadAsset: (path: string) => Promise<string>;
+  /** Content-hashed /static/app.js; wires the shared header actions. */
+  appScriptUrl: string;
 }
 
 export async function handleStatusPage(
   options: StatusPageOptions,
 ): Promise<Response> {
-  const { url, env, repo, sources, loadAsset } = options;
+  const { url, env, repo, sources, loadAsset, appScriptUrl } = options;
   const config = loadConfig(env);
   const nowMs = Date.now();
   const states = await repo.listSourceStates();
@@ -53,6 +55,8 @@ export async function handleStatusPage(
     appVersion: env.APP_VERSION?.trim() || "dev",
     inlineCss,
     themeInitScript,
+    appScriptUrl,
+    notificationsHref: digestEnabled(env) ? "/notifications" : undefined,
   });
   return new Response(html, {
     headers: {

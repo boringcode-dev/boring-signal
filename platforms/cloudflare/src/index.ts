@@ -424,6 +424,7 @@ async function routeRequest(
       repo,
       sources: await getSources(),
       loadAsset: (path) => loadInlineAsset(env, path),
+      appScriptUrl: await resolveAssetUrl(env, "/static/app.js"),
     });
   }
   if (url.pathname === "/api/items") {
@@ -848,9 +849,10 @@ async function handleItemPage(
   const item = await repo.findItemByKey(route.source, route.externalId);
   if (!item) return new Response("not found", { status: 404 });
 
-  const [inlineCss, themeInitScript] = await Promise.all([
+  const [inlineCss, themeInitScript, appScriptUrl] = await Promise.all([
     loadInlineAsset(env, "/static/style.css"),
     loadInlineAsset(env, "/static/theme-init.js"),
+    resolveAssetUrl(env, "/static/app.js"),
   ]);
   const html = renderItemPage({
     item,
@@ -861,6 +863,13 @@ async function handleItemPage(
     inlineCss,
     themeInitScript,
     currentYear: new Date().getUTCFullYear(),
+    sidebarSources: sources.map((entry) => ({
+      key: entry.key(),
+      label: entry.label(),
+      iconPath: sourceIconPath(entry) ?? FEED_FALLBACK_ICON,
+    })),
+    appScriptUrl,
+    notificationsHref: digestEnabled(env) ? "/notifications" : undefined,
   });
   return new Response(html, {
     headers: {
@@ -1832,11 +1841,12 @@ async function handleNotifications(
   }
 
   const { entries, hasOlder } = await loadNotificationEntries(repo, offset);
-  const [inlineCss, themeInitScript, notificationsScriptUrl] =
+  const [inlineCss, themeInitScript, notificationsScriptUrl, appScriptUrl] =
     await Promise.all([
       loadInlineAsset(env, "/static/style.css"),
       loadInlineAsset(env, "/static/theme-init.js"),
       resolveAssetUrl(env, "/static/notifications.js"),
+      resolveAssetUrl(env, "/static/app.js"),
     ]);
   const { nonce, cspHeaders } = await htmlSecurityHeaders(env, themeInitScript);
   const html = renderNotificationsPage({
@@ -1852,6 +1862,7 @@ async function handleNotifications(
     inlineCss,
     themeInitScript,
     notificationsScriptUrl,
+    appScriptUrl,
     nonce,
   });
   const clientHeaders = withHeaders(cspHeaders, {

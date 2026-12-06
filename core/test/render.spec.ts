@@ -200,6 +200,7 @@ describe("renderIndexPage", () => {
       '<span class="filter-label">GitHub Trending</span>',
     );
     expect(html).toContain('class="sidebar-footer"');
+    expect(html).not.toContain("is a boringcode project");
   });
 
   it("renders cross-source chips and a collapsible duplicate list", () => {
@@ -401,6 +402,7 @@ function renderNotifications(
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
     notificationsScriptUrl: "/static/notifications.js",
+    appScriptUrl: "/static/app.js",
     nonce: "test-nonce",
     ...overrides,
   });
@@ -412,6 +414,9 @@ describe("renderNotificationsPage", () => {
     expect(html).toContain('class="controls-row sidebar-only"');
     expect(html).toContain('href="/?source=github"');
     expect(html).toContain('id="sidebar-search"');
+    expect(html).toContain('data-refresh-button');
+    expect(html).toContain('data-source-config-dialog');
+    expect(html).toContain('src="/static/app.js"');
   });
 
   it("lists briefings newest first with the newest one open", () => {

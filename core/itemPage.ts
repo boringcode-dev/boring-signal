@@ -7,9 +7,13 @@ import type { FeedItem } from "./domain.ts";
 import {
   escapeHtml,
   renderAlternateFeedLinks,
+  renderAppDialogs,
+  renderHeaderActions,
+  renderSidebarControls,
   renderSidebarFooter,
   sourceIconPath,
   sourceLabel,
+  type SidebarSourceLink,
 } from "./render.ts";
 import { buildCards } from "./service.ts";
 import { sanitizeXmlText } from "./feed.ts";
@@ -25,6 +29,11 @@ export interface ItemPageData {
   inlineCss: string;
   themeInitScript: string;
   currentYear: number;
+  sidebarSources: SidebarSourceLink[];
+  /** Content-hashed /static/app.js; wires the shared header actions. */
+  appScriptUrl: string;
+  /** Present when the digest feature is enabled; drives the bell. */
+  notificationsHref?: string;
 }
 
 function isHttpUrl(raw: string | undefined): boolean {
@@ -206,9 +215,11 @@ export function renderItemPage(data: ItemPageData): string {
     <script type="application/ld+json">${jsonLd}</script>
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
+    <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
-    <header class="shell page-header">
+    <header class="shell page-header item-page-header">
+      <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">
         <h1 class="brand"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span><a class="brand-link" href="/">signal</a></span></h1>
         <a class="pill-button notifications-back" href="/">
@@ -218,9 +229,12 @@ export function renderItemPage(data: ItemPageData): string {
           </svg>
           <span>Back to feed</span>
         </a>
+        ${renderHeaderActions({ notificationsHref: data.notificationsHref })}
       </div>
+      ${renderSidebarControls(data.sidebarSources)}
       ${renderSidebarFooter(data.currentYear, { includeStatusLink: false })}
     </header>
+    ${renderAppDialogs({ sources: data.sidebarSources, appVersion: data.appVersion })}
     <main class="shell page-body item-page-body">
       <article class="item-card item-page-card" data-source="${escapeHtml(item.source)}">
         <p class="item-host item-page-source">
@@ -236,8 +250,7 @@ export function renderItemPage(data: ItemPageData): string {
         </p>
       </article>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span></p>
-        <p><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a></p>
       </footer>
     </main>
   </body>

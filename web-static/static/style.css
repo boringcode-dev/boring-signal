@@ -416,9 +416,13 @@ button {
   --filter-gap: 0.3rem;
 }
 
-/* The notifications and status pages render the feed navigation only for
-   the sidebar layout; their top bar is just the brand and back link. */
-.controls-row.sidebar-only {
+/* The notifications, status, and item pages render the shared header actions
+   and feed navigation only for the sidebar layout; their top bar is just the
+   brand and back link. */
+.controls-row.sidebar-only,
+.notifications-header .header-actions,
+.status-header .header-actions,
+.item-page-header .header-actions {
   display: none;
 }
 
@@ -3973,8 +3977,18 @@ body.is-dialog-open {
   /* The sidebar's For You link is the way back to the feed; the top-bar back
      pill would be a duplicate. */
   :root[data-ui-layout='sidebar'] .notifications-header .notifications-back,
-  :root[data-ui-layout='sidebar'] .status-header .status-back {
+  :root[data-ui-layout='sidebar'] .status-header .status-back,
+  :root[data-ui-layout='sidebar'] .item-page-header .notifications-back {
     display: none;
+  }
+
+  :root[data-ui-layout='sidebar'] .notifications-header .header-actions,
+  :root[data-ui-layout='sidebar'] .status-header .header-actions,
+  :root[data-ui-layout='sidebar'] .item-page-header .header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.3rem;
   }
 
   :root[data-ui-layout='sidebar'] .header-actions {

@@ -215,7 +215,7 @@ export function renderSidebarFooter(
     ? ` <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a>`
     : "";
   return `<footer class="sidebar-footer">
-        <p><span class="footer-copyright">© ${year} · signal. is a boringcode project</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a>${statusLink}</p>
+        <p><span class="footer-copyright">© ${year}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a>${statusLink}</p>
       </footer>`;
 }
 
@@ -349,30 +349,16 @@ function renderCard(card: CardView): string {
         </article>`;
 }
 
-export function renderIndexPage(data: PageData): string {
-  const searchOpenClass = data.searchOpen ? " is-search-active" : "";
-  const searchFormOpenClass = data.searchOpen ? " is-open" : "";
-  const searchToggleActiveClass = data.searchOpen ? " is-active" : "";
-  const searchToggleLabel = data.searchOpen ? "Close search" : "Search feed";
-  const searchToggleExpanded = data.searchOpen ? "true" : "false";
-  const hiddenSourceValue =
-    data.currentSource !== "all" ? escapeHtml(data.currentSource) : "";
-  const errorsBlock =
-    data.errors.length > 0
-      ? `
-    <section class="error-stack">
-      ${data.errors.map(renderErrorBanner).join("\n      ")}
-    </section>`
-      : "";
-  const cardsHiddenClass = data.cards.length === 0 ? " is-hidden" : "";
-  const emptyHiddenClass = data.cards.length > 0 ? " is-hidden" : "";
-  const footerHiddenClass =
-    data.cards.length === 0 || !data.hasNext ? " is-hidden" : "";
-  const viewMoreHidden =
-    data.cards.length === 0 || !data.hasNext ? " hidden" : "";
+/** Header action buttons shared by every page, so the sidebar carries the
+ * same controls wherever it is rendered. */
+export function renderHeaderActions({
+  notificationsHref,
+}: {
+  notificationsHref?: string;
+} = {}): string {
   // The header bell is server-rendered; its unread dot and dropdown items are
   // filled in by app.js from GET /api/notifications.
-  const notificationsBlock = data.notificationsHref
+  const notificationsBlock = notificationsHref
     ? `<div class="notifications-control" data-notifications>
             <button class="icon-button notifications-button" type="button" data-notifications-button aria-label="Notifications" title="Notifications" aria-expanded="false" aria-controls="notifications-menu">
               ${notificationsIcon("theme-icon")}
@@ -380,64 +366,13 @@ export function renderIndexPage(data: PageData): string {
             </button>
             <div class="notifications-menu is-hidden" id="notifications-menu" data-notifications-menu aria-label="Notifications">
               <p class="notifications-menu-status" data-notifications-status>Loading notifications…</p>
-              <ul class="notifications-menu-list" data-notifications-list></ul>
-              <a class="notifications-menu-more is-hidden" href="${escapeHtml(data.notificationsHref)}" data-notifications-more>View more</a>
+              <ul class="notifications-menu-list" data-notifications-menu-list></ul>
+              <a class="notifications-menu-more is-hidden" href="${escapeHtml(notificationsHref)}" data-notifications-more>View more</a>
             </div>
           </div>`
     : "";
 
-  return `<!doctype html>
-<html lang="en" data-theme="dark" data-csp-nonce="${escapeHtml(data.nonce)}">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>signal. — engineering and research signals</title>
-    <meta name="application-name" content="signal." />
-    <meta name="description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
-    <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />
-    ${renderAlternateFeedLinks(data.canonicalUrl)}
-    <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="signal." />
-    <meta property="og:title" content="signal. — engineering and research signals" />
-    <meta property="og:description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
-    <meta property="og:url" content="${escapeHtml(data.canonicalUrl)}" />
-    <meta property="og:image" content="${escapeHtml(data.socialImageUrl)}" />
-    <meta property="og:image:alt" content="signal social preview showing branded feed cards for engineering and research sources" />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="signal. — engineering and research signals" />
-    <meta name="twitter:description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
-    <meta name="twitter:image" content="${escapeHtml(data.socialImageUrl)}" />
-    <meta name="twitter:image:alt" content="signal social preview showing branded feed cards for engineering and research sources" />
-    <meta name="color-scheme" content="dark light" />
-    <meta name="theme-color" content="#0e141b" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e141b" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f3ec" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="signal." />
-    <link rel="manifest" href="/site.webmanifest?v=20" />
-    <link rel="icon" href="/favicon.svg?v=9" sizes="any" type="image/svg+xml" />
-    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
-    <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
-    <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
-    <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
-  </head>
-  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sourceRegistry))}">
-    <div class="boot-veil" data-boot-veil aria-hidden="true">
-      <div class="boot-veil-brand">
-        <img class="boot-veil-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" />
-        <span class="boot-veil-wordmark">signal<span class="boot-veil-dot">.</span></span>
-      </div>
-      <span class="boot-veil-track" aria-hidden="true"><span class="boot-veil-bar"></span></span>
-    </div>
-    <header class="shell page-header">
-      <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
-      <div class="header-top">
-        <h1 class="brand"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></h1>
-        <div class="header-actions">
+  return `        <div class="header-actions">
           <span class="connection-indicator is-hidden" data-connection-indicator role="img" aria-label="Internet disconnected" title="Internet disconnected">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M2.5 8.8a14.5 14.5 0 0 1 19 0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
@@ -484,40 +419,19 @@ export function renderIndexPage(data: PageData): string {
               <circle cx="16" cy="17" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/>
             </svg>
           </button>
-        </div>
-      </div>
-      <div class="controls-row${searchOpenClass}" data-controls-row>
-        <div class="filter-cluster">
-          <nav class="segmented" data-filter-nav aria-label="Source filters">
-            ${data.sourceFilters.map(renderFilterButton).join("\n            ")}
-          </nav>
-        </div>
-        <div class="search-cluster">
-          <form class="search-form${searchFormOpenClass}" data-search-form role="search" method="get" action="/">
-            <label class="sr-only" for="signal-search">Search feed</label>
-            <svg class="search-inline-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            </svg>
-            <input type="hidden" name="source" value="${hiddenSourceValue}" data-search-source />
-            <input id="signal-search" class="search-input" type="search" name="q" value="${escapeHtml(data.searchQuery)}" placeholder="Search title, summary, author, host" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" data-search-input />
-          </form>
-          <button class="icon-button search-toggle${searchToggleActiveClass}" type="button" data-search-toggle aria-label="${searchToggleLabel}" aria-expanded="${searchToggleExpanded}" title="${searchToggleLabel}">
-            <svg class="theme-icon search-icon-search" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            </svg>
-            <svg class="theme-icon search-icon-close" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            </svg>
-          </button>
-        </div>
-      </div>
-      ${renderSidebarFooter(data.currentYear)}
-    </header>
+        </div>`;
+}
 
-    <dialog class="config-dialog" data-source-config-dialog>
+/** The settings, install, and shortcuts dialogs. Every page renders them so
+ * the header action buttons behave the same wherever they appear. */
+export function renderAppDialogs({
+  sources,
+  appVersion,
+}: {
+  sources: SourceRegistryEntry[];
+  appVersion: string;
+}): string {
+  return `    <dialog class="config-dialog" data-source-config-dialog>
       <form class="config-dialog-form config-dialog-form--settings" method="dialog">
         <div class="config-dialog-header">
           <h2>Settings</h2>
@@ -581,7 +495,6 @@ export function renderIndexPage(data: PageData): string {
         <section class="config-section" aria-labelledby="config-layout-title">
           <div class="config-section-header">
             <h3 id="config-layout-title" class="config-section-title">Layout</h3>
-            <p class="config-section-copy">Move navigation into a left sidebar on desktop and tablet landscape screens. Phones and portrait screens keep the top bar.</p>
           </div>
           <div class="config-options config-options--two-column">
             <label class="config-option config-option--choice">
@@ -717,7 +630,7 @@ export function renderIndexPage(data: PageData): string {
             <p class="config-section-copy">Show or hide sources in the filter bar and the combined feed view.</p>
           </div>
           <div class="config-options">
-            ${data.sourceRegistry
+            ${sources
               .map(
                 (entry) => `<label class="config-option">
               <input type="checkbox" value="${escapeHtml(entry.key)}" data-source-option checked />
@@ -869,7 +782,7 @@ export function renderIndexPage(data: PageData): string {
         </div>
         </div>
         <div class="config-dialog-footer-row">
-          <p class="config-dialog-meta">Build ${escapeHtml(data.appVersion)}</p>
+          <p class="config-dialog-meta">Build ${escapeHtml(appVersion)}</p>
           <div class="config-dialog-actions">
             <button class="dialog-button" type="button" data-source-config-cancel>
               <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -962,7 +875,115 @@ export function renderIndexPage(data: PageData): string {
           </div>
         </div>
       </div>
-    </dialog>
+    </dialog>`;
+}
+
+export function renderIndexPage(data: PageData): string {
+  const searchOpenClass = data.searchOpen ? " is-search-active" : "";
+  const searchFormOpenClass = data.searchOpen ? " is-open" : "";
+  const searchToggleActiveClass = data.searchOpen ? " is-active" : "";
+  const searchToggleLabel = data.searchOpen ? "Close search" : "Search feed";
+  const searchToggleExpanded = data.searchOpen ? "true" : "false";
+  const hiddenSourceValue =
+    data.currentSource !== "all" ? escapeHtml(data.currentSource) : "";
+  const errorsBlock =
+    data.errors.length > 0
+      ? `
+    <section class="error-stack">
+      ${data.errors.map(renderErrorBanner).join("\n      ")}
+    </section>`
+      : "";
+  const cardsHiddenClass = data.cards.length === 0 ? " is-hidden" : "";
+  const emptyHiddenClass = data.cards.length > 0 ? " is-hidden" : "";
+  const footerHiddenClass =
+    data.cards.length === 0 || !data.hasNext ? " is-hidden" : "";
+  const viewMoreHidden =
+    data.cards.length === 0 || !data.hasNext ? " hidden" : "";
+  return `<!doctype html>
+<html lang="en" data-theme="dark" data-csp-nonce="${escapeHtml(data.nonce)}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>signal. — engineering and research signals</title>
+    <meta name="application-name" content="signal." />
+    <meta name="description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
+    <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />
+    ${renderAlternateFeedLinks(data.canonicalUrl)}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="signal." />
+    <meta property="og:title" content="signal. — engineering and research signals" />
+    <meta property="og:description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
+    <meta property="og:url" content="${escapeHtml(data.canonicalUrl)}" />
+    <meta property="og:image" content="${escapeHtml(data.socialImageUrl)}" />
+    <meta property="og:image:alt" content="signal social preview showing branded feed cards for engineering and research sources" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="signal. — engineering and research signals" />
+    <meta name="twitter:description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
+    <meta name="twitter:image" content="${escapeHtml(data.socialImageUrl)}" />
+    <meta name="twitter:image:alt" content="signal social preview showing branded feed cards for engineering and research sources" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0e141b" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e141b" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f3ec" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="signal." />
+    <link rel="manifest" href="/site.webmanifest?v=20" />
+    <link rel="icon" href="/favicon.svg?v=9" sizes="any" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
+    <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
+    <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
+    <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
+  </head>
+  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sourceRegistry))}">
+    <div class="boot-veil" data-boot-veil aria-hidden="true">
+      <div class="boot-veil-brand">
+        <img class="boot-veil-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" />
+        <span class="boot-veil-wordmark">signal<span class="boot-veil-dot">.</span></span>
+      </div>
+      <span class="boot-veil-track" aria-hidden="true"><span class="boot-veil-bar"></span></span>
+    </div>
+    <header class="shell page-header">
+      <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
+      <div class="header-top">
+        <h1 class="brand"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></h1>
+        ${renderHeaderActions({ notificationsHref: data.notificationsHref })}
+      </div>
+      <div class="controls-row${searchOpenClass}" data-controls-row>
+        <div class="filter-cluster">
+          <nav class="segmented" data-filter-nav aria-label="Source filters">
+            ${data.sourceFilters.map(renderFilterButton).join("\n            ")}
+          </nav>
+        </div>
+        <div class="search-cluster">
+          <form class="search-form${searchFormOpenClass}" data-search-form role="search" method="get" action="/">
+            <label class="sr-only" for="signal-search">Search feed</label>
+            <svg class="search-inline-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
+            <input type="hidden" name="source" value="${hiddenSourceValue}" data-search-source />
+            <input id="signal-search" class="search-input" type="search" name="q" value="${escapeHtml(data.searchQuery)}" placeholder="Search title, summary, author, host" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" data-search-input />
+          </form>
+          <button class="icon-button search-toggle${searchToggleActiveClass}" type="button" data-search-toggle aria-label="${searchToggleLabel}" aria-expanded="${searchToggleExpanded}" title="${searchToggleLabel}">
+            <svg class="theme-icon search-icon-search" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
+            <svg class="theme-icon search-icon-close" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      ${renderSidebarFooter(data.currentYear)}
+    </header>
+
+    ${renderAppDialogs({ sources: data.sourceRegistry, appVersion: data.appVersion })}
     <main class="shell page-body" data-page-body>
       ${errorsBlock}
       <div class="feed-column">
@@ -988,8 +1009,7 @@ export function renderIndexPage(data: PageData): string {
         </button>
       </div>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span></p>
-        <p><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a><span class="footer-sep">·</span><a class="footer-link" href="/status">Status</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a></p>
       </footer>
       </div>
       <aside class="preview-panel is-hidden" data-preview-panel aria-label="Article preview">
@@ -1217,6 +1237,8 @@ export interface NotificationsPageData {
   themeInitScript: string;
   /** Content-hashed /static/notifications-<hash>.js from the asset manifest. */
   notificationsScriptUrl: string;
+  /** Content-hashed /static/app.js; wires the shared header actions. */
+  appScriptUrl: string;
   /** Same per-response CSP nonce as PageData. */
   nonce: string;
 }
@@ -1282,10 +1304,12 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script nonce="${escapeHtml(data.nonce)}">${data.themeInitScript}</script>
     <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
+    <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
     <script src="${escapeHtml(data.notificationsScriptUrl)}" defer></script>
   </head>
   <body data-app-version="${escapeHtml(data.appVersion)}">
     <header class="shell page-header notifications-header">
+      <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">
         <h1 class="brand"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></h1>
         <a class="pill-button notifications-back" href="/">
@@ -1295,10 +1319,12 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
           </svg>
           <span>Back to feed</span>
         </a>
+        ${renderHeaderActions({ notificationsHref: "/notifications" })}
       </div>
       ${renderSidebarControls(data.sidebarSources)}
       ${renderSidebarFooter(data.currentYear)}
     </header>
+    ${renderAppDialogs({ sources: data.sidebarSources, appVersion: data.appVersion })}
     <main class="shell page-body notifications-body${data.hasOlder ? " has-more" : ""}">
       <section class="notifications-panel" aria-labelledby="notifications-title">
         <div class="notifications-heading">
@@ -1319,8 +1345,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
         ${moreBlock}
       </section>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span></p>
-        <p><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a><span class="footer-sep">·</span><a class="footer-link" href="/status">Status</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a></p>
       </footer>
     </main>
   </body>

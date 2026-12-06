@@ -99,7 +99,7 @@
   const filterMenuList = document.createElement("div");
   filterMenuList.className = "filter-menu-list";
   filterMenu.appendChild(filterMenuList);
-  if (filterCluster) {
+  if (filterCluster && filterNav) {
     filterCluster.append(filterOverflowButton, filterMenu);
   }
   // Keep the observer referenced for the life of the page: an unowned
@@ -148,7 +148,9 @@
   );
   const notificationsDot = document.querySelector("[data-notification-dot]");
   const notificationsMenu = document.querySelector("[data-notifications-menu]");
-  const notificationsList = document.querySelector("[data-notifications-list]");
+  const notificationsList = document.querySelector(
+    "[data-notifications-menu-list]",
+  );
   const notificationsStatus = document.querySelector(
     "[data-notifications-status]",
   );

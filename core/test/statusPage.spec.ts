@@ -45,6 +45,7 @@ function render(
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
+    appScriptUrl: "/static/app.js",
   });
 }
 
@@ -54,6 +55,9 @@ describe("renderStatusPage", () => {
     expect(html).toContain('class="controls-row sidebar-only"');
     expect(html).toContain('href="/?source=github"');
     expect(html).toContain('id="sidebar-search"');
+    expect(html).toContain('data-refresh-button');
+    expect(html).toContain('data-source-config-dialog');
+    expect(html).toContain('src="/static/app.js"');
   });
 
   it("renders per-source state, last success, and freshness detail", () => {
