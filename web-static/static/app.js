@@ -110,7 +110,6 @@
       ? new ResizeObserver(updateFilterOverflow)
       : null;
   const controlsRow = document.querySelector("[data-controls-row]");
-  const headerActions = document.querySelector(".header-actions");
   const configOpenButton = document.querySelector("[data-source-config-open]");
   const configDialog = document.querySelector("[data-source-config-dialog]");
   const configCloseButtons = Array.from(
@@ -1987,10 +1986,17 @@
   sidebarToggleButton.className = "icon-button sidebar-toggle";
   sidebarToggleButton.type = "button";
   sidebarToggleButton.setAttribute("aria-expanded", "true");
+  // The common panel-left icon (rectangle, divider, chevron) marks the
+  // collapse control; the chevron flips to expand when collapsed.
   sidebarToggleButton.innerHTML = trustedHtml(
-    '<svg class="theme-icon sidebar-toggle-collapse" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 6.5L8 12l5.5 5.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M18 6.5L12.5 12l5.5 5.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="theme-icon sidebar-toggle-expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 6.5L16 12l-5.5 5.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M6 6.5L11.5 12 6 17.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>',
+    '<svg class="theme-icon sidebar-toggle-collapse" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 9.5-3 2.5 3 2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="theme-icon sidebar-toggle-expand" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m14 9.5 3 2.5-3 2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>',
   );
-  headerActions?.prepend(sidebarToggleButton);
+  const sidebarToggleAnchor = document.querySelector(".header-top .brand");
+  if (sidebarToggleAnchor) {
+    sidebarToggleAnchor.after(sidebarToggleButton);
+  } else {
+    document.querySelector(".header-top")?.append(sidebarToggleButton);
+  }
 
   function syncSidebarToggle() {
     const collapsed = root.dataset.sidebarCollapsed === "true";

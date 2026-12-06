@@ -428,8 +428,10 @@ button {
 
 /* The sidebar collapse toggle is injected by app.js and only exists when the
    sidebar layout is rendered. Its icon flips with the persisted state. */
-.header-actions .sidebar-toggle {
+.header-top .sidebar-toggle {
   display: none;
+  border: 1px solid var(--border);
+  border-radius: 0.55rem;
 }
 
 .sidebar-toggle-expand {
@@ -3985,11 +3987,17 @@ body.is-dialog-open {
     border-top: 1px solid var(--border);
   }
 
+  /* Brand and collapse toggle share the top row; the action icons follow. */
   :root[data-ui-layout='sidebar'] .header-top {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.5rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.5rem 0.6rem;
     padding-bottom: 0.7rem;
+  }
+
+  :root[data-ui-layout='sidebar'] .header-top > .header-actions {
+    grid-column: 1 / -1;
   }
 
   /* The sidebar's For You link is the way back to the feed; the top-bar back
@@ -4179,7 +4187,10 @@ body.is-dialog-open {
     padding-right: 0.35rem;
   }
 
+  /* The rail is too narrow for a row: brand above the toggle, both centered. */
   :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .header-top {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
     align-items: center;
     padding-bottom: 0.35rem;
   }
@@ -4236,6 +4247,18 @@ body.is-dialog-open {
   :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
     .sidebar-footer {
     display: none;
+  }
+}
+
+/* Ease the sidebar column between its expanded and rail widths; the panel and
+   dropdowns follow the same --sidebar-width, so animate the panel width too. */
+@media (min-width: 901px) and (orientation: landscape) and (prefers-reduced-motion: no-preference) {
+  :root[data-ui-layout='sidebar'] body {
+    transition: grid-template-columns 240ms ease;
+  }
+
+  :root[data-ui-layout='sidebar'] body.is-preview-open .preview-panel {
+    transition: width 240ms ease;
   }
 }
 
