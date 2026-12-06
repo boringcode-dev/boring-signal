@@ -1973,6 +1973,7 @@
       root.removeAttribute("data-ui-layout");
     }
     renderSearch();
+    updateFilterOverflow();
     if (persist) {
       persistUILayout();
     }
@@ -2123,7 +2124,10 @@
     chips.forEach((chip) => chip.classList.remove("is-overflow-hidden"));
     filterOverflowButton.classList.remove("is-visible");
 
-    if (document.documentElement.dataset.uiLayout === "sidebar") {
+    // Only the rendered sidebar drops the chip row; a phone in portrait still
+    // shows the top bar even when the stored layout preference is "sidebar",
+    // so the overflow fit has to keep working there.
+    if (layoutUsesSidebar()) {
       setFilterMenuOpen(false);
       return;
     }
@@ -2766,6 +2770,7 @@
   sidebarLayoutMedia?.addEventListener?.("change", () => {
     if (uiLayout !== "sidebar") return;
     renderSearch();
+    updateFilterOverflow();
   });
 
   const updateURL = () => {
