@@ -500,7 +500,8 @@ Presentation-layer note:
 - Mermaid diagram rendering is off by default and stored in `localStorage` under `signal.mermaidEnabled`; the option sits under Article preview and is disabled while preview is off. Enabling it lazy-loads the self-hosted Mermaid renderer (about 1 MB compressed) the first time a diagram appears in a preview
 - bookmark controls are off by default and stored in `localStorage` under `signal.bookmarksEnabled`; enabling them shows the bookmark controls and Saved filter, and disabling them hides those controls without deleting saved items
 - source-specific filters render as **real icon-only buttons**
-- `For You` shows a sparkle icon with its label; in phone landscape while preview is open it collapses to the icon only
+- when the filter bar overflows, the chips that fit stay inline and the rest move into an ellipsis dropdown instead of scrolling horizontally; the active filter and the first chip always stay visible
+- `For You` shows a sparkle icon with its label; it collapses to the icon when the bar overflows, and in phone landscape while preview is open
 - the source dialog renders **real source icons** before each source name
 - density options are:
   - `Comfortable` (default)

@@ -81,6 +81,34 @@
     ];
   }
   const filterNav = document.querySelector("[data-filter-nav]");
+  const filterCluster = document.querySelector(".filter-cluster");
+  const filterOverflowButton = document.createElement("button");
+  filterOverflowButton.className = "filter-overflow";
+  filterOverflowButton.type = "button";
+  filterOverflowButton.setAttribute("aria-label", "More filters");
+  filterOverflowButton.setAttribute("title", "More filters");
+  filterOverflowButton.setAttribute("aria-haspopup", "menu");
+  filterOverflowButton.setAttribute("aria-expanded", "false");
+  filterOverflowButton.innerHTML = trustedHtml(
+    '<svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>',
+  );
+  const filterMenu = document.createElement("div");
+  filterMenu.className = "filter-menu is-hidden";
+  filterMenu.setAttribute("role", "menu");
+  filterMenu.setAttribute("aria-label", "More source filters");
+  const filterMenuList = document.createElement("div");
+  filterMenuList.className = "filter-menu-list";
+  filterMenu.appendChild(filterMenuList);
+  if (filterCluster) {
+    filterCluster.append(filterOverflowButton, filterMenu);
+  }
+  // Keep the observer referenced for the life of the page: an unowned
+  // ResizeObserver can be collected, which would leave the chip fit stale
+  // after the search form resizes the bar.
+  const filterOverflowObserver =
+    "ResizeObserver" in window
+      ? new ResizeObserver(updateFilterOverflow)
+      : null;
   const controlsRow = document.querySelector("[data-controls-row]");
   const configOpenButton = document.querySelector("[data-source-config-open]");
   const configDialog = document.querySelector("[data-source-config-dialog]");
@@ -1966,6 +1994,162 @@
         return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></button>`;
       })
       .join("")); // Fixed local source definitions only; all interpolated values are escaped above.
+    updateFilterOverflow();
+  }
+
+  function setFilterMenuOpen(open) {
+    if (!filterMenu) return;
+    filterMenu.classList.toggle("is-hidden", !open);
+    filterOverflowButton.setAttribute("aria-expanded", String(open));
+  }
+
+  function filterMenuLabel(chip) {
+    const label = chip.querySelector(".filter-label");
+    if (label) return label.textContent || "";
+    if (chip.dataset.filter === "saved") return "Saved";
+    return chip.getAttribute("aria-label") || chip.dataset.filter || "";
+  }
+
+  function renderFilterMenu() {
+    if (!filterNav || !filterMenuList) return;
+    filterMenuList.textContent = "";
+    filterNav
+      .querySelectorAll(".filter-button.is-overflow-hidden")
+      .forEach((chip) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "filter-menu-item";
+        if (chip.classList.contains("is-active")) {
+          item.classList.add("is-active");
+        }
+        item.dataset.filter = chip.dataset.filter || "all";
+        item.setAttribute("role", "menuitem");
+        const iconWrap = document.createElement("span");
+        iconWrap.className = "filter-icon-wrap";
+        for (const child of chip.children) {
+          if (child.classList?.contains("filter-label")) continue;
+          iconWrap.appendChild(child.cloneNode(true));
+        }
+        item.appendChild(iconWrap);
+        const chipLabel = chip.querySelector(".filter-label");
+        if (chipLabel) {
+          item.appendChild(chipLabel.cloneNode(true));
+        } else {
+          const label = document.createElement("span");
+          label.className = "filter-label";
+          label.textContent = filterMenuLabel(chip);
+          item.appendChild(label);
+        }
+        filterMenuList.appendChild(item);
+      });
+  }
+
+  function positionFilterPointer() {
+    if (!filterMenu || !filterOverflowButton) return;
+    if (filterMenu.classList.contains("is-hidden")) return;
+    const button = filterOverflowButton.getBoundingClientRect();
+    const menu = filterMenu.getBoundingClientRect();
+    const offset = button.left + button.width / 2 - menu.left;
+    filterMenu.style.setProperty(
+      "--filter-pointer",
+      `${Math.max(14, Math.min(menu.width - 14, offset))}px`,
+    );
+  }
+
+  function updateFilterOverflow() {
+    if (!filterNav) return;
+    const chips = [...filterNav.children];
+    const chipGap =
+      Number.parseFloat(getComputedStyle(filterNav).columnGap) || 0;
+    const controlHeight =
+      filterNav.querySelector(".filter-button")?.getBoundingClientRect()
+        .height || 35;
+    const clusterGap = filterCluster
+      ? Number.parseFloat(getComputedStyle(filterCluster).columnGap) || 0
+      : 0;
+
+    // Measure the natural state first: every chip visible and For You's
+    // label expanded. Never measure the nav's scrollWidth here — it clamps
+    // to the nav's own size, which changes as chips and the button are
+    // hidden, and would make the decision oscillate.
+    filterNav.classList.remove("is-overflowing");
+    chips.forEach((chip) => chip.classList.remove("is-overflow-hidden"));
+    filterOverflowButton.classList.remove("is-visible");
+
+    if (document.documentElement.dataset.uiLayout === "sidebar") {
+      setFilterMenuOpen(false);
+      return;
+    }
+    if (!filterCluster || filterCluster.clientWidth === 0) return;
+
+    // Keep a 1px safety margin so a subpixel-rounded chip can never peek out
+    // from under the overflow button.
+    const availableWidth =
+      filterCluster.clientWidth - controlHeight - clusterGap - 1;
+    const expandedWidth = chips.reduce(
+      (total, chip, index) =>
+        total + chip.getBoundingClientRect().width + (index === 0 ? 0 : chipGap),
+      0,
+    );
+    if (expandedWidth <= availableWidth + 1) {
+      setFilterMenuOpen(false);
+      return;
+    }
+
+    // The row overflows. Collapse For You to its icon, then keep only the
+    // chips that fit; the active chip always stays visible and the rest move
+    // to the dropdown.
+    filterNav.classList.add("is-overflowing");
+    const widths = chips.map((chip) => chip.getBoundingClientRect().width);
+    const activeIndex = chips.findIndex((chip) =>
+      chip.classList.contains("is-active"),
+    );
+    const visible = chips.map(() => true);
+    const visibleWidth = () => {
+      let sum = 0;
+      let count = 0;
+      chips.forEach((chip, index) => {
+        if (!visible[index]) return;
+        sum += widths[index];
+        count += 1;
+      });
+      return sum + Math.max(0, count - 1) * chipGap;
+    };
+    for (
+      let index = chips.length - 1;
+      index >= 0 && visibleWidth() > availableWidth;
+      index -= 1
+    ) {
+      // For You (or the only source) and the active filter stay in the bar
+      // while they fit; the dropdown holds the rest.
+      if (index === 0 || index === activeIndex) continue;
+      visible[index] = false;
+    }
+    if (
+      visibleWidth() > availableWidth &&
+      activeIndex > 0 &&
+      visible[activeIndex]
+    ) {
+      // The first chip and the active chip alone are wider than the bar; move
+      // the active chip to the dropdown too instead of letting it sit under
+      // the button.
+      visible[activeIndex] = false;
+      for (
+        let index = chips.length - 1;
+        index > 0 && visibleWidth() > availableWidth;
+        index -= 1
+      ) {
+        visible[index] = false;
+      }
+    }
+    let hiddenCount = 0;
+    chips.forEach((chip, index) => {
+      if (visible[index]) return;
+      chip.classList.add("is-overflow-hidden");
+      hiddenCount += 1;
+    });
+    filterOverflowButton.classList.toggle("is-visible", hiddenCount > 0);
+    if (hiddenCount === 0) setFilterMenuOpen(false);
   }
 
   function renderPersonalizedIndicator() {
@@ -2138,6 +2322,10 @@
     ) {
       positionNotificationsPointer();
     }
+    if (filterMenu && !filterMenu.classList.contains("is-hidden")) {
+      positionFilterPointer();
+    }
+    updateFilterOverflow();
   });
 
   notificationsButton?.addEventListener("click", (event) => {
@@ -5256,7 +5444,50 @@
         showToast("Failed to load feed", "error");
       }
     });
+
+    filterOverflowObserver?.observe(filterNav);
   }
+
+  filterOverflowButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (filterMenu.classList.contains("is-hidden")) {
+      renderFilterMenu();
+      setFilterMenuOpen(true);
+      positionFilterPointer();
+      filterMenu.querySelector(".filter-menu-item")?.focus();
+    } else {
+      setFilterMenuOpen(false);
+    }
+  });
+
+  filterMenu.addEventListener("click", (event) => {
+    const item = event.target.closest("[data-filter]");
+    if (!item || !filterNav) return;
+    const key = item.dataset.filter || "all";
+    setFilterMenuOpen(false);
+    filterNav
+      .querySelector(`[data-filter="${CSS.escape(key)}"]`)
+      ?.click();
+  });
+
+  document.addEventListener("click", (event) => {
+    if (filterMenu.classList.contains("is-hidden")) return;
+    if (
+      filterMenu.contains(event.target) ||
+      filterOverflowButton.contains(event.target)
+    ) {
+      return;
+    }
+    setFilterMenuOpen(false);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || filterMenu.classList.contains("is-hidden")) {
+      return;
+    }
+    setFilterMenuOpen(false);
+    filterOverflowButton.focus();
+  });
 
   if (configOpenButton) {
     configOpenButton.addEventListener("click", () => {
@@ -5669,6 +5900,13 @@
       } catch (error) {
         showToast("Failed to search feed", "error");
       }
+    });
+
+    // Opening or closing the search animates the bar width; re-fit once the
+    // animation settles so the last chip cannot stay under the overflow
+    // button.
+    searchForm.addEventListener("transitionend", (event) => {
+      if (event.propertyName === "max-width") updateFilterOverflow();
     });
   }
 
