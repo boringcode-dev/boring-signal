@@ -104,7 +104,10 @@
   filterMenuList.className = "filter-menu-list";
   filterMenu.appendChild(filterMenuList);
   if (filterCluster && filterNav) {
-    filterCluster.append(filterOverflowButton, filterMenu);
+    // The trigger is a row item, not a right-pinned control: keeping it in
+    // the nav makes it flow directly after the last visible chip.
+    filterNav.append(filterOverflowButton);
+    filterCluster.append(filterMenu);
   }
   // Keep the observer referenced for the life of the page: an unowned
   // ResizeObserver can be collected, which would leave the chip fit stale
@@ -2184,6 +2187,9 @@
         return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></span><span class="filter-label">${escapeAttr(sourceLabels[key] || key)}</span></button>`;
       })
       .join("")); // Fixed local source definitions only; all interpolated values are escaped above.
+    // The chip rewrite above drops the trigger; re-append it so it stays the
+    // last item in the row.
+    filterNav.append(filterOverflowButton);
     updateFilterOverflow();
   }
 
@@ -2248,15 +2254,14 @@
 
   function updateFilterOverflow() {
     if (!filterNav) return;
-    const chips = [...filterNav.children];
+    const chips = [...filterNav.children].filter((child) =>
+      child.classList.contains("filter-button"),
+    );
     const chipGap =
       Number.parseFloat(getComputedStyle(filterNav).columnGap) || 0;
     const controlHeight =
       filterNav.querySelector(".filter-button")?.getBoundingClientRect()
         .height || 35;
-    const clusterGap = filterCluster
-      ? Number.parseFloat(getComputedStyle(filterCluster).columnGap) || 0
-      : 0;
 
     // Measure the natural state first: every chip visible and For You's
     // label expanded. Never measure the nav's scrollWidth here — it clamps
@@ -2275,10 +2280,11 @@
     }
     if (!filterCluster || filterCluster.clientWidth === 0) return;
 
-    // Keep a 1px safety margin so a subpixel-rounded chip can never peek out
-    // from under the overflow button.
+    // Reserve the trigger's slot at the end of the row — its width plus the
+    // row gap before it — and keep a 1px safety margin so a subpixel-rounded
+    // chip can never peek out from under it.
     const availableWidth =
-      filterCluster.clientWidth - controlHeight - clusterGap - 1;
+      filterCluster.clientWidth - controlHeight - chipGap - 1;
     const expandedWidth = chips.reduce(
       (total, chip, index) =>
         total + chip.getBoundingClientRect().width + (index === 0 ? 0 : chipGap),
