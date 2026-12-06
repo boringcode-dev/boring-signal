@@ -3883,14 +3883,21 @@ body.is-dialog-open {
     padding-right: calc(var(--preview-panel-width) + 0.625rem);
   }
 
+  /* The preview is a flush sheet in every layout: full height, pinned to the
+     top/right, separated from the page by a single left rule instead of a
+     card's margins, border, radius, and shadow. */
   body.is-preview-open .preview-panel {
     position: fixed;
-    top: 0.8rem;
-    right: calc(var(--safe-right) + 0.625rem);
-    bottom: 0.8rem;
+    top: 0;
+    right: 0;
+    bottom: 0;
     z-index: 20;
     width: var(--preview-panel-width);
     max-height: none;
+    border: 0;
+    border-left: 1px solid var(--border);
+    border-radius: 0;
+    box-shadow: none;
   }
 }
 
@@ -3937,30 +3944,20 @@ body.is-dialog-open {
     padding-top: 0.9rem;
   }
 
+  /* Keep the feed's gutters in place with the preview open; the fixed sheet
+     sits to their right. */
   :root[data-ui-layout='sidebar'] body.is-preview-open .page-body {
-    width: 100%;
+    width: calc(100% - 1.25rem);
     max-width: none;
-    gap: 0;
   }
 
   /* The fixed preview keeps 65% of the content column (not the viewport),
-     so the feed column and the panel meet exactly while the sidebar stays
+     leaving a gutter between the feed and the panel while the sidebar stays
      visible. */
   :root[data-ui-layout='sidebar'] body.is-preview-open {
-    --preview-panel-width: calc((100vw - var(--sidebar-width)) * 0.65);
-  }
-
-  /* The preview is a flush sheet: full height, pinned to the top/right, and
-     separated from the feed by a single left rule instead of a card's
-     margins, border, radius, and shadow. */
-  :root[data-ui-layout='sidebar'] body.is-preview-open .preview-panel {
-    top: 0;
-    right: 0;
-    bottom: 0;
-    border: 0;
-    border-left: 1px solid var(--border);
-    border-radius: 0;
-    box-shadow: none;
+    --preview-panel-width: calc(
+      (100vw - var(--sidebar-width) - 1.25rem) * 0.65
+    );
   }
 
   /* The footer lives at the bottom of the sidebar; the in-flow copy on the
