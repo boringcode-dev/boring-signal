@@ -4051,8 +4051,13 @@ body.is-dialog-open {
     min-width: 2rem;
   }
 
-  /* The menu is wider than the sidebar; drop it into the content column
-     instead of letting right anchoring push it off the left edge. */
+  /* The menu is wider than the sidebar; anchor it to the bell (not the whole
+     header-top, which is tall in the rail) and drop it into the content
+     column instead of letting right anchoring push it off the left edge. */
+  :root[data-ui-layout='sidebar'] .notifications-control {
+    position: relative;
+  }
+
   :root[data-ui-layout='sidebar'] .notifications-menu {
     left: 0;
     right: auto;
