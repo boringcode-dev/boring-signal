@@ -1841,8 +1841,10 @@ body.is-dialog-open {
 .page-body.is-preview-open {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 65%);
-  /* Match the shell's left/right gutter. */
-  gap: 0.625rem;
+  /* The fixed preview is not a grid item; a column gap would add space only
+     on the feed's right, so the shell's own gutters provide the balanced
+     left/right space. */
+  gap: 0;
   align-items: stretch;
 }
 
