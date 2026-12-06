@@ -412,11 +412,15 @@ button {
   min-width: 0;
 }
 
+:root {
+  --filter-gap: 0.3rem;
+}
+
 .filter-cluster {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0;
+  gap: var(--filter-gap);
   /* A zero basis keeps the bar width independent of how many chips are
      visible. The overflow fit measures this width, so a content-based basis
      would leave the fit stale after hiding chips. */
@@ -426,7 +430,7 @@ button {
 
 .segmented {
   display: inline-flex;
-  gap: 0.3rem;
+  gap: var(--filter-gap);
   flex: 1 1 auto;
   min-width: 0;
   align-self: flex-start;
@@ -2547,7 +2551,7 @@ body.is-dialog-open {
 
 .notifications-menu {
   position: absolute;
-  top: calc(100% - 0.25rem);
+  top: calc(100% - 0.15rem);
   right: 0;
   z-index: 40;
   width: min(22rem, calc(100vw - 2rem));
@@ -3468,6 +3472,7 @@ body.is-dialog-open {
 
 :root[data-ui-density='compact'] {
   --control-height: 2rem;
+  --filter-gap: 0.35rem;
 }
 
 :root[data-ui-density='compact'] .page-header {
@@ -3479,7 +3484,6 @@ body.is-dialog-open {
 }
 
 :root[data-ui-density='compact'] .controls-row,
-:root[data-ui-density='compact'] .filter-cluster,
 :root[data-ui-density='compact'] .search-cluster {
   gap: 0.35rem;
 }
@@ -3886,6 +3890,7 @@ body.is-dialog-open {
 @media (max-width: 560px) {
   :root {
     --control-height: 2rem;
+    --filter-gap: 0.22rem;
   }
 
   .shell {
@@ -3902,7 +3907,6 @@ body.is-dialog-open {
 
   .segmented {
     justify-content: flex-start;
-    gap: 0.22rem;
   }
 
   .filter-button {
