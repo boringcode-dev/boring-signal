@@ -375,8 +375,11 @@ export function renderHeaderActions({
   const notificationsBlock = notificationsHref
     ? `<div class="notifications-control" data-notifications>
             <button class="icon-button notifications-button" type="button" data-notifications-button aria-label="Notifications" title="Notifications" aria-expanded="false" aria-controls="notifications-menu">
-              ${notificationsIcon("theme-icon")}
-              <span class="notification-dot is-hidden" data-notification-dot aria-hidden="true"></span>
+              <span class="notifications-icon-wrap">
+                ${notificationsIcon("theme-icon")}
+                <span class="notification-dot is-hidden" data-notification-dot aria-hidden="true"></span>
+              </span>
+              <span class="action-label">Notifications</span>
             </button>
             <div class="notifications-menu is-hidden" id="notifications-menu" data-notifications-menu aria-label="Notifications">
               <p class="notifications-menu-status" data-notifications-status>Loading notifications…</p>
@@ -386,7 +389,7 @@ export function renderHeaderActions({
           </div>`
     : "";
 
-  return `        <div class="header-actions">
+  return `        <div class="header-actions" id="header-actions">
           <span class="connection-indicator is-hidden" data-connection-indicator role="img" aria-label="Internet disconnected" title="Internet disconnected">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M2.5 8.8a14.5 14.5 0 0 1 19 0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
@@ -395,6 +398,7 @@ export function renderHeaderActions({
               <circle cx="12" cy="19" r="1.3" fill="currentColor"/>
               <path d="M4 4l16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.9"/>
             </svg>
+            <span class="action-label">Offline</span>
           </span>
           <button class="pill-button update-button is-hidden" type="button" data-update-button aria-label="A new version is available — tap to refresh" title="A new version is available — tap to refresh">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -419,6 +423,7 @@ export function renderHeaderActions({
               <path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
               <path d="M20 4v5h-5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
             </svg>
+            <span class="action-label">Refresh</span>
           </button>
           <button class="icon-button config-toggle" type="button" data-source-config-open aria-label="Open settings" title="Open settings">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -432,6 +437,7 @@ export function renderHeaderActions({
               <path d="M18 17h2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
               <circle cx="16" cy="17" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/>
             </svg>
+            <span class="action-label">Settings</span>
           </button>
         </div>`;
 }

@@ -1931,6 +1931,9 @@
     }
     renderSearch();
     updateFilterOverflow();
+    if (!layoutUsesSidebar()) {
+      setSidebarActionsOpen(false);
+    }
     if (persist) {
       persistUILayout();
     }
@@ -1948,12 +1951,69 @@
   sidebarToggleButton.innerHTML = trustedHtml(
     '<svg class="theme-icon sidebar-toggle-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" fill="none" stroke="currentColor" stroke-width="1.8"/><path class="sidebar-toggle-chevron" d="m16 9.5-3 2.5 3 2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>',
   );
+  // The actions menu sits just before the collapse control on the brand row.
+  const sidebarActionsButton = document.createElement("button");
+  sidebarActionsButton.className = "icon-button sidebar-actions-toggle";
+  sidebarActionsButton.type = "button";
+  sidebarActionsButton.setAttribute("aria-expanded", "false");
+  sidebarActionsButton.setAttribute("aria-controls", "header-actions");
+  sidebarActionsButton.setAttribute("aria-label", "More actions");
+  sidebarActionsButton.setAttribute("title", "More actions");
+  sidebarActionsButton.innerHTML = trustedHtml(
+    '<svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>',
+  );
+
+  const headerTools = document.createElement("div");
+  headerTools.className = "header-tools";
+  headerTools.append(sidebarActionsButton, sidebarToggleButton);
   const sidebarToggleAnchor = document.querySelector(".header-top .brand");
   if (sidebarToggleAnchor) {
-    sidebarToggleAnchor.after(sidebarToggleButton);
+    sidebarToggleAnchor.after(headerTools);
   } else {
-    document.querySelector(".header-top")?.append(sidebarToggleButton);
+    document.querySelector(".header-top")?.append(headerTools);
   }
+
+  const headerActions = document.querySelector(".header-actions");
+
+  function sidebarActionsOpen() {
+    return root.dataset.sidebarActionsOpen === "true";
+  }
+
+  function setSidebarActionsOpen(open) {
+    if (open) {
+      root.dataset.sidebarActionsOpen = "true";
+    } else {
+      root.removeAttribute("data-sidebar-actions-open");
+      setNotificationsMenuOpen(false);
+    }
+    sidebarActionsButton.setAttribute("aria-expanded", String(open));
+  }
+
+  sidebarActionsButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setSidebarActionsOpen(!sidebarActionsOpen());
+  });
+
+  headerActions?.addEventListener("click", (event) => {
+    if (!sidebarActionsOpen()) return;
+    // The notifications row expands its list in place; every other action
+    // (refresh, settings, install, update) closes the menu.
+    if (event.target.closest("[data-notifications-button]")) return;
+    setSidebarActionsOpen(false);
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!sidebarActionsOpen()) return;
+    if (headerActions?.contains(event.target)) return;
+    if (sidebarActionsButton.contains(event.target)) return;
+    setSidebarActionsOpen(false);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !sidebarActionsOpen()) return;
+    setSidebarActionsOpen(false);
+    sidebarActionsButton.focus();
+  });
 
   function syncSidebarToggle() {
     const collapsed = root.dataset.sidebarCollapsed === "true";
@@ -2418,6 +2478,9 @@
   });
 
   notificationsButton?.addEventListener("click", (event) => {
+    // The bell only toggles the list; never let the activation fall through
+    // to navigation (the row sits inside the shared actions menu).
+    event.preventDefault();
     event.stopPropagation();
     const open = notificationsMenu
       ? notificationsMenu.classList.contains("is-hidden")
@@ -2808,6 +2871,7 @@
     if (uiLayout !== "sidebar") return;
     renderSearch();
     updateFilterOverflow();
+    if (!layoutUsesSidebar()) setSidebarActionsOpen(false);
   });
 
   const updateURL = () => {

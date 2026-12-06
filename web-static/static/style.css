@@ -434,6 +434,13 @@ button {
   border-radius: 999px;
 }
 
+/* The injected tools group (actions menu, collapse) only appears in the
+   sidebar layout, and the actions menu's row labels are sidebar-only. */
+.header-tools,
+.action-label {
+  display: none;
+}
+
 /* The sidebar's Search row sits above For You and swaps itself for the
    field plus a close icon; it only exists in the sidebar layout. */
 .search-cluster .sidebar-search-trigger {
@@ -2594,14 +2601,18 @@ body.is-dialog-open {
   align-items: center;
 }
 
-.notifications-button {
+.notifications-icon-wrap {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
 }
 
 .notification-dot {
   position: absolute;
-  top: 0.32rem;
-  right: 0.32rem;
+  top: -0.12rem;
+  right: -0.12rem;
   width: 0.45rem;
   height: 0.45rem;
   border-radius: 999px;
@@ -3982,7 +3993,8 @@ body.is-dialog-open {
     border-top: 1px solid var(--border);
   }
 
-  /* Brand and collapse toggle share the top row; the action icons follow. */
+  /* Brand and the tools group (actions menu, then collapse) share the top
+     row; the actions open as a panel below it. */
   :root[data-ui-layout='sidebar'] .header-top {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -3991,8 +4003,16 @@ body.is-dialog-open {
     padding-bottom: 0.7rem;
   }
 
-  :root[data-ui-layout='sidebar'] .header-top > .header-actions {
-    grid-column: 1 / -1;
+  :root[data-ui-layout='sidebar'] .header-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  :root[data-ui-layout='sidebar'] .sidebar-actions-toggle {
+    display: inline-flex;
+    border: 1px solid var(--border);
+    border-radius: 999px;
   }
 
   /* The sidebar's For You link is the way back to the feed; the top-bar back
@@ -4003,57 +4023,84 @@ body.is-dialog-open {
     display: none;
   }
 
-  :root[data-ui-layout='sidebar'] .notifications-header .header-actions,
-  :root[data-ui-layout='sidebar'] .status-header .header-actions,
-  :root[data-ui-layout='sidebar'] .item-page-header .header-actions {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    gap: 0.3rem;
-  }
-
+  /* Header actions live in a disclosure panel behind the "…" button. */
   :root[data-ui-layout='sidebar'] .header-actions {
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    gap: 0.3rem;
-  }
-
-  /* Install/update pills keep only their icons so the actions stay on one
-     row instead of wrapping under the brand. */
-  :root[data-ui-layout='sidebar'] .pill-button {
-    justify-content: center;
-    width: var(--control-height);
-    min-width: var(--control-height);
-    padding: 0;
-    gap: 0;
-  }
-
-  :root[data-ui-layout='sidebar'] .pill-button > span {
+    position: absolute;
+    top: calc(100% + 0.4rem);
+    right: 0;
+    left: auto;
+    z-index: 35;
     display: none;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0.1rem;
+    width: 100%;
+    max-height: calc(100dvh - 5.5rem);
+    overflow-y: auto;
+    padding: 0.3rem;
+    border: 1px solid var(--border);
+    border-radius: 0.8rem;
+    background: var(--surface);
+    box-shadow: var(--shadow);
   }
 
-  /* Slightly smaller action targets keep all six (offline badge, update,
-     install, notifications, refresh, settings) on one row. */
+  :root[data-ui-layout='sidebar'][data-sidebar-actions-open='true']
+    .header-actions {
+    display: flex;
+  }
+
+  /* One full-width row per action: icon, then a label. */
   :root[data-ui-layout='sidebar'] .header-actions .icon-button,
   :root[data-ui-layout='sidebar'] .header-actions .pill-button,
-  :root[data-ui-layout='sidebar'] .connection-indicator {
-    width: 2rem;
-    height: 2rem;
-    min-width: 2rem;
+  :root[data-ui-layout='sidebar'] .header-actions .connection-indicator {
+    justify-content: flex-start;
+    width: 100%;
+    height: auto;
+    min-width: 0;
+    min-height: 2.1rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 0.5rem;
+    gap: 0.6rem;
+    font-size: 0.82rem;
   }
 
-  /* The menu is wider than the sidebar; anchor it to the bell (not the whole
-     header-top, which is tall in the rail) and drop it into the content
-     column instead of letting right anchoring push it off the left edge. */
+  :root[data-ui-layout='sidebar'] .header-actions .action-label,
+  :root[data-ui-layout='sidebar'] .header-actions .pill-button > span {
+    display: inline;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The notifications list expands inside the panel instead of floating. */
   :root[data-ui-layout='sidebar'] .notifications-control {
-    position: relative;
+    position: static;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
   }
 
   :root[data-ui-layout='sidebar'] .notifications-menu {
-    top: calc(100% + 0.55rem);
-    left: 0;
-    right: auto;
-    width: min(22rem, calc(100vw - var(--sidebar-width)));
+    position: static;
+    width: auto;
+    max-height: 16rem;
+    overflow-y: auto;
+    margin: 0.1rem 0 0.15rem;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :root[data-ui-layout='sidebar'] .notifications-menu::before,
+  :root[data-ui-layout='sidebar'] .notifications-menu::after {
+    display: none;
   }
 
   :root[data-ui-layout='sidebar'] .controls-row {
@@ -4218,20 +4265,21 @@ body.is-dialog-open {
     padding-bottom: 0.35rem;
   }
 
-  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
-    .sidebar-toggle {
-    margin-top: 0.35rem;
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .header-tools {
+    flex-direction: column;
+    gap: 0.35rem;
   }
 
   :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .brand span {
     display: none;
   }
 
+  /* The rail is narrower than the panel; let it open over the content. */
   :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
     .header-actions {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: center;
+    left: 0;
+    right: auto;
+    width: 15rem;
   }
 
   :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .controls-row {

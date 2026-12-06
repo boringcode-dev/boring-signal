@@ -204,6 +204,15 @@ describe("renderIndexPage", () => {
     expect(html).not.toContain("is a boringcode project");
   });
 
+  it("labels the header actions for the sidebar actions menu", () => {
+    const html = renderPage([], "/notifications");
+    expect(html).toContain('id="header-actions"');
+    expect(html).toContain('<span class="action-label">Offline</span>');
+    expect(html).toContain('<span class="action-label">Notifications</span>');
+    expect(html).toContain('<span class="action-label">Refresh</span>');
+    expect(html).toContain('<span class="action-label">Settings</span>');
+  });
+
   it("keeps source error banners inside the feed column", () => {
     const html = renderPage([], undefined, [], false, [
       { source: "hackernews", label: "Hacker News", error: "upstream timeout" },
