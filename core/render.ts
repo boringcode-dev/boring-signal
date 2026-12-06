@@ -390,6 +390,7 @@ export function renderHeaderActions({
     : "";
 
   return `        <div class="header-actions" id="header-actions">
+          <div class="header-actions-inner">
           <span class="connection-indicator is-hidden" data-connection-indicator role="img" aria-label="Internet disconnected" title="Internet disconnected">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M2.5 8.8a14.5 14.5 0 0 1 19 0" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
@@ -439,6 +440,7 @@ export function renderHeaderActions({
             </svg>
             <span class="action-label">Settings</span>
           </button>
+          </div>
         </div>`;
 }
 

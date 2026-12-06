@@ -207,6 +207,7 @@ describe("renderIndexPage", () => {
   it("labels the header actions for the sidebar actions menu", () => {
     const html = renderPage([], "/notifications");
     expect(html).toContain('id="header-actions"');
+    expect(html).toContain('class="header-actions-inner"');
     expect(html).toContain('<span class="action-label">Offline</span>');
     expect(html).toContain('<span class="action-label">Notifications</span>');
     expect(html).toContain('<span class="action-label">Refresh</span>');

@@ -1931,7 +1931,9 @@
     }
     renderSearch();
     updateFilterOverflow();
-    if (!layoutUsesSidebar()) {
+    if (layoutUsesSidebar()) {
+      if (sidebarActionsOpen()) positionSidebarActionsPointer();
+    } else {
       setSidebarActionsOpen(false);
     }
     if (persist) {
@@ -1979,9 +1981,24 @@
     return root.dataset.sidebarActionsOpen === "true";
   }
 
+  // Keep the panel's pointer centered on the "…" button as the sidebar
+  // switches between its expanded width and the rail.
+  function positionSidebarActionsPointer() {
+    if (!headerActions || !sidebarActionsOpen()) return;
+    const panel = headerActions.getBoundingClientRect();
+    if (panel.width === 0) return;
+    const button = sidebarActionsButton.getBoundingClientRect();
+    const offset = button.left + button.width / 2 - panel.left;
+    headerActions.style.setProperty(
+      "--actions-pointer",
+      `${Math.max(14, Math.min(panel.width - 14, offset))}px`,
+    );
+  }
+
   function setSidebarActionsOpen(open) {
     if (open) {
       root.dataset.sidebarActionsOpen = "true";
+      positionSidebarActionsPointer();
     } else {
       root.removeAttribute("data-sidebar-actions-open");
       setNotificationsMenuOpen(false);
@@ -1996,10 +2013,12 @@
 
   headerActions?.addEventListener("click", (event) => {
     if (!sidebarActionsOpen()) return;
-    // The notifications row expands its list in place; every other action
-    // (refresh, settings, install, update) closes the menu.
-    if (event.target.closest("[data-notifications-button]")) return;
+    // Choosing an action closes the menu (the notifications row navigates).
     setSidebarActionsOpen(false);
+  });
+
+  window.addEventListener("resize", () => {
+    if (sidebarActionsOpen()) positionSidebarActionsPointer();
   });
 
   document.addEventListener("click", (event) => {
@@ -2039,6 +2058,7 @@
       // Storage being unavailable only loses the state across reloads.
     }
     syncSidebarToggle();
+    if (sidebarActionsOpen()) positionSidebarActionsPointer();
   }
 
   sidebarToggleButton.addEventListener("click", () => {
@@ -2478,10 +2498,16 @@
   });
 
   notificationsButton?.addEventListener("click", (event) => {
-    // The bell only toggles the list; never let the activation fall through
-    // to navigation (the row sits inside the shared actions menu).
+    // In the sidebar actions menu the row links to the notifications page;
+    // in the top bar the bell toggles its floating dropdown.
     event.preventDefault();
     event.stopPropagation();
+    if (layoutUsesSidebar()) {
+      window.location.assign(
+        notificationsMore?.getAttribute("href") || "/notifications",
+      );
+      return;
+    }
     const open = notificationsMenu
       ? notificationsMenu.classList.contains("is-hidden")
       : false;
@@ -2871,7 +2897,11 @@
     if (uiLayout !== "sidebar") return;
     renderSearch();
     updateFilterOverflow();
-    if (!layoutUsesSidebar()) setSidebarActionsOpen(false);
+    if (layoutUsesSidebar()) {
+      if (sidebarActionsOpen()) positionSidebarActionsPointer();
+    } else {
+      setSidebarActionsOpen(false);
+    }
   });
 
   const updateURL = () => {
