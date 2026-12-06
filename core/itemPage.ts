@@ -217,7 +217,7 @@ export function renderItemPage(data: ItemPageData): string {
     <style>${data.inlineCss}</style>
     <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
   </head>
-  <body data-app-version="${escapeHtml(data.appVersion)}">
+  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sidebarSources))}">
     <header class="shell page-header item-page-header">
       <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">

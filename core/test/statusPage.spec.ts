@@ -54,10 +54,14 @@ describe("renderStatusPage", () => {
     const html = render({});
     expect(html).toContain('class="controls-row sidebar-only"');
     expect(html).toContain('href="/?source=github"');
-    expect(html).toContain('id="sidebar-search"');
+    expect(html).toContain('id="signal-search"');
+    expect(html).toContain('data-sidebar-source="github"');
     expect(html).toContain('data-refresh-button');
     expect(html).toContain('data-source-config-dialog');
     expect(html).toContain('src="/static/app.js"');
+    expect(html).toContain(
+      'data-source-registry="[{&quot;key&quot;:&quot;hackernews&quot;',
+    );
   });
 
   it("renders per-source state, last success, and freshness detail", () => {

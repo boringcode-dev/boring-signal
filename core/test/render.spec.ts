@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CardView } from "../domain.ts";
+import type { CardView, ErrorView } from "../domain.ts";
 import {
   renderIndexPage,
   renderNotificationsPage,
@@ -13,10 +13,11 @@ function renderPage(
   notificationsHref?: string,
   sourceFilters: SourceFilterView[] = [],
   hasNext = false,
+  errors: ErrorView[] = [],
 ): string {
   return renderIndexPage({
     cards,
-    errors: [],
+    errors,
     sourceFilters,
     sourceRegistry: [],
     currentSource: "all",
@@ -201,6 +202,18 @@ describe("renderIndexPage", () => {
     );
     expect(html).toContain('class="sidebar-footer"');
     expect(html).not.toContain("is a boringcode project");
+  });
+
+  it("keeps source error banners inside the feed column", () => {
+    const html = renderPage([], undefined, [], false, [
+      { source: "hackernews", label: "Hacker News", error: "upstream timeout" },
+    ]);
+    const mainAt = html.indexOf('<main class="shell page-body"');
+    const feedColumnAt = html.indexOf('<div class="feed-column">');
+    const errorAt = html.indexOf('class="error-stack"');
+    expect(mainAt).toBeGreaterThan(-1);
+    expect(feedColumnAt).toBeGreaterThan(mainAt);
+    expect(errorAt).toBeGreaterThan(feedColumnAt);
   });
 
   it("renders cross-source chips and a collapsible duplicate list", () => {
@@ -413,12 +426,18 @@ describe("renderNotificationsPage", () => {
     const html = renderNotifications([briefingEntry({ id: 1 })]);
     expect(html).toContain('class="controls-row sidebar-only"');
     expect(html).toContain('href="/?source=github"');
-    expect(html).toContain('id="sidebar-search"');
+    expect(html).toContain('id="signal-search"');
     expect(html).toContain('data-refresh-button');
     expect(html).toContain('data-source-config-dialog');
     expect(html).toContain('src="/static/app.js"');
     expect(html).toContain('data-sidebar-search-toggle');
-    expect(html).toContain('data-sidebar-search-form');
+    expect(html).toContain('data-search-form');
+    expect(html).toContain('data-search-toggle');
+    expect(html).toContain('data-sidebar-nav');
+    expect(html).toContain('data-sidebar-source="github"');
+    expect(html).toContain(
+      'data-source-registry="[{&quot;key&quot;:&quot;github&quot;',
+    );
   });
 
   it("lists briefings newest first with the newest one open", () => {

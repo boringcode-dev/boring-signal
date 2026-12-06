@@ -163,10 +163,32 @@ function renderFilterButton(filter: SourceFilterView): string {
             </button>`;
 }
 
-export interface SidebarSourceLink {
-  key: string;
-  label: string;
+export type SidebarSourceLink = Pick<SourceRegistryEntry, "key" | "label"> & {
   iconPath: string;
+};
+
+function searchIcon(className: string): string {
+  return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>`;
+}
+
+function closeIcon(className: string): string {
+  return `<svg class="${className}" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>`;
+}
+
+/** The sidebar's Search row; app.js swaps it for the field and close toggle. */
+function renderSearchTrigger(): string {
+  return `<button class="filter-button sidebar-search-trigger" type="button" data-sidebar-search-toggle aria-label="Search feed" title="Search feed" aria-expanded="false">
+            ${searchIcon("filter-icon")}
+            <span class="filter-label">Search</span>
+          </button>`;
+}
+
+function renderSearchToggle(active: boolean): string {
+  const label = active ? "Close search" : "Search feed";
+  return `<button class="icon-button search-toggle${active ? " is-active" : ""}" type="button" data-search-toggle aria-label="${label}" aria-expanded="${String(active)}" title="${label}">
+              ${searchIcon("theme-icon search-icon-search")}
+              ${closeIcon("theme-icon search-icon-close")}
+            </button>`;
 }
 
 /** The feed-navigation half of the sidebar for the server-rendered pages
@@ -175,12 +197,12 @@ export interface SidebarSourceLink {
 export function renderSidebarControls(sources: SidebarSourceLink[]): string {
   const sourceLinks = sources
     .map(
-      (source) => `<a class="filter-button filter-button--icon" href="/?source=${escapeHtml(encodeURIComponent(source.key))}" aria-label="${escapeHtml(source.label)}" title="${escapeHtml(source.label)}"><span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeHtml(source.key)}" src="${escapeHtml(source.iconPath)}" alt="" aria-hidden="true" /></span><span class="filter-label">${escapeHtml(source.label)}</span></a>`,
+      (source) => `<a class="filter-button filter-button--icon" href="/?source=${escapeHtml(encodeURIComponent(source.key))}" data-sidebar-source="${escapeHtml(source.key)}" aria-label="${escapeHtml(source.label)}" title="${escapeHtml(source.label)}"><span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeHtml(source.key)}" src="${escapeHtml(source.iconPath)}" alt="" aria-hidden="true" /></span><span class="filter-label">${escapeHtml(source.label)}</span></a>`,
     )
     .join("\n            ");
-  return `<div class="controls-row sidebar-only" data-sidebar-controls>
+  return `<div class="controls-row sidebar-only">
         <div class="filter-cluster">
-          <nav class="segmented" aria-label="Source filters">
+          <nav class="segmented" data-sidebar-nav aria-label="Source filters">
             <a class="filter-button filter-button--for-you" href="/" aria-label="For You" title="For You">
               <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.937A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L13.5 8.5a2 2 0 0 0 1.437 1.437l6.135 1.582a.5.5 0 0 1 0 .962L14.937 14.063A2 2 0 0 0 13.5 15.5l-1.582 6.135a.5.5 0 0 1-.963 0z" fill="currentColor"/></svg>
               <span class="filter-label">For You</span>
@@ -189,24 +211,12 @@ export function renderSidebarControls(sources: SidebarSourceLink[]): string {
           </nav>
         </div>
         <div class="search-cluster">
-          <button class="filter-button sidebar-search-trigger" type="button" data-sidebar-search-toggle aria-label="Search feed" title="Search feed" aria-expanded="false">
-            <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>
-            <span class="filter-label">Search</span>
-          </button>
-          <form class="search-form" role="search" method="get" action="/" data-sidebar-search-form>
-            <label class="sr-only" for="sidebar-search">Search feed</label>
-            <svg class="search-inline-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            </svg>
-            <input id="sidebar-search" class="search-input" type="search" name="q" value="" placeholder="Search title, summary, author, host" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" />
+          ${renderSearchTrigger()}
+          <form class="search-form" data-search-form role="search" method="get" action="/">
+            <label class="sr-only" for="signal-search">Search feed</label>
+            <input id="signal-search" class="search-input" type="search" name="q" value="" placeholder="Search title, summary, author, host" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" data-search-input />
           </form>
-          <button class="icon-button sidebar-search-close-button" type="button" data-sidebar-search-close aria-label="Close search" title="Close search">
-            <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            </svg>
-          </button>
+          ${renderSearchToggle(false)}
         </div>
       </div>`;
 }
@@ -218,9 +228,9 @@ export function renderSidebarFooter(
   const statusLink = includeStatusLink
     ? ` <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a>`
     : "";
-  return `<footer class="sidebar-footer">
+  return `<div class="sidebar-footer">
         <p><span class="footer-copyright">© ${year}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a>${statusLink}</p>
-      </footer>`;
+      </div>`;
 }
 
 function renderErrorBanner(error: ErrorView): string {
@@ -885,9 +895,6 @@ export function renderAppDialogs({
 export function renderIndexPage(data: PageData): string {
   const searchOpenClass = data.searchOpen ? " is-search-active" : "";
   const searchFormOpenClass = data.searchOpen ? " is-open" : "";
-  const searchToggleActiveClass = data.searchOpen ? " is-active" : "";
-  const searchToggleLabel = data.searchOpen ? "Close search" : "Search feed";
-  const searchToggleExpanded = data.searchOpen ? "true" : "false";
   const hiddenSourceValue =
     data.currentSource !== "all" ? escapeHtml(data.currentSource) : "";
   const errorsBlock =
@@ -963,29 +970,13 @@ export function renderIndexPage(data: PageData): string {
           </nav>
         </div>
         <div class="search-cluster">
-          <button class="filter-button sidebar-search-trigger" type="button" data-sidebar-search-toggle aria-label="Search feed" title="Search feed" aria-expanded="false">
-            <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>
-            <span class="filter-label">Search</span>
-          </button>
+          ${renderSearchTrigger()}
           <form class="search-form${searchFormOpenClass}" data-search-form role="search" method="get" action="/">
             <label class="sr-only" for="signal-search">Search feed</label>
-            <svg class="search-inline-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            </svg>
             <input type="hidden" name="source" value="${hiddenSourceValue}" data-search-source />
             <input id="signal-search" class="search-input" type="search" name="q" value="${escapeHtml(data.searchQuery)}" placeholder="Search title, summary, author, host" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" data-search-input />
           </form>
-          <button class="icon-button search-toggle${searchToggleActiveClass}" type="button" data-search-toggle aria-label="${searchToggleLabel}" aria-expanded="${searchToggleExpanded}" title="${searchToggleLabel}">
-            <svg class="theme-icon search-icon-search" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            </svg>
-            <svg class="theme-icon search-icon-close" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            </svg>
-          </button>
+          ${renderSearchToggle(data.searchOpen)}
         </div>
       </div>
       ${renderSidebarFooter(data.currentYear)}
@@ -993,8 +984,8 @@ export function renderIndexPage(data: PageData): string {
 
     ${renderAppDialogs({ sources: data.sourceRegistry, appVersion: data.appVersion })}
     <main class="shell page-body" data-page-body>
-      ${errorsBlock}
       <div class="feed-column">
+      ${errorsBlock}
       <p class="personalized-indicator is-hidden" data-personalized-indicator>
         <svg class="personalized-indicator-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.937A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L13.5 8.5a2 2 0 0 0 1.437 1.437l6.135 1.582a.5.5 0 0 1 0 .962L14.937 14.063A2 2 0 0 0 13.5 15.5l-1.582 6.135a.5.5 0 0 1-.963 0z"/>
@@ -1315,7 +1306,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
     <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
     <script src="${escapeHtml(data.notificationsScriptUrl)}" defer></script>
   </head>
-  <body data-app-version="${escapeHtml(data.appVersion)}">
+  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sidebarSources))}">
     <header class="shell page-header notifications-header">
       <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">

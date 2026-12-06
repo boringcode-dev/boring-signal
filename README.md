@@ -484,7 +484,7 @@ Presentation-layer note:
   - `Appearance` — Theme, UI density, and layout
   - `Reading` — Article preview (including Mermaid diagrams), feed sorting (momentum), bookmarks, and AI personalization
   - `Sources` — visible built-in and custom sources
-- custom feeds are managed in the companion [`boring-signal-admin`](https://github.com/boringcode-dev/boring-signal-admin) app; a feed added there appears here as a source filter and is selected automatically when the page next loads
+- custom feeds are managed in the companion [`boring-signal-admin`](https://github.com/boringcode-dev/boring-signal-admin) app; a feed added there appears here as a source filter, hidden until it is enabled in Settings → Sources
 - tabs support click, arrow keys, Home, and End; validation jumps to `Sources` or `Reading` when that tab needs attention
 - themes are shown as a 2-column swatch grid; density and layout options sit below in 2-column rows
 - the selected theme is applied when the dialog is saved, and the settings form scrolls internally on short screens

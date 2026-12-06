@@ -31,7 +31,13 @@ function render(overrides: Partial<FeedItem> = {}): string {
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
     currentYear: 2026,
-    sidebarSources: [],
+    sidebarSources: [
+      {
+        key: "hackernews",
+        label: "Hacker News",
+        iconPath: "/static/source-icons/hackernews.svg",
+      },
+    ],
     appScriptUrl: "/static/app.js",
   });
 }
@@ -47,11 +53,14 @@ describe("buildItemJsonLd", () => {
   it("renders the shared sidebar navigation and header actions", () => {
     const html = render();
     expect(html).toContain('class="controls-row sidebar-only"');
-    expect(html).toContain('id="sidebar-search"');
+    expect(html).toContain('id="signal-search"');
     expect(html).toContain('data-refresh-button');
     expect(html).toContain('data-source-config-dialog');
     expect(html).toContain('src="/static/app.js"');
     expect(html).toContain('class="sidebar-footer"');
+    expect(html).toContain(
+      'data-source-registry="[{&quot;key&quot;:&quot;hackernews&quot;',
+    );
   });
 
   it("describes Hacker News items as discussions", () => {

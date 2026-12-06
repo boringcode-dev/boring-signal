@@ -9,6 +9,8 @@
   const trustedTypesPolicy = (() => {
     try {
       if (typeof window.trustedTypes?.createPolicy !== "function") return null;
+      // Every page loads app.js before any other script, so it owns the
+      // "signal" policy; notifications.js uses its own allowlisted name.
       return window.trustedTypes.createPolicy("signal", {
         createHTML: (html) => html,
         createScriptURL: (url) => url,
@@ -81,6 +83,8 @@
     ];
   }
   const filterNav = document.querySelector("[data-filter-nav]");
+  const sidebarNav = document.querySelector("[data-sidebar-nav]");
+  let sidebarSavedLink = null;
   const filterCluster = document.querySelector(".filter-cluster");
   const filterOverflowButton = document.createElement("button");
   filterOverflowButton.className = "filter-overflow";
@@ -314,12 +318,6 @@
   const sidebarSearchButton = document.querySelector(
     "[data-sidebar-search-toggle]",
   );
-  const sidebarSearchCloseButton = document.querySelector(
-    "[data-sidebar-search-close]",
-  );
-  const sidebarSearchForm = document.querySelector("[data-sidebar-search-form]");
-  const sidebarSearchInput =
-    sidebarSearchForm?.querySelector(".search-input") ?? null;
   const searchForm = document.querySelector("[data-search-form]");
   const searchInput = document.querySelector("[data-search-input]");
   const searchSourceInput = document.querySelector("[data-search-source]");
@@ -1946,9 +1944,9 @@
   sidebarToggleButton.type = "button";
   sidebarToggleButton.setAttribute("aria-expanded", "true");
   // The common panel-left icon (rectangle, divider, chevron) marks the
-  // collapse control; the chevron flips to expand when collapsed.
+  // collapse control; CSS mirrors the chevron when the rail is collapsed.
   sidebarToggleButton.innerHTML = trustedHtml(
-    '<svg class="theme-icon sidebar-toggle-collapse" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 9.5-3 2.5 3 2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="theme-icon sidebar-toggle-expand" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m14 9.5 3 2.5-3 2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>',
+    '<svg class="theme-icon sidebar-toggle-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" fill="none" stroke="currentColor" stroke-width="1.8"/><path class="sidebar-toggle-chevron" d="m16 9.5-3 2.5 3 2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>',
   );
   const sidebarToggleAnchor = document.querySelector(".header-top .brand");
   if (sidebarToggleAnchor) {
@@ -2026,7 +2024,38 @@
     }
   }
 
+  // The subpages render the sidebar links server-side; the device's source
+  // selection and Saved state live only on the client, so keep them in sync.
+  function renderSidebarNav() {
+    if (!sidebarNav) return;
+    const selected = new Set(selectedSources);
+    sidebarNav.querySelectorAll("[data-sidebar-source]").forEach((link) => {
+      const key = link.dataset.sidebarSource || "";
+      link.classList.toggle("is-hidden", !selected.has(key));
+    });
+    if (!bookmarksEnabled) {
+      sidebarSavedLink?.remove();
+      sidebarSavedLink = null;
+      return;
+    }
+    if (!sidebarSavedLink) {
+      sidebarSavedLink = document.createElement("a");
+      sidebarSavedLink.className = "filter-button filter-button--saved";
+      sidebarSavedLink.href = "/?view=saved";
+      sidebarNav.append(sidebarSavedLink);
+    }
+    const count = bookmarks.length;
+    const label =
+      count > 0 ? `Saved articles, ${count} saved` : "Saved articles";
+    sidebarSavedLink.setAttribute("aria-label", label);
+    sidebarSavedLink.setAttribute("title", label);
+    sidebarSavedLink.innerHTML = trustedHtml(
+      `<span class="filter-icon-wrap">${bookmarkIcons}${count > 0 ? '<span class="filter-badge" aria-hidden="true"></span>' : ""}</span><span class="filter-label">Saved</span>`,
+    );
+  }
+
   function renderFilters() {
+    renderSidebarNav();
     if (!filterNav) return;
     const keys = visibleFilterKeys();
     const feedCount = keys.filter(
@@ -2755,13 +2784,6 @@
       const toggleLabel = isVisible ? "Close search" : "Search feed";
       searchToggle.setAttribute("aria-label", toggleLabel);
       searchToggle.setAttribute("title", toggleLabel);
-    }
-    if (sidebarSearchForm) {
-      sidebarSearchForm.classList.toggle("is-open", isVisible);
-      sidebarSearchForm.setAttribute("aria-hidden", String(!isVisible));
-      if (sidebarSearchInput) {
-        sidebarSearchInput.disabled = !isVisible;
-      }
     }
     if (sidebarSearchButton) {
       sidebarSearchButton.setAttribute("aria-expanded", String(isVisible));
@@ -4657,7 +4679,12 @@
 
   async function refetchCurrentViewAfterReconnect() {
     syncConnectivityState();
-    if (!browserOnline || refreshInFlight || reconnectRefetchInFlight) {
+    if (
+      !cardsGrid ||
+      !browserOnline ||
+      refreshInFlight ||
+      reconnectRefetchInFlight
+    ) {
       return false;
     }
     reconnectRefetchInFlight = true;
@@ -5073,21 +5100,24 @@
     renderNotificationDot();
     syncSyncControls();
     const previousFilter = activeFilter;
-    ensureActiveFilterIsVisible();
+    if (cardsGrid) {
+      ensureActiveFilterIsVisible();
+    }
     renderFilters();
     renderSearch();
-    if (activeFilter !== previousFilter) updateURL();
+    if (cardsGrid && activeFilter !== previousFilter) updateURL();
     applyVisitedLinkState();
     applyBookmarkState();
     if (activeFilter === "saved") {
       renderSavedFeed({ query: activeQuery });
     }
     if (
-      sourcesChanged ||
-      interestsChanged ||
-      personalizationChanged ||
-      momentumSortChanged ||
-      activeFilter !== previousFilter
+      cardsGrid &&
+      (sourcesChanged ||
+        interestsChanged ||
+        personalizationChanged ||
+        momentumSortChanged ||
+        activeFilter !== previousFilter)
     ) {
       if (browserOnline) {
         refetchCurrentView({ loadingMessage: "Applying synced settings…" }).catch(
@@ -6014,34 +6044,15 @@
       ignoreNextEmptySearchInput = false;
       searchOpen = true;
       renderSearch();
-      (sidebarSearchInput || searchInput)?.focus();
-    });
-  }
-
-  // The sidebar-only form (notifications/status/item pages) has no feed
-  // results to clear; closing it just empties the field.
-  if (sidebarSearchCloseButton) {
-    sidebarSearchCloseButton.addEventListener("click", () => {
-      if (sidebarSearchInput) sidebarSearchInput.value = "";
-      searchOpen = false;
-      renderSearch();
-      sidebarSearchButton?.focus();
-    });
-  }
-
-  if (sidebarSearchInput) {
-    sidebarSearchInput.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      sidebarSearchInput.value = "";
-      searchOpen = false;
-      renderSearch();
-      sidebarSearchButton?.focus();
+      searchInput?.focus();
     });
   }
 
   if (searchForm) {
     searchForm.addEventListener("submit", async (event) => {
+      // Subpages render the same field for the shared sidebar but have no
+      // feed to filter; let the native GET submit take the user to the feed.
+      if (!cardsGrid) return;
       event.preventDefault();
       try {
         await applySearch(currentSearchInputValue(), {
@@ -6062,6 +6073,9 @@
 
   if (searchInput) {
     searchInput.addEventListener("input", () => {
+      // The live search runs only on the feed page; elsewhere the field is a
+      // plain GET form that submits to it.
+      if (!cardsGrid) return;
       if (ignoreNextEmptySearchInput && currentSearchInputValue() === "") {
         ignoreNextEmptySearchInput = false;
         return;
@@ -6237,7 +6251,9 @@
   }
 
   function openSearchFromKeyboard() {
-    if (!searchInput) return;
+    // The field is always on screen with the feed; on subpages it exists only
+    // inside the rendered sidebar.
+    if (!searchInput || (!cardsGrid && !layoutUsesSidebar())) return;
     searchOpen = true;
     renderSearch();
     focusSearchInput();
@@ -6547,17 +6563,22 @@
   updatePreviewNavigation();
   localizeBriefDates();
   void refreshArchivedUrls();
-  const shouldBootstrapRefetch =
-    activeFilter === "saved" ||
-    activeSort === "momentum" ||
-    shouldShowPersonalized() ||
-    (activeFilter === "all"
-      ? selectedSources.length !== availableSourceKeys().length
-      : !selectedSources.includes(activeFilter));
-  const filterBeforeVisibility = activeFilter;
-  ensureActiveFilterIsVisible();
-  if (activeFilter !== filterBeforeVisibility) {
-    updateURL();
+  // Feed-specific bootstrap only applies where a feed is rendered; the
+  // notifications, status, and item pages load app.js for the shared chrome.
+  let shouldBootstrapRefetch = false;
+  if (cardsGrid) {
+    shouldBootstrapRefetch =
+      activeFilter === "saved" ||
+      activeSort === "momentum" ||
+      shouldShowPersonalized() ||
+      (activeFilter === "all"
+        ? selectedSources.length !== availableSourceKeys().length
+        : !selectedSources.includes(activeFilter));
+    const filterBeforeVisibility = activeFilter;
+    ensureActiveFilterIsVisible();
+    if (activeFilter !== filterBeforeVisibility) {
+      updateURL();
+    }
   }
   renderFilters();
   renderSearch();

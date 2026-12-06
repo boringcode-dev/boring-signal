@@ -434,10 +434,6 @@ button {
   border-radius: 999px;
 }
 
-.sidebar-toggle-expand {
-  display: none;
-}
-
 /* The sidebar's Search row sits above For You and swaps itself for the
    field plus a close icon; it only exists in the sidebar layout. */
 .search-cluster .sidebar-search-trigger {
@@ -450,16 +446,14 @@ button {
   flex: 0 0 auto;
 }
 
-.search-cluster .sidebar-search-close-button {
-  display: none;
+/* One panel-left glyph; the chevron mirrors when the rail is collapsed. */
+.sidebar-toggle-chevron {
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
-:root[data-sidebar-collapsed='true'] .sidebar-toggle-collapse {
-  display: none;
-}
-
-:root[data-sidebar-collapsed='true'] .sidebar-toggle-expand {
-  display: block;
+:root[data-sidebar-collapsed='true'] .sidebar-toggle-chevron {
+  transform: scaleX(-1);
 }
 
 .filter-cluster {
@@ -951,10 +945,6 @@ button {
 }
 
 .search-icon-close {
-  display: none;
-}
-
-.search-inline-icon {
   display: none;
 }
 
@@ -3914,6 +3904,7 @@ body.is-dialog-open {
     width: auto;
     max-width: none;
     height: 100vh;
+    height: 100dvh;
     margin: 0;
     padding: max(1rem, env(safe-area-inset-top)) 0.9rem
       max(0.9rem, env(safe-area-inset-bottom));
@@ -4137,10 +4128,7 @@ body.is-dialog-open {
 
   :root[data-ui-layout='sidebar']
     .search-cluster:has(.search-form.is-open)
-    .search-toggle,
-  :root[data-ui-layout='sidebar']
-    .search-cluster:has(.search-form.is-open)
-    .sidebar-search-close-button {
+    .search-toggle {
     display: inline-flex;
     margin-left: 0.45rem;
   }
@@ -4270,9 +4258,7 @@ body.is-dialog-open {
   :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .search-form,
   :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
     .search-cluster
-    .search-toggle,
-  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
-    .sidebar-search-close-button {
+    .search-toggle {
     display: none;
   }
 

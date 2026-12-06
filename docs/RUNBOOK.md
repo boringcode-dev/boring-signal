@@ -443,10 +443,10 @@ The target end state is enforcement; keeping report-only in `wrangler.toml` is o
 `SIGNAL_TRUSTED_TYPES_REPORT_ONLY` (default `"true"`) adds a second report-only policy:
 
 ```
-require-trusted-types-for 'script'; trusted-types signal dompurify 'allow-duplicates'
+require-trusted-types-for 'script'; trusted-types signal signal-notifications dompurify 'allow-duplicates'
 ```
 
-First-party DOM sinks in `app.js`/`notifications.js` route every `innerHTML`/`insertAdjacentHTML`/script-URL assignment through the `signal` Trusted Types policy, and DOMPurify creates its allowed `dompurify` policy. **Do not enforce `require-trusted-types-for` yet**: the vendored Mermaid ESM bundle (`mermaid-esm/entry.js`, 11.17.2) still assigns strings to `innerHTML` internally. Those are the remaining reports when a diagram renders; they are expected and are the concrete blocker for enforcement. Revisit after upgrading or replacing Mermaid, then move the directive into the enforcing policy and remove the report-only header.
+First-party DOM sinks route every `innerHTML`/`insertAdjacentHTML`/script-URL assignment through a Trusted Types policy: `app.js` owns `signal`, the notifications page's own script owns `signal-notifications` (both files load on that page), and DOMPurify creates its allowed `dompurify` policy. **Do not enforce `require-trusted-types-for` yet**: the vendored Mermaid ESM bundle (`mermaid-esm/entry.js`, 11.17.2) still assigns strings to `innerHTML` internally. Those are the remaining reports when a diagram renders; they are expected and are the concrete blocker for enforcement. Revisit after upgrading or replacing Mermaid, then move the directive into the enforcing policy and remove the report-only header.
 
 ## Edge rate limiting and WAF
 

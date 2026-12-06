@@ -123,7 +123,7 @@ import {
   refreshSourceGuarded,
 } from "./refreshRunner.ts";
 import { loadSourceRegistry } from "./registry.ts";
-import { sourceIconPath } from "./sourceIcons.ts";
+import { sourceIconPath, toSidebarSources } from "./sourceIcons.ts";
 import {
   FEED_FALLBACK_ICON,
   handleFeedIconRequest,
@@ -863,11 +863,7 @@ async function handleItemPage(
     inlineCss,
     themeInitScript,
     currentYear: new Date().getUTCFullYear(),
-    sidebarSources: sources.map((entry) => ({
-      key: entry.key(),
-      label: entry.label(),
-      iconPath: sourceIconPath(entry) ?? FEED_FALLBACK_ICON,
-    })),
+    sidebarSources: toSidebarSources(sources),
     appScriptUrl,
     notificationsHref: digestEnabled(env) ? "/notifications" : undefined,
   });
@@ -1823,11 +1819,7 @@ async function handleNotifications(
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
   const stamp = await repo.latestDigestId();
-  const sidebarSources = sources.map((source) => ({
-    key: source.key(),
-    label: source.label(),
-    iconPath: sourceIconPath(source) ?? FEED_FALLBACK_ICON,
-  }));
+  const sidebarSources = toSidebarSources(sources);
   const cacheRequest = notificationsCacheRequest(
     typeFilter,
     offset,

@@ -198,7 +198,7 @@ export function renderStatusPage(data: StatusPageData): string {
     <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
     <script src="/static/status.js?v=2" defer></script>
   </head>
-  <body data-app-version="${escapeHtml(data.appVersion)}">
+  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sidebarSources))}">
     <header class="shell page-header status-header">
       <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">
