@@ -417,6 +417,8 @@ describe("renderNotificationsPage", () => {
     expect(html).toContain('data-refresh-button');
     expect(html).toContain('data-source-config-dialog');
     expect(html).toContain('src="/static/app.js"');
+    expect(html).toContain('data-sidebar-search-toggle');
+    expect(html).toContain('data-sidebar-search-form');
   });
 
   it("lists briefings newest first with the newest one open", () => {

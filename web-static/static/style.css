@@ -431,11 +431,29 @@ button {
 .header-top .sidebar-toggle {
   display: none;
   border: 1px solid var(--border);
-  border-radius: 0.55rem;
+  border-radius: 999px;
 }
 
 .sidebar-toggle-expand {
   display: none;
+}
+
+/* The sidebar search action shows and hides the search row; like the top
+   bar's toggle it flips to a close icon while the field is open. */
+.header-actions .sidebar-search-button {
+  display: none;
+}
+
+.sidebar-search-close {
+  display: none;
+}
+
+.sidebar-search-button[aria-expanded='true'] .sidebar-search-icon {
+  display: none;
+}
+
+.sidebar-search-button[aria-expanded='true'] .sidebar-search-close {
+  display: block;
 }
 
 :root[data-sidebar-collapsed='true'] .sidebar-toggle-collapse {
@@ -766,7 +784,8 @@ button {
 
 /* Keep the trigger in the active chip style while its dropdown is open. */
 .filter-overflow[aria-expanded='true'],
-.notifications-button[aria-expanded='true'] {
+.notifications-button[aria-expanded='true'],
+.sidebar-search-button[aria-expanded='true'] {
   color: var(--accent);
   background: var(--accent-soft);
 }
@@ -938,20 +957,6 @@ button {
 
 .search-inline-icon {
   display: none;
-}
-
-/* The server-rendered sidebar search (notifications/status) has no client
-   script, so a reset button stands in for the feed page's clear control and
-   appears only while the field has a value. */
-.sidebar-search-clear {
-  display: none;
-  flex: 0 0 auto;
-}
-
-.controls-row.sidebar-only
-  .search-cluster:has(.search-input:not(:placeholder-shown))
-  .sidebar-search-clear {
-  display: inline-flex;
 }
 
 .search-toggle.is-active .search-icon-search {
@@ -4064,8 +4069,8 @@ body.is-dialog-open {
     min-height: 0;
   }
 
-  /* Search sits above the feed list and stays visible: the sidebar has room,
-     and hiding it behind a toggle pushed it below a long feed list. */
+  /* Search opens from the action row and collapses when closed, matching
+     the top bar's toggle behaviour. */
   :root[data-ui-layout='sidebar'] .search-cluster {
     order: -1;
     flex: 0 0 auto;
@@ -4078,14 +4083,30 @@ body.is-dialog-open {
     flex: 1 1 auto;
     width: 100%;
     max-width: none;
-    opacity: 1;
-    pointer-events: auto;
+    max-height: 0;
+    opacity: 0;
+    visibility: hidden;
+    overflow: hidden;
+    pointer-events: none;
+    transition:
+      max-height 180ms ease,
+      opacity 180ms ease,
+      visibility 0s linear 180ms;
   }
 
-  /* The clear button only appears while the sidebar search has a value. */
-  :root[data-ui-layout='sidebar']
-    .search-cluster:has(.search-input:placeholder-shown)
-    .search-toggle {
+  :root[data-ui-layout='sidebar'] .search-form.is-open {
+    max-height: 3.4rem;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      max-height 180ms ease,
+      opacity 180ms ease;
+  }
+
+  /* The sidebar uses its action-row button as the close/clear control, so
+     the in-row top-bar toggle is redundant here. */
+  :root[data-ui-layout='sidebar'] .search-toggle {
     display: none;
   }
 
@@ -4171,6 +4192,10 @@ body.is-dialog-open {
   }
 
   :root[data-ui-layout='sidebar'] .sidebar-toggle {
+    display: inline-flex;
+  }
+
+  :root[data-ui-layout='sidebar'] .sidebar-search-button {
     display: inline-flex;
   }
 

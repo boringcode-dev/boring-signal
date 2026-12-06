@@ -189,19 +189,13 @@ export function renderSidebarControls(sources: SidebarSourceLink[]): string {
           </nav>
         </div>
         <div class="search-cluster">
-          <form class="search-form is-open" role="search" method="get" action="/">
+          <form class="search-form" role="search" method="get" action="/" data-sidebar-search-form>
             <label class="sr-only" for="sidebar-search">Search feed</label>
             <svg class="search-inline-icon" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
               <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
             </svg>
             <input id="sidebar-search" class="search-input" type="search" name="q" value="" placeholder="Search title, summary, author, host" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" />
-            <button class="icon-button sidebar-search-clear" type="reset" aria-label="Clear search" title="Clear search">
-              <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
-                <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
-              </svg>
-            </button>
           </form>
         </div>
       </div>`;
@@ -417,6 +411,16 @@ export function renderHeaderActions({
               <path d="M4 17h10" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
               <path d="M18 17h2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
               <circle cx="16" cy="17" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/>
+            </svg>
+          </button>
+          <button class="icon-button sidebar-search-button" type="button" data-sidebar-search-toggle aria-label="Search feed" title="Search feed" aria-expanded="false">
+            <svg class="theme-icon sidebar-search-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
+            <svg class="theme-icon sidebar-search-close" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
             </svg>
           </button>
         </div>`;
