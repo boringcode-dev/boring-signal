@@ -426,6 +426,24 @@ button {
   display: none;
 }
 
+/* The sidebar collapse toggle is injected by app.js and only exists when the
+   sidebar layout is rendered. Its icon flips with the persisted state. */
+.header-actions .sidebar-toggle {
+  display: none;
+}
+
+.sidebar-toggle-expand {
+  display: none;
+}
+
+:root[data-sidebar-collapsed='true'] .sidebar-toggle-collapse {
+  display: none;
+}
+
+:root[data-sidebar-collapsed='true'] .sidebar-toggle-expand {
+  display: block;
+}
+
 .filter-cluster {
   position: relative;
   display: inline-flex;
@@ -4026,7 +4044,7 @@ body.is-dialog-open {
   :root[data-ui-layout='sidebar'] .notifications-menu {
     left: 0;
     right: auto;
-    width: min(22rem, calc(100vw - 16rem));
+    width: min(22rem, calc(100vw - var(--sidebar-width)));
   }
 
   :root[data-ui-layout='sidebar'] .controls-row {
@@ -4143,6 +4161,82 @@ body.is-dialog-open {
   :root[data-ui-layout='sidebar'] .filter-button--for-you {
     gap: 0.6rem;
   }
+
+  :root[data-ui-layout='sidebar'] .sidebar-toggle {
+    display: inline-flex;
+  }
+
+  /* Collapsed sidebar: an icon rail driven by --sidebar-width, so the page
+     body, preview width, and dropdown anchoring follow automatically. */
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] {
+    --sidebar-width: 3.5rem;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .page-header {
+    align-items: center;
+    gap: 0.5rem;
+    padding-left: 0.35rem;
+    padding-right: 0.35rem;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .header-top {
+    align-items: center;
+    padding-bottom: 0.35rem;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .brand span {
+    display: none;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    .header-actions {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .controls-row {
+    flex: 1 1 auto;
+    align-items: center;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    .search-cluster {
+    display: none;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    .filter-cluster {
+    align-items: center;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .segmented {
+    align-items: center;
+    width: 100%;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .filter-button,
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    .filter-button--icon,
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    .filter-button--saved {
+    justify-content: center;
+    width: 2.25rem;
+    min-width: 2.25rem;
+    padding: 0.4rem 0;
+    gap: 0;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    .filter-button
+    .filter-label {
+    display: none;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    .sidebar-footer {
+    display: none;
+  }
 }
 
 /* Phones in landscape (and narrow landscape windows) cannot fit the 65/35
@@ -4185,7 +4279,9 @@ body.is-dialog-open {
 }
 
 @media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
-  body.is-preview-open .pill-button {
+  /* Compacting the top bar while the preview is open; the sidebar layout
+     keeps its labeled controls on this breakpoint. */
+  :root:not([data-ui-layout='sidebar']) body.is-preview-open .pill-button {
     justify-content: center;
     width: var(--control-height);
     min-width: var(--control-height);
@@ -4193,18 +4289,23 @@ body.is-dialog-open {
     gap: 0;
   }
 
-  body.is-preview-open .pill-button > span {
+  :root:not([data-ui-layout='sidebar']) body.is-preview-open .pill-button > span {
     display: none;
   }
 
-  body.is-preview-open .filter-button--for-you {
+  :root:not([data-ui-layout='sidebar'])
+    body.is-preview-open
+    .filter-button--for-you {
     width: var(--control-height);
     min-width: var(--control-height);
     padding: 0;
     gap: 0;
   }
 
-  body.is-preview-open .filter-button--for-you .filter-label {
+  :root:not([data-ui-layout='sidebar'])
+    body.is-preview-open
+    .filter-button--for-you
+    .filter-label {
     display: none;
   }
 

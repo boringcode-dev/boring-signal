@@ -110,6 +110,7 @@
       ? new ResizeObserver(updateFilterOverflow)
       : null;
   const controlsRow = document.querySelector("[data-controls-row]");
+  const headerActions = document.querySelector(".header-actions");
   const configOpenButton = document.querySelector("[data-source-config-open]");
   const configDialog = document.querySelector("[data-source-config-dialog]");
   const configCloseButtons = Array.from(
@@ -1978,6 +1979,46 @@
       persistUILayout();
     }
   }
+
+  // Sidebar collapse (icon rail). Device-local like the keyboard shortcuts;
+  // theme-init.js applies the stored state before paint.
+  const sidebarCollapsedStorageKey = `${STORAGE_PREFIX}sidebarCollapsed`;
+  const sidebarToggleButton = document.createElement("button");
+  sidebarToggleButton.className = "icon-button sidebar-toggle";
+  sidebarToggleButton.type = "button";
+  sidebarToggleButton.setAttribute("aria-expanded", "true");
+  sidebarToggleButton.innerHTML = trustedHtml(
+    '<svg class="theme-icon sidebar-toggle-collapse" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 6.5L8 12l5.5 5.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M18 6.5L12.5 12l5.5 5.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="theme-icon sidebar-toggle-expand" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 6.5L16 12l-5.5 5.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M6 6.5L11.5 12 6 17.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>',
+  );
+  headerActions?.prepend(sidebarToggleButton);
+
+  function syncSidebarToggle() {
+    const collapsed = root.dataset.sidebarCollapsed === "true";
+    sidebarToggleButton.setAttribute("aria-expanded", String(!collapsed));
+    const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    sidebarToggleButton.setAttribute("aria-label", label);
+    sidebarToggleButton.setAttribute("title", label);
+  }
+
+  sidebarToggleButton.addEventListener("click", () => {
+    const collapsed = root.dataset.sidebarCollapsed === "true";
+    if (collapsed) {
+      root.removeAttribute("data-sidebar-collapsed");
+    } else {
+      root.dataset.sidebarCollapsed = "true";
+    }
+    try {
+      if (collapsed) {
+        localStorage.removeItem(sidebarCollapsedStorageKey);
+      } else {
+        localStorage.setItem(sidebarCollapsedStorageKey, "true");
+      }
+    } catch {
+      // Storage being unavailable only loses the state across reloads.
+    }
+    syncSidebarToggle();
+  });
+  syncSidebarToggle();
 
   function shouldRestrictAllSources() {
     return (
