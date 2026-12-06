@@ -71,7 +71,7 @@ describe("buildContentSecurityPolicy", () => {
 describe("buildTrustedTypesCsp", () => {
   it("requires Trusted Types and allowlists the first-party + DOMPurify policies", () => {
     expect(buildTrustedTypesCsp()).toBe(
-      "require-trusted-types-for 'script'; trusted-types signal dompurify 'allow-duplicates'",
+      "require-trusted-types-for 'script'; trusted-types signal signal-notifications dompurify 'allow-duplicates'",
     );
   });
 });

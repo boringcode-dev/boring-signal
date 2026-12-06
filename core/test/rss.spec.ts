@@ -120,6 +120,31 @@ describe("parseFeedDocument (RSS 2.0)", () => {
     expect(parsed.items[49]!.title).toBe("Post 49");
   });
 
+  it("treats a channel link that points at the feed document as no site link", () => {
+    const parsed = parseFeedDocument(
+      `<rss version="2.0"><channel><title>Mirror</title>
+        <link>https://raw.githubusercontent.com/someone/mirror/main/feed.xml</link>
+        <item><title>One</title><link>https://www.example.com/one</link></item>
+        <item><title>Two</title><link>https://www.example.com/two</link></item>
+      </channel></rss>`,
+      "feed:1",
+      "https://someone.github.io/mirror/feed.xml",
+    );
+    expect(parsed.siteUrl).toBe("https://www.example.com");
+  });
+
+  it("keeps a real site link even when items link elsewhere", () => {
+    const parsed = parseFeedDocument(
+      `<rss version="2.0"><channel><title>Aggregator</title>
+        <link>https://news.example.com/</link>
+        <item><title>One</title><link>https://other.example.org/one</link></item>
+      </channel></rss>`,
+      "feed:1",
+      "https://news.example.com/rss",
+    );
+    expect(parsed.siteUrl).toBe("https://news.example.com/");
+  });
+
   it("rejects documents that are neither RSS nor Atom", () => {
     expect(() =>
       parseFeedDocument(

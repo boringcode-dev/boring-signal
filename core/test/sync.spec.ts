@@ -46,6 +46,7 @@ function blob(overrides: Partial<SyncBlob> = {}): SyncBlob {
     preferences: {
       theme: "system",
       density: "current",
+      layout: "top",
       sources: ["hackernews", "github", "huggingface"],
       aiPersonalizationEnabled: false,
       articlePreviewEnabled: false,
@@ -111,6 +112,7 @@ describe("normalizeSyncBlob", () => {
     expect(normalized!.preferences).toEqual({
       theme: "system",
       density: "compact",
+      layout: "top",
       sources: ["github"],
       aiPersonalizationEnabled: false,
       articlePreviewEnabled: false,
@@ -131,6 +133,22 @@ describe("normalizeSyncBlob", () => {
       normalizeSyncBlob({ version: 1, preferences: {} })!.preferences
         .momentumSortEnabled,
     ).toBe(false);
+  });
+
+  it("normalizes the layout preference", () => {
+    expect(
+      normalizeSyncBlob({
+        version: 1,
+        preferences: { layout: "sidebar" },
+      })!.preferences.layout,
+    ).toBe("sidebar");
+    expect(
+      normalizeSyncBlob({ version: 1, preferences: { layout: "grid" } })!
+        .preferences.layout,
+    ).toBe("top");
+    expect(
+      normalizeSyncBlob({ version: 1, preferences: {} })!.preferences.layout,
+    ).toBe("top");
   });
 
   it("treats an empty source selection as every source", () => {

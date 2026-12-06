@@ -123,7 +123,7 @@ import {
   refreshSourceGuarded,
 } from "./refreshRunner.ts";
 import { loadSourceRegistry } from "./registry.ts";
-import { sourceIconPath } from "./sourceIcons.ts";
+import { sourceIconPath, toSidebarSources } from "./sourceIcons.ts";
 import {
   FEED_FALLBACK_ICON,
   handleFeedIconRequest,
@@ -399,7 +399,7 @@ async function routeRequest(
     return handleItemPage(url, env, repo, await getSources(), itemRoute);
   }
   if (url.pathname === "/notifications") {
-    return handleNotifications(url, env, repo);
+    return handleNotifications(url, env, repo, await getSources());
   }
   if (url.pathname === "/notifications/list") {
     return handleNotificationsList(url, env, repo);
@@ -424,6 +424,7 @@ async function routeRequest(
       repo,
       sources: await getSources(),
       loadAsset: (path) => loadInlineAsset(env, path),
+      appScriptUrl: await resolveAssetUrl(env, "/static/app.js"),
     });
   }
   if (url.pathname === "/api/items") {
@@ -848,9 +849,10 @@ async function handleItemPage(
   const item = await repo.findItemByKey(route.source, route.externalId);
   if (!item) return new Response("not found", { status: 404 });
 
-  const [inlineCss, themeInitScript] = await Promise.all([
+  const [inlineCss, themeInitScript, appScriptUrl] = await Promise.all([
     loadInlineAsset(env, "/static/style.css"),
     loadInlineAsset(env, "/static/theme-init.js"),
+    resolveAssetUrl(env, "/static/app.js"),
   ]);
   const html = renderItemPage({
     item,
@@ -861,6 +863,9 @@ async function handleItemPage(
     inlineCss,
     themeInitScript,
     currentYear: new Date().getUTCFullYear(),
+    sidebarSources: toSidebarSources(sources),
+    appScriptUrl,
+    notificationsHref: digestEnabled(env) ? "/notifications" : undefined,
   });
   return new Response(html, {
     headers: {
@@ -1805,6 +1810,7 @@ async function handleNotifications(
   url: URL,
   env: Env,
   repo: D1Repository,
+  sources: Source[],
 ): Promise<Response> {
   if (!digestEnabled(env)) return new Response("not found", { status: 404 });
 
@@ -1813,11 +1819,13 @@ async function handleNotifications(
   const appVersion = currentAppVersion(env);
   const cacheEnabled = appVersion !== "dev";
   const stamp = await repo.latestDigestId();
+  const sidebarSources = toSidebarSources(sources);
   const cacheRequest = notificationsCacheRequest(
     typeFilter,
     offset,
     stamp,
     appVersion,
+    sidebarSources.map((source) => source.key).join(","),
   );
   if (cacheEnabled) {
     const cached = await readEdgeCache(cacheRequest);
@@ -1825,11 +1833,12 @@ async function handleNotifications(
   }
 
   const { entries, hasOlder } = await loadNotificationEntries(repo, offset);
-  const [inlineCss, themeInitScript, notificationsScriptUrl] =
+  const [inlineCss, themeInitScript, notificationsScriptUrl, appScriptUrl] =
     await Promise.all([
       loadInlineAsset(env, "/static/style.css"),
       loadInlineAsset(env, "/static/theme-init.js"),
       resolveAssetUrl(env, "/static/notifications.js"),
+      resolveAssetUrl(env, "/static/app.js"),
     ]);
   const { nonce, cspHeaders } = await htmlSecurityHeaders(env, themeInitScript);
   const html = renderNotificationsPage({
@@ -1838,12 +1847,14 @@ async function handleNotifications(
     pageSize: NOTIFICATIONS_PAGE_SIZE,
     hasOlder,
     typeFilter,
+    sidebarSources,
     currentYear: new Date().getUTCFullYear(),
     canonicalUrl: `${url.origin}${url.pathname}${url.search}`,
     appVersion,
     inlineCss,
     themeInitScript,
     notificationsScriptUrl,
+    appScriptUrl,
     nonce,
   });
   const clientHeaders = withHeaders(cspHeaders, {
@@ -1871,8 +1882,9 @@ function notificationsCacheRequest(
   offset: number,
   stamp: number,
   appVersion: string,
+  sourceStamp: string,
 ): Request {
-  const raw = `notifications:v2:${typeFilter}|${offset}|${stamp}|${appVersion}`;
+  const raw = `notifications:v2:${typeFilter}|${offset}|${stamp}|${appVersion}|${sourceStamp}`;
   const url = `https://signal-internal.invalid/notifications-page-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }

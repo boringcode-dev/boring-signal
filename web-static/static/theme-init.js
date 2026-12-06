@@ -30,6 +30,16 @@
     if (density === "compact") {
       document.documentElement.dataset.uiDensity = "compact";
     }
+
+    const layout = localStorage.getItem("signal.uiLayout");
+    if (layout === "sidebar") {
+      document.documentElement.dataset.uiLayout = "sidebar";
+    }
+
+    // Applied before paint so a collapsed sidebar never flashes expanded.
+    if (localStorage.getItem("signal.sidebarCollapsed") === "true") {
+      document.documentElement.dataset.sidebarCollapsed = "true";
+    }
   } catch {
     // localStorage can be unavailable in private or restricted contexts.
   }

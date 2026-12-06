@@ -4,12 +4,13 @@
 // timestamp across devices).
 (() => {
   // Trusted Types policy for the server-rendered fragment appended below.
-  // Same pattern (and same policy name) as app.js; pages load one of the two
-  // files, and the CSP allowlists "signal" for when enforcement is flipped.
+  // app.js loads on this page too and already owns the "signal" policy, so
+  // this file uses its own CSP-allowlisted name instead of colliding with it.
   const trustedTypesPolicy = (() => {
     try {
-      if (typeof window.trustedTypes?.createPolicy !== "function") return null;
-      return window.trustedTypes.createPolicy("signal", {
+      const factory = window.trustedTypes;
+      if (typeof factory?.createPolicy !== "function") return null;
+      return factory.createPolicy("signal-notifications", {
         createHTML: (html) => html,
       });
     } catch {

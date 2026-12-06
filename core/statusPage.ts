@@ -5,17 +5,29 @@
 
 import type { SourceHealth } from "./health.ts";
 import { HEALTH_MS_PER_HOUR, HEALTH_MS_PER_MINUTE } from "./health.ts";
-import { escapeHtml } from "./render.ts";
+import {
+  escapeHtml,
+  renderAppDialogs,
+  renderHeaderActions,
+  renderSidebarControls,
+  renderSidebarFooter,
+  type SidebarSourceLink,
+} from "./render.ts";
 
 export interface StatusPageData {
   health: SourceHealth[];
   checkedAtIso: string;
   alertFailureThreshold: number;
+  sidebarSources: SidebarSourceLink[];
   currentYear: number;
   canonicalUrl: string;
   appVersion: string;
   inlineCss: string;
   themeInitScript: string;
+  /** Content-hashed /static/app.js; wires the shared header actions. */
+  appScriptUrl: string;
+  /** Present when the digest feature is enabled; drives the bell. */
+  notificationsHref?: string;
 }
 
 const STATE_LABELS: Record<SourceHealth["state"], string> = {
@@ -183,10 +195,12 @@ export function renderStatusPage(data: StatusPageData): string {
     <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=8" />
     <script>${data.themeInitScript}</script>
     <style>${data.inlineCss}</style>
+    <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
     <script src="/static/status.js?v=2" defer></script>
   </head>
-  <body data-app-version="${escapeHtml(data.appVersion)}">
+  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sidebarSources))}">
     <header class="shell page-header status-header">
+      <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">
         <h1 class="brand"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></h1>
         <a class="pill-button status-back" href="/">
@@ -196,8 +210,12 @@ export function renderStatusPage(data: StatusPageData): string {
           </svg>
           <span>Back to feed</span>
         </a>
+        ${renderHeaderActions({ notificationsHref: data.notificationsHref })}
       </div>
+      ${renderSidebarControls(data.sidebarSources)}
+      ${renderSidebarFooter(data.currentYear, { includeStatusLink: false })}
     </header>
+    ${renderAppDialogs({ sources: data.sidebarSources, appVersion: data.appVersion })}
     <main class="shell page-body status-body">
       <section class="status-panel" aria-labelledby="status-title">
         <div class="status-heading">
@@ -208,8 +226,7 @@ export function renderStatusPage(data: StatusPageData): string {
         ${sourcesBlock}
       </section>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear} · signal. is a boringcode project</span></p>
-        <p><a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a></p>
       </footer>
     </main>
   </body>

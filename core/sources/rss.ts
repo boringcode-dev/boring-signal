@@ -304,7 +304,7 @@ function parseRssChannel(
     );
     if (parsed) items.push(parsed);
   }
-  return finishFeed(title, siteUrl, items);
+  return finishFeed(title, siteUrl, items, feedUrl);
 }
 
 function parseAtomFeed(
@@ -335,7 +335,7 @@ function parseAtomFeed(
     );
     if (parsed) items.push(parsed);
   }
-  return finishFeed(title, siteUrl, items);
+  return finishFeed(title, siteUrl, items, feedUrl);
 }
 
 interface RawItemFields {
@@ -384,11 +384,62 @@ function finishFeed(
   title: string,
   siteUrl: string,
   items: FeedItem[],
+  feedUrl: string,
 ): ParsedFeed {
   items.forEach((item, index) => {
     item.sourceRank = index + 1;
   });
-  return { title, siteUrl, items };
+  return { title, siteUrl: resolveSiteUrl(siteUrl, items, feedUrl), items };
+}
+
+const FEED_DOCUMENT_PATH = /\.(?:xml|rss|atom|json|opml)$/i;
+
+/**
+ * The declared site link is used unless it points at the feed document
+ * itself — some generators put their own XML URL in <link> (the community
+ * Anthropic engineering mirror does). In that case the site is the origin
+ * most item links share, so the "visit site" link and favicon lookups reach
+ * the real site instead of the feed host.
+ */
+function resolveSiteUrl(
+  siteUrl: string,
+  items: FeedItem[],
+  feedUrl: string,
+): string {
+  if (siteUrl === "") return "";
+  if (siteUrl !== feedUrl && !FEED_DOCUMENT_PATH.test(siteUrlPath(siteUrl))) {
+    return siteUrl;
+  }
+  return dominantItemOrigin(items);
+}
+
+function siteUrlPath(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return "";
+  }
+}
+
+function dominantItemOrigin(items: FeedItem[]): string {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    try {
+      const origin = new URL(item.url).origin;
+      counts.set(origin, (counts.get(origin) ?? 0) + 1);
+    } catch {
+      // Item URLs are validated when parsed; skip anything unparsable.
+    }
+  }
+  let best = "";
+  let bestCount = 0;
+  for (const [origin, count] of counts) {
+    if (count > bestCount) {
+      best = origin;
+      bestCount = count;
+    }
+  }
+  return best;
 }
 
 /** The first http(s) href among an entry's links, preferring

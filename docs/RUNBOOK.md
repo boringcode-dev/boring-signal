@@ -142,9 +142,10 @@ queued refresh message for a just-deleted feed is dead-lettered as
 `invalid_message` on the next delivery; that is expected.
 
 **Feed icons.** `/feed-icons/<id>` fetches the feed site's conventional
-favicon paths on the first request (`/favicon.ico`, then `/favicon.png`),
-stores the raster bytes in `feed_icons`
-(`0013_feed_icons.sql`, 100 KB cap), and serves them with
+favicon paths on the first request (`/favicon.ico`, then `/favicon.png`); if
+both are missing it reads the site's home page and follows the raster icons
+declared there in `<link rel="icon">`. It stores the raster bytes in
+`feed_icons` (`0013_feed_icons.sql`, 100 KB cap), and serves them with
 `Cache-Control: public, max-age=2592000, immutable` plus a matching edge-cache
 entry. SVG and non-image responses, oversized bodies, and upstream errors
 serve the bundled RSS glyph with a one-hour cache so the fetch is retried
@@ -443,10 +444,10 @@ The target end state is enforcement; keeping report-only in `wrangler.toml` is o
 `SIGNAL_TRUSTED_TYPES_REPORT_ONLY` (default `"true"`) adds a second report-only policy:
 
 ```
-require-trusted-types-for 'script'; trusted-types signal dompurify 'allow-duplicates'
+require-trusted-types-for 'script'; trusted-types signal signal-notifications dompurify 'allow-duplicates'
 ```
 
-First-party DOM sinks in `app.js`/`notifications.js` route every `innerHTML`/`insertAdjacentHTML`/script-URL assignment through the `signal` Trusted Types policy, and DOMPurify creates its allowed `dompurify` policy. **Do not enforce `require-trusted-types-for` yet**: the vendored Mermaid ESM bundle (`mermaid-esm/entry.js`, 11.17.2) still assigns strings to `innerHTML` internally. Those are the remaining reports when a diagram renders; they are expected and are the concrete blocker for enforcement. Revisit after upgrading or replacing Mermaid, then move the directive into the enforcing policy and remove the report-only header.
+First-party DOM sinks route every `innerHTML`/`insertAdjacentHTML`/script-URL assignment through a Trusted Types policy: `app.js` owns `signal`, the notifications page's own script owns `signal-notifications` (both files load on that page), and DOMPurify creates its allowed `dompurify` policy. **Do not enforce `require-trusted-types-for` yet**: the vendored Mermaid ESM bundle (`mermaid-esm/entry.js`, 11.17.2) still assigns strings to `innerHTML` internally. Those are the remaining reports when a diagram renders; they are expected and are the concrete blocker for enforcement. Revisit after upgrading or replacing Mermaid, then move the directive into the enforcing policy and remove the report-only header.
 
 ## Edge rate limiting and WAF
 

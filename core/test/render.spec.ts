@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CardView } from "../domain.ts";
+import type { CardView, ErrorView } from "../domain.ts";
 import {
   renderIndexPage,
   renderNotificationsPage,
@@ -13,10 +13,11 @@ function renderPage(
   notificationsHref?: string,
   sourceFilters: SourceFilterView[] = [],
   hasNext = false,
+  errors: ErrorView[] = [],
 ): string {
   return renderIndexPage({
     cards,
-    errors: [],
+    errors,
     sourceFilters,
     sourceRegistry: [],
     currentSource: "all",
@@ -177,6 +178,52 @@ describe("renderIndexPage", () => {
     expect(html).toContain("Hacker News — update overdue");
     expect(html).not.toContain("GitHub Trending — update overdue");
     expect(html).toContain('class="footer-link" href="/status"');
+  });
+
+  it("renders the layout choices and keeps filter labels in the markup", () => {
+    const html = renderPage([], undefined, [
+      { key: "all", label: "For You", active: true },
+      {
+        key: "github",
+        label: "GitHub Trending",
+        iconPath: "/static/source-icons/github.svg",
+        active: false,
+      },
+    ]);
+    expect(html).toContain(
+      'name="ui-layout" value="top" data-layout-option checked',
+    );
+    expect(html).toContain(
+      'name="ui-layout" value="sidebar" data-layout-option',
+    );
+    expect(html).toContain('<span class="filter-label">For You</span>');
+    expect(html).toContain(
+      '<span class="filter-label">GitHub Trending</span>',
+    );
+    expect(html).toContain('class="sidebar-footer"');
+    expect(html).not.toContain("is a boringcode project");
+  });
+
+  it("labels the header actions for the sidebar actions menu", () => {
+    const html = renderPage([], "/notifications");
+    expect(html).toContain('id="header-actions"');
+    expect(html).toContain('class="header-actions-inner"');
+    expect(html).toContain('<span class="action-label">Offline</span>');
+    expect(html).toContain('<span class="action-label">Notifications</span>');
+    expect(html).toContain('<span class="action-label">Refresh</span>');
+    expect(html).toContain('<span class="action-label">Settings</span>');
+  });
+
+  it("keeps source error banners inside the feed column", () => {
+    const html = renderPage([], undefined, [], false, [
+      { source: "hackernews", label: "Hacker News", error: "upstream timeout" },
+    ]);
+    const mainAt = html.indexOf('<main class="shell page-body"');
+    const feedColumnAt = html.indexOf('<div class="feed-column">');
+    const errorAt = html.indexOf('class="error-stack"');
+    expect(mainAt).toBeGreaterThan(-1);
+    expect(feedColumnAt).toBeGreaterThan(mainAt);
+    expect(errorAt).toBeGreaterThan(feedColumnAt);
   });
 
   it("renders cross-source chips and a collapsible duplicate list", () => {
@@ -365,18 +412,44 @@ function renderNotifications(
     pageSize: 30,
     hasOlder: false,
     typeFilter: "briefing",
+    sidebarSources: [
+      {
+        key: "github",
+        label: "GitHub Trending",
+        iconPath: "/static/source-icons/github.svg",
+      },
+    ],
     currentYear: 2026,
     canonicalUrl: "https://example.com/notifications",
     appVersion: "test",
     inlineCss: ":root{--bg:#000}",
     themeInitScript: "document.documentElement.dataset.theme='dark';",
     notificationsScriptUrl: "/static/notifications.js",
+    appScriptUrl: "/static/app.js",
     nonce: "test-nonce",
     ...overrides,
   });
 }
 
 describe("renderNotificationsPage", () => {
+  it("renders the shared sidebar feed navigation", () => {
+    const html = renderNotifications([briefingEntry({ id: 1 })]);
+    expect(html).toContain('class="controls-row sidebar-only"');
+    expect(html).toContain('href="/?source=github"');
+    expect(html).toContain('id="signal-search"');
+    expect(html).toContain('data-refresh-button');
+    expect(html).toContain('data-source-config-dialog');
+    expect(html).toContain('src="/static/app.js"');
+    expect(html).toContain('data-sidebar-search-toggle');
+    expect(html).toContain('data-search-form');
+    expect(html).toContain('data-search-toggle');
+    expect(html).toContain('data-sidebar-nav');
+    expect(html).toContain('data-sidebar-source="github"');
+    expect(html).toContain(
+      'data-source-registry="[{&quot;key&quot;:&quot;github&quot;',
+    );
+  });
+
   it("lists briefings newest first with the newest one open", () => {
     const html = renderNotifications([
       briefingEntry({ id: 2, headline: "Newest" }),

@@ -9,6 +9,8 @@
   const trustedTypesPolicy = (() => {
     try {
       if (typeof window.trustedTypes?.createPolicy !== "function") return null;
+      // Every page loads app.js before any other script, so it owns the
+      // "signal" policy; notifications.js uses its own allowlisted name.
       return window.trustedTypes.createPolicy("signal", {
         createHTML: (html) => html,
         createScriptURL: (url) => url,
@@ -81,6 +83,8 @@
     ];
   }
   const filterNav = document.querySelector("[data-filter-nav]");
+  const sidebarNav = document.querySelector("[data-sidebar-nav]");
+  let sidebarSavedLink = null;
   const filterCluster = document.querySelector(".filter-cluster");
   const filterOverflowButton = document.createElement("button");
   filterOverflowButton.className = "filter-overflow";
@@ -99,7 +103,7 @@
   const filterMenuList = document.createElement("div");
   filterMenuList.className = "filter-menu-list";
   filterMenu.appendChild(filterMenuList);
-  if (filterCluster) {
+  if (filterCluster && filterNav) {
     filterCluster.append(filterOverflowButton, filterMenu);
   }
   // Keep the observer referenced for the life of the page: an unowned
@@ -124,6 +128,9 @@
   const densityOptions = Array.from(
     document.querySelectorAll("[data-density-option]"),
   );
+  const layoutOptions = Array.from(
+    document.querySelectorAll("[data-layout-option]"),
+  );
   const themeOptions = Array.from(
     document.querySelectorAll("[data-theme-option]"),
   );
@@ -145,7 +152,9 @@
   );
   const notificationsDot = document.querySelector("[data-notification-dot]");
   const notificationsMenu = document.querySelector("[data-notifications-menu]");
-  const notificationsList = document.querySelector("[data-notifications-list]");
+  const notificationsList = document.querySelector(
+    "[data-notifications-menu-list]",
+  );
   const notificationsStatus = document.querySelector(
     "[data-notifications-status]",
   );
@@ -306,6 +315,9 @@
   const viewMoreButton = document.querySelector("[data-view-more]");
   const viewMoreLabel = document.querySelector("[data-view-more-label]");
   const searchToggle = document.querySelector("[data-search-toggle]");
+  const sidebarSearchButton = document.querySelector(
+    "[data-sidebar-search-toggle]",
+  );
   const searchForm = document.querySelector("[data-search-form]");
   const searchInput = document.querySelector("[data-search-input]");
   const searchSourceInput = document.querySelector("[data-search-source]");
@@ -365,8 +377,8 @@
   const STORAGE_PREFIX = "signal.";
 
   const sourceConfigStorageKey = `${STORAGE_PREFIX}sources`;
-  const knownSourcesStorageKey = `${STORAGE_PREFIX}knownSources`;
   const densityConfigStorageKey = `${STORAGE_PREFIX}uiDensity`;
+  const layoutConfigStorageKey = `${STORAGE_PREFIX}uiLayout`;
   const visitedLinksStorageKey = `${STORAGE_PREFIX}visited`;
   const visitedLinksLimit = 500;
   const bookmarksStorageKey = `${STORAGE_PREFIX}bookmarks`;
@@ -431,8 +443,8 @@
   let momentumSortEnabled = loadMomentumSortEnabled();
   let activeSort = momentumSortEnabled ? "momentum" : "date";
   let selectedSources = loadSelectedSources();
-  rememberAvailableSources();
   let uiDensity = loadUIDensity();
+  let uiLayout = loadUILayout();
   let themePreference = loadThemePreference();
   let visitedLinks = loadVisitedLinks();
   let bookmarks = loadBookmarks();
@@ -731,6 +743,10 @@
 
   function normalizeUIDensity(rawValue) {
     return rawValue === "compact" ? "compact" : "current";
+  }
+
+  function normalizeUILayout(rawValue) {
+    return rawValue === "sidebar" ? "sidebar" : "top";
   }
 
   function normalizeVisitedHref(rawValue) {
@@ -1635,72 +1651,24 @@
     }
   }
 
+  /** Fresh browsers start with the built-in feeds selected; custom feeds
+   * (`feed:` keys) stay out of the bar until the user enables them in
+   * Settings → Sources. */
+  function defaultSelectedSourceKeys() {
+    return availableSourceKeys().filter((key) => !key.startsWith("feed:"));
+  }
+
   function loadSelectedSources() {
     try {
       const parsed = JSON.parse(
         localStorage.getItem(sourceConfigStorageKey) || "null",
       );
       const normalized = normalizeSelectedSources(parsed);
-      const base =
-        normalized.length > 0 ? normalized : [...availableSourceKeys()];
-      // Custom feeds that appeared after this browser last saw the registry
-      // (added through the admin, or before this browser saw them) join the
-      // selection once, so For You and the combined view include them
-      // without a Settings visit. Built-ins are not auto-added: a
-      // deliberately hidden built-in stays hidden.
-      const added = newlyAvailableFeedKeys().filter(
-        (key) => !base.includes(key),
-      );
-      if (added.length === 0) return base;
-      const merged = [...base, ...added];
-      try {
-        localStorage.setItem(
-          sourceConfigStorageKey,
-          JSON.stringify(merged),
-        );
-      } catch {
-        // Storage unavailable: the selection still applies this session.
-      }
-      return merged;
+      if (normalized.length > 0) return normalized;
     } catch {
-      return [...availableSourceKeys()];
+      // Fall through to the defaults.
     }
-  }
-
-  function loadKnownSourceKeys() {
-    try {
-      const parsed = JSON.parse(
-        localStorage.getItem(knownSourcesStorageKey) || "null",
-      );
-      return Array.isArray(parsed)
-        ? parsed.filter((value) => typeof value === "string")
-        : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function rememberAvailableSources() {
-    try {
-      localStorage.setItem(
-        knownSourcesStorageKey,
-        JSON.stringify(availableSourceKeys()),
-      );
-    } catch {
-      // Storage unavailable; nothing to remember between sessions.
-    }
-  }
-
-  /** Feed keys this browser has not seen in the registry yet. On the first
-   * run after this version (no known-sources record) every configured feed
-   * counts as new, which repairs selections saved before the feed existed. */
-  function newlyAvailableFeedKeys() {
-    const known = loadKnownSourceKeys();
-    return availableSourceKeys().filter(
-      (key) =>
-        key.startsWith("feed:") &&
-        (known === null || !known.includes(key)),
-    );
+    return defaultSelectedSourceKeys();
   }
 
   function loadUIDensity() {
@@ -1710,6 +1678,16 @@
       );
     } catch {
       return "current";
+    }
+  }
+
+  function loadUILayout() {
+    try {
+      return normalizeUILayout(
+        localStorage.getItem(layoutConfigStorageKey) || "top",
+      );
+    } catch {
+      return "top";
     }
   }
 
@@ -1742,6 +1720,11 @@
 
   function persistUIDensity() {
     localStorage.setItem(densityConfigStorageKey, uiDensity);
+    markPreferencesChanged();
+  }
+
+  function persistUILayout() {
+    localStorage.setItem(layoutConfigStorageKey, uiLayout);
     markPreferencesChanged();
   }
 
@@ -1931,6 +1914,158 @@
     }
   }
 
+  const sidebarLayoutMedia = window.matchMedia?.(
+    "(min-width: 901px) and (orientation: landscape)",
+  );
+
+  function layoutUsesSidebar() {
+    return uiLayout === "sidebar" && sidebarLayoutMedia?.matches === true;
+  }
+
+  function applyUILayout(nextLayout, { persist = true } = {}) {
+    uiLayout = normalizeUILayout(nextLayout);
+    if (uiLayout === "sidebar") {
+      root.dataset.uiLayout = "sidebar";
+    } else {
+      root.removeAttribute("data-ui-layout");
+    }
+    renderSearch();
+    updateFilterOverflow();
+    if (layoutUsesSidebar()) {
+      if (sidebarActionsOpen()) positionSidebarActionsPointer();
+    } else {
+      setSidebarActionsOpen(false);
+    }
+    if (persist) {
+      persistUILayout();
+    }
+  }
+
+  // Sidebar collapse (icon rail). Device-local like the keyboard shortcuts;
+  // theme-init.js applies the stored state before paint.
+  const sidebarCollapsedStorageKey = `${STORAGE_PREFIX}sidebarCollapsed`;
+  const sidebarToggleButton = document.createElement("button");
+  sidebarToggleButton.className = "icon-button sidebar-toggle";
+  sidebarToggleButton.type = "button";
+  sidebarToggleButton.setAttribute("aria-expanded", "true");
+  // The common panel-left icon (rectangle, divider, chevron) marks the
+  // collapse control; CSS mirrors the chevron when the rail is collapsed.
+  sidebarToggleButton.innerHTML = trustedHtml(
+    '<svg class="theme-icon sidebar-toggle-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" fill="none" stroke="currentColor" stroke-width="1.8"/><path class="sidebar-toggle-chevron" d="m16 9.5-3 2.5 3 2.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>',
+  );
+  // The actions menu sits just before the collapse control on the brand row.
+  const sidebarActionsButton = document.createElement("button");
+  sidebarActionsButton.className = "icon-button sidebar-actions-toggle";
+  sidebarActionsButton.type = "button";
+  sidebarActionsButton.setAttribute("aria-expanded", "false");
+  sidebarActionsButton.setAttribute("aria-controls", "header-actions");
+  sidebarActionsButton.setAttribute("aria-label", "More actions");
+  sidebarActionsButton.setAttribute("title", "More actions");
+  sidebarActionsButton.innerHTML = trustedHtml(
+    '<svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>',
+  );
+
+  const headerTools = document.createElement("div");
+  headerTools.className = "header-tools";
+  headerTools.append(sidebarActionsButton, sidebarToggleButton);
+  const sidebarToggleAnchor = document.querySelector(".header-top .brand");
+  if (sidebarToggleAnchor) {
+    sidebarToggleAnchor.after(headerTools);
+  } else {
+    document.querySelector(".header-top")?.append(headerTools);
+  }
+
+  const headerActions = document.querySelector(".header-actions");
+
+  function sidebarActionsOpen() {
+    return root.dataset.sidebarActionsOpen === "true";
+  }
+
+  // Keep the panel's pointer centered on the "…" button as the sidebar
+  // switches between its expanded width and the rail.
+  function positionSidebarActionsPointer() {
+    if (!headerActions || !sidebarActionsOpen()) return;
+    const panel = headerActions.getBoundingClientRect();
+    if (panel.width === 0) return;
+    const button = sidebarActionsButton.getBoundingClientRect();
+    const offset = button.left + button.width / 2 - panel.left;
+    headerActions.style.setProperty(
+      "--actions-pointer",
+      `${Math.max(14, Math.min(panel.width - 14, offset))}px`,
+    );
+  }
+
+  function setSidebarActionsOpen(open) {
+    if (open) {
+      root.dataset.sidebarActionsOpen = "true";
+      positionSidebarActionsPointer();
+    } else {
+      root.removeAttribute("data-sidebar-actions-open");
+      setNotificationsMenuOpen(false);
+    }
+    sidebarActionsButton.setAttribute("aria-expanded", String(open));
+  }
+
+  sidebarActionsButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setSidebarActionsOpen(!sidebarActionsOpen());
+  });
+
+  headerActions?.addEventListener("click", (event) => {
+    if (!sidebarActionsOpen()) return;
+    // Choosing an action closes the menu (the notifications row navigates).
+    setSidebarActionsOpen(false);
+  });
+
+  window.addEventListener("resize", () => {
+    if (sidebarActionsOpen()) positionSidebarActionsPointer();
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!sidebarActionsOpen()) return;
+    if (headerActions?.contains(event.target)) return;
+    if (sidebarActionsButton.contains(event.target)) return;
+    setSidebarActionsOpen(false);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !sidebarActionsOpen()) return;
+    setSidebarActionsOpen(false);
+    sidebarActionsButton.focus();
+  });
+
+  function syncSidebarToggle() {
+    const collapsed = root.dataset.sidebarCollapsed === "true";
+    sidebarToggleButton.setAttribute("aria-expanded", String(!collapsed));
+    const label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    sidebarToggleButton.setAttribute("aria-label", label);
+    sidebarToggleButton.setAttribute("title", label);
+  }
+
+  function setSidebarCollapsed(collapsed) {
+    if (collapsed) {
+      root.dataset.sidebarCollapsed = "true";
+    } else {
+      root.removeAttribute("data-sidebar-collapsed");
+    }
+    try {
+      if (collapsed) {
+        localStorage.setItem(sidebarCollapsedStorageKey, "true");
+      } else {
+        localStorage.removeItem(sidebarCollapsedStorageKey);
+      }
+    } catch {
+      // Storage being unavailable only loses the state across reloads.
+    }
+    syncSidebarToggle();
+    if (sidebarActionsOpen()) positionSidebarActionsPointer();
+  }
+
+  sidebarToggleButton.addEventListener("click", () => {
+    setSidebarCollapsed(root.dataset.sidebarCollapsed !== "true");
+  });
+  syncSidebarToggle();
+
   function shouldRestrictAllSources() {
     return (
       selectedSources.length > 0 &&
@@ -1969,7 +2104,38 @@
     }
   }
 
+  // The subpages render the sidebar links server-side; the device's source
+  // selection and Saved state live only on the client, so keep them in sync.
+  function renderSidebarNav() {
+    if (!sidebarNav) return;
+    const selected = new Set(selectedSources);
+    sidebarNav.querySelectorAll("[data-sidebar-source]").forEach((link) => {
+      const key = link.dataset.sidebarSource || "";
+      link.classList.toggle("is-hidden", !selected.has(key));
+    });
+    if (!bookmarksEnabled) {
+      sidebarSavedLink?.remove();
+      sidebarSavedLink = null;
+      return;
+    }
+    if (!sidebarSavedLink) {
+      sidebarSavedLink = document.createElement("a");
+      sidebarSavedLink.className = "filter-button filter-button--saved";
+      sidebarSavedLink.href = "/?view=saved";
+      sidebarNav.append(sidebarSavedLink);
+    }
+    const count = bookmarks.length;
+    const label =
+      count > 0 ? `Saved articles, ${count} saved` : "Saved articles";
+    sidebarSavedLink.setAttribute("aria-label", label);
+    sidebarSavedLink.setAttribute("title", label);
+    sidebarSavedLink.innerHTML = trustedHtml(
+      `<span class="filter-icon-wrap">${bookmarkIcons}${count > 0 ? '<span class="filter-badge" aria-hidden="true"></span>' : ""}</span><span class="filter-label">Saved</span>`,
+    );
+  }
+
   function renderFilters() {
+    renderSidebarNav();
     if (!filterNav) return;
     const keys = visibleFilterKeys();
     const feedCount = keys.filter(
@@ -1989,9 +2155,9 @@
           // The dot marks presence; the count stays in the label/tooltip.
           const label =
             count > 0 ? `Saved articles, ${count} saved` : "Saved articles";
-          return `<button class="filter-button filter-button--saved${isActive ? " is-active" : ""}" type="button" data-filter="saved" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}">${bookmarkIcons}${count > 0 ? `<span class="filter-badge" aria-hidden="true"></span>` : ""}</button>`;
+          return `<button class="filter-button filter-button--saved${isActive ? " is-active" : ""}" type="button" data-filter="saved" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}"><span class="filter-icon-wrap">${bookmarkIcons}${count > 0 ? `<span class="filter-badge" aria-hidden="true"></span>` : ""}</span><span class="filter-label">Saved</span></button>`;
         }
-        return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></button>`;
+        return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></span><span class="filter-label">${escapeAttr(sourceLabels[key] || key)}</span></button>`;
       })
       .join("")); // Fixed local source definitions only; all interpolated values are escaped above.
     updateFilterOverflow();
@@ -2076,7 +2242,10 @@
     chips.forEach((chip) => chip.classList.remove("is-overflow-hidden"));
     filterOverflowButton.classList.remove("is-visible");
 
-    if (document.documentElement.dataset.uiLayout === "sidebar") {
+    // Only the rendered sidebar drops the chip row; a phone in portrait still
+    // shows the top bar even when the stored layout preference is "sidebar",
+    // so the overflow fit has to keep working there.
+    if (layoutUsesSidebar()) {
       setFilterMenuOpen(false);
       return;
     }
@@ -2329,7 +2498,16 @@
   });
 
   notificationsButton?.addEventListener("click", (event) => {
+    // In the sidebar actions menu the row links to the notifications page;
+    // in the top bar the bell toggles its floating dropdown.
+    event.preventDefault();
     event.stopPropagation();
+    if (layoutUsesSidebar()) {
+      window.location.assign(
+        notificationsMore?.getAttribute("href") || "/notifications",
+      );
+      return;
+    }
     const open = notificationsMenu
       ? notificationsMenu.classList.contains("is-hidden")
       : false;
@@ -2432,6 +2610,12 @@
     });
   }
 
+  function syncLayoutOptions() {
+    layoutOptions.forEach((option) => {
+      option.checked = option.value === uiLayout;
+    });
+  }
+
   function currentSourceSelection() {
     return sourceOptionInputs()
       .filter((option) => option.checked)
@@ -2440,6 +2624,10 @@
 
   function currentDensitySelection() {
     return densityOptions.find((option) => option.checked)?.value || "current";
+  }
+
+  function currentLayoutSelection() {
+    return layoutOptions.find((option) => option.checked)?.value || "top";
   }
 
   function ensureActiveFilterIsVisible() {
@@ -2665,6 +2853,7 @@
   };
 
   const renderSearch = () => {
+    const sidebarLayout = layoutUsesSidebar();
     const isVisible = searchOpen || Boolean(activeQuery);
     if (searchForm) {
       searchForm.classList.toggle("is-open", isVisible);
@@ -2681,14 +2870,12 @@
     if (searchToggle) {
       searchToggle.classList.toggle("is-active", isVisible);
       searchToggle.setAttribute("aria-expanded", String(isVisible));
-      searchToggle.setAttribute(
-        "aria-label",
-        isVisible ? "Close search" : "Search feed",
-      );
-      searchToggle.setAttribute(
-        "title",
-        isVisible ? "Close search" : "Search feed",
-      );
+      const toggleLabel = isVisible ? "Close search" : "Search feed";
+      searchToggle.setAttribute("aria-label", toggleLabel);
+      searchToggle.setAttribute("title", toggleLabel);
+    }
+    if (sidebarSearchButton) {
+      sidebarSearchButton.setAttribute("aria-expanded", String(isVisible));
     }
     if (searchSourceInput) {
       searchSourceInput.value =
@@ -2697,9 +2884,25 @@
           : activeFilter;
     }
     if (controlsRow) {
-      controlsRow.classList.toggle("is-search-active", isVisible);
+      controlsRow.classList.toggle(
+        "is-search-active",
+        isVisible && !sidebarLayout,
+      );
     }
   };
+
+  // Crossing the sidebar breakpoint (window resize or tablet rotation)
+  // changes whether the search box is permanently open; re-sync it.
+  sidebarLayoutMedia?.addEventListener?.("change", () => {
+    if (uiLayout !== "sidebar") return;
+    renderSearch();
+    updateFilterOverflow();
+    if (layoutUsesSidebar()) {
+      if (sidebarActionsOpen()) positionSidebarActionsPointer();
+    } else {
+      setSidebarActionsOpen(false);
+    }
+  });
 
   const updateURL = () => {
     const url = new URL(window.location.href);
@@ -4515,6 +4718,14 @@
     searchTimer = window.setTimeout(async () => {
       const nextQuery = currentSearchInputValue();
       if (nextQuery.length < 2) {
+        // Clearing or shortening a query below the search threshold returns
+        // to the unfiltered feed instead of leaving stale results on screen.
+        if (!activeQuery) return;
+        try {
+          await applySearch("", { loadingMessage: "Loading feed…" });
+        } catch (error) {
+          showToast("Failed to clear search", "error");
+        }
         return;
       }
       try {
@@ -4562,7 +4773,12 @@
 
   async function refetchCurrentViewAfterReconnect() {
     syncConnectivityState();
-    if (!browserOnline || refreshInFlight || reconnectRefetchInFlight) {
+    if (
+      !cardsGrid ||
+      !browserOnline ||
+      refreshInFlight ||
+      reconnectRefetchInFlight
+    ) {
       return false;
     }
     reconnectRefetchInFlight = true;
@@ -4762,6 +4978,7 @@
     return {
       theme: themePreference,
       density: uiDensity,
+      layout: uiLayout,
       sources: selectedSources.slice(),
       aiPersonalizationEnabled,
       articlePreviewEnabled,
@@ -4884,8 +5101,9 @@
         : {};
     const nextSourcesRaw = normalizeSelectedSources(prefs.sources);
     const nextSources =
-      nextSourcesRaw.length > 0 ? nextSourcesRaw : [...availableSourceKeys()];
+      nextSourcesRaw.length > 0 ? nextSourcesRaw : defaultSelectedSourceKeys();
     const nextDensity = normalizeUIDensity(prefs.density);
+    const nextLayout = normalizeUILayout(prefs.layout);
     const nextTheme = normalizeThemePreference(prefs.theme);
     const nextInterests =
       typeof rawBlob.interests === "string"
@@ -4953,6 +5171,8 @@
       persistSelectedSources();
       uiDensity = nextDensity;
       persistUIDensity();
+      uiLayout = nextLayout;
+      persistUILayout();
       themePreference = nextTheme;
       localStorage.setItem(themeStorageKey, themePreference);
     } finally {
@@ -4961,9 +5181,11 @@
 
     applyTheme(nextTheme, { persist: false });
     applyUIDensity(nextDensity, { persist: false });
+    applyUILayout(nextLayout, { persist: false });
     applyArticlePreviewEnabledState();
     syncConfigOptions();
     syncDensityOptions();
+    syncLayoutOptions();
     syncPersonalizationOptions();
     syncArticlePreviewOption();
     syncMermaidOption();
@@ -4972,21 +5194,24 @@
     renderNotificationDot();
     syncSyncControls();
     const previousFilter = activeFilter;
-    ensureActiveFilterIsVisible();
+    if (cardsGrid) {
+      ensureActiveFilterIsVisible();
+    }
     renderFilters();
     renderSearch();
-    if (activeFilter !== previousFilter) updateURL();
+    if (cardsGrid && activeFilter !== previousFilter) updateURL();
     applyVisitedLinkState();
     applyBookmarkState();
     if (activeFilter === "saved") {
       renderSavedFeed({ query: activeQuery });
     }
     if (
-      sourcesChanged ||
-      interestsChanged ||
-      personalizationChanged ||
-      momentumSortChanged ||
-      activeFilter !== previousFilter
+      cardsGrid &&
+      (sourcesChanged ||
+        interestsChanged ||
+        personalizationChanged ||
+        momentumSortChanged ||
+        activeFilter !== previousFilter)
     ) {
       if (browserOnline) {
         refetchCurrentView({ loadingMessage: "Applying synced settings…" }).catch(
@@ -5175,6 +5400,7 @@
   function openConfigDialog() {
     syncConfigOptions();
     syncDensityOptions();
+    syncLayoutOptions();
     syncThemeOptions();
     syncPersonalizationOptions();
     syncArticlePreviewOption();
@@ -5290,6 +5516,7 @@
   async function applyDialogSettings(
     nextSources,
     nextDensity,
+    nextLayout,
     nextTheme,
     nextPersonalizationEnabled,
     nextInterests,
@@ -5313,6 +5540,7 @@
       return;
     }
     const normalizedDensity = normalizeUIDensity(nextDensity);
+    const normalizedLayout = normalizeUILayout(nextLayout);
     const normalizedTheme = normalizeThemePreference(nextTheme);
     const sourcesChanged =
       normalizedSources.length !== selectedSources.length ||
@@ -5320,6 +5548,7 @@
         (value, index) => value !== selectedSources[index],
       );
     const densityChanged = normalizedDensity !== uiDensity;
+    const layoutChanged = normalizedLayout !== uiLayout;
     const themeChanged = normalizedTheme !== themePreference;
     const interestsChanged = normalizedInterests !== interests;
     const personalizationEnabledChanged =
@@ -5338,6 +5567,10 @@
 
     if (densityChanged) {
       applyUIDensity(normalizedDensity);
+    }
+
+    if (layoutChanged) {
+      applyUILayout(normalizedLayout);
     }
 
     if (interestsChanged) {
@@ -5406,6 +5639,7 @@
       !momentumSortChanged
     ) {
       syncDensityOptions();
+      syncLayoutOptions();
       closeConfigDialog();
       return;
     }
@@ -5414,6 +5648,7 @@
     persistSelectedSources();
     syncConfigOptions();
     syncDensityOptions();
+    syncLayoutOptions();
     closeConfigDialog();
     await refetchCurrentView({ loadingMessage: "Loading feed…" });
   }
@@ -5582,6 +5817,7 @@
         await applyDialogSettings(
           currentSourceSelection(),
           currentDensitySelection(),
+          currentLayoutSelection(),
           currentThemeSelection(),
           aiPersonalizationToggle?.checked ?? false,
           interestsInput?.value ?? "",
@@ -5887,11 +6123,30 @@
       } catch (error) {
         showToast("Failed to clear search", "error");
       }
+      if (layoutUsesSidebar()) {
+        sidebarSearchButton?.focus();
+      }
+    });
+  }
+
+  if (sidebarSearchButton) {
+    sidebarSearchButton.addEventListener("click", () => {
+      // Searching from the rail expands the sidebar so the field is visible.
+      if (root.dataset.sidebarCollapsed === "true") {
+        setSidebarCollapsed(false);
+      }
+      ignoreNextEmptySearchInput = false;
+      searchOpen = true;
+      renderSearch();
+      searchInput?.focus();
     });
   }
 
   if (searchForm) {
     searchForm.addEventListener("submit", async (event) => {
+      // Subpages render the same field for the shared sidebar but have no
+      // feed to filter; let the native GET submit take the user to the feed.
+      if (!cardsGrid) return;
       event.preventDefault();
       try {
         await applySearch(currentSearchInputValue(), {
@@ -5912,6 +6167,9 @@
 
   if (searchInput) {
     searchInput.addEventListener("input", () => {
+      // The live search runs only on the feed page; elsewhere the field is a
+      // plain GET form that submits to it.
+      if (!cardsGrid) return;
       if (ignoreNextEmptySearchInput && currentSearchInputValue() === "") {
         ignoreNextEmptySearchInput = false;
         return;
@@ -5926,7 +6184,9 @@
         clearSearch({ collapseWhenEmpty: true }).catch(() => {
           showToast("Failed to clear search", "error");
         });
-        searchToggle?.focus();
+        // In the sidebar layout the in-row toggle is hidden; hand focus to
+        // the action-row search button instead.
+        (layoutUsesSidebar() ? sidebarSearchButton : searchToggle)?.focus();
       }
     });
   }
@@ -6085,7 +6345,9 @@
   }
 
   function openSearchFromKeyboard() {
-    if (!searchInput) return;
+    // The field is always on screen with the feed; on subpages it exists only
+    // inside the rendered sidebar.
+    if (!searchInput || (!cardsGrid && !layoutUsesSidebar())) return;
     searchOpen = true;
     renderSearch();
     focusSearchInput();
@@ -6377,9 +6639,11 @@
 
   applyTheme(themePreference, { persist: false });
   applyUIDensity(uiDensity, { persist: false });
+  applyUILayout(uiLayout, { persist: false });
 
   syncConfigOptions();
   syncDensityOptions();
+  syncLayoutOptions();
   syncArticlePreviewOption();
   syncMermaidOption();
   applyMomentumUiState();
@@ -6393,17 +6657,22 @@
   updatePreviewNavigation();
   localizeBriefDates();
   void refreshArchivedUrls();
-  const shouldBootstrapRefetch =
-    activeFilter === "saved" ||
-    activeSort === "momentum" ||
-    shouldShowPersonalized() ||
-    (activeFilter === "all"
-      ? selectedSources.length !== availableSourceKeys().length
-      : !selectedSources.includes(activeFilter));
-  const filterBeforeVisibility = activeFilter;
-  ensureActiveFilterIsVisible();
-  if (activeFilter !== filterBeforeVisibility) {
-    updateURL();
+  // Feed-specific bootstrap only applies where a feed is rendered; the
+  // notifications, status, and item pages load app.js for the shared chrome.
+  let shouldBootstrapRefetch = false;
+  if (cardsGrid) {
+    shouldBootstrapRefetch =
+      activeFilter === "saved" ||
+      activeSort === "momentum" ||
+      shouldShowPersonalized() ||
+      (activeFilter === "all"
+        ? selectedSources.length !== availableSourceKeys().length
+        : !selectedSources.includes(activeFilter));
+    const filterBeforeVisibility = activeFilter;
+    ensureActiveFilterIsVisible();
+    if (activeFilter !== filterBeforeVisibility) {
+      updateURL();
+    }
   }
   renderFilters();
   renderSearch();

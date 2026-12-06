@@ -101,7 +101,7 @@ export function buildContentSecurityPolicy(
 export function buildTrustedTypesCsp(): string {
   return [
     "require-trusted-types-for 'script'",
-    "trusted-types signal dompurify 'allow-duplicates'",
+    "trusted-types signal signal-notifications dompurify 'allow-duplicates'",
   ].join("; ");
 }
 

@@ -4,6 +4,7 @@
 // fetches the site's favicon once, stores it in D1, and serves it with a
 // long browser cache (see feedIcons.ts).
 
+import type { SidebarSourceLink } from "../../../core/render.ts";
 import type { Source } from "../../../core/sources/index.ts";
 import { FEED_FALLBACK_ICON, feedIconPath } from "./feedIcons.ts";
 
@@ -25,4 +26,14 @@ export function sourceIconPath(source: Source): string | undefined {
     default:
       return undefined;
   }
+}
+
+/** The source links shared by every SSR page's sidebar and by the client's
+ * embedded source registry; every entry carries a guaranteed icon. */
+export function toSidebarSources(sources: Source[]): SidebarSourceLink[] {
+  return sources.map((source) => ({
+    key: source.key(),
+    label: source.label(),
+    iconPath: sourceIconPath(source) ?? FEED_FALLBACK_ICON,
+  }));
 }
