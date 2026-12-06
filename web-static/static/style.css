@@ -412,6 +412,7 @@ button {
 }
 
 .filter-cluster {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
@@ -430,6 +431,17 @@ button {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+.segmented::-webkit-scrollbar {
+  display: none;
+}
+
+/* Chips that do not fit in the top bar move to the overflow dropdown. */
+.filter-button.is-overflow-hidden {
+  display: none;
 }
 
 .search-cluster {
@@ -438,7 +450,7 @@ button {
   gap: 0.45rem;
   margin-left: auto;
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: calc(var(--control-height) + 0.45rem);
 }
 
 .filter-button,
@@ -465,6 +477,7 @@ button {
   font-weight: 600;
   letter-spacing: 0.07em;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .filter-button--icon {
@@ -483,6 +496,122 @@ button {
   height: 1rem;
   flex: 0 0 auto;
   color: var(--accent);
+}
+
+/* When the chip row overflows, collapse For You to its icon so the bar
+   gives the remaining chips the room. */
+.segmented.is-overflowing .filter-button--for-you {
+  width: var(--control-height);
+  min-width: var(--control-height);
+  padding: 0;
+  gap: 0;
+}
+
+.segmented.is-overflowing .filter-button--for-you .filter-label {
+  display: none;
+}
+
+/* Overflow menu for the top-bar chip row: an ellipsis button reveals the
+   chips that do not fit in a dropdown. */
+.filter-overflow {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: 140ms ease;
+}
+
+.filter-overflow.is-visible {
+  display: inline-flex;
+}
+
+.filter-overflow:hover {
+  color: var(--text);
+  background: var(--accent-soft);
+}
+
+.filter-overflow:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.filter-overflow .theme-icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.filter-menu {
+  position: absolute;
+  top: calc(100% + 0.45rem);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  width: min(16rem, calc(100vw - 2rem));
+  max-height: min(60vh, 22rem);
+  overflow-y: auto;
+  padding: 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+}
+
+.filter-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0.42rem 0.55rem;
+  border: 0;
+  border-radius: 0.55rem;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-align: left;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.filter-menu-item:hover,
+.filter-menu-item:focus-visible {
+  color: var(--text);
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.filter-menu-item.is-active {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.filter-menu-item .filter-icon {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.filter-menu-item .filter-label {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .filter-button:hover,
@@ -582,6 +711,10 @@ button {
 
 .pill-button .theme-icon {
   color: var(--accent);
+}
+
+.search-toggle {
+  flex: 0 0 auto;
 }
 
 .search-toggle.is-active {
@@ -3695,12 +3828,6 @@ body.is-dialog-open {
   .segmented {
     justify-content: flex-start;
     gap: 0.22rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .segmented::-webkit-scrollbar {
-    display: none;
   }
 
   .filter-button {
