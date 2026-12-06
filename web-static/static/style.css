@@ -416,7 +416,7 @@ button {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0;
   /* A zero basis keeps the bar width independent of how many chips are
      visible. The overflow fit measures this width, so a content-based basis
      would leave the fit stale after hiding chips. */
@@ -554,7 +554,7 @@ button {
 
 .filter-menu {
   position: absolute;
-  top: calc(100% + 0.55rem);
+  top: calc(100% + 0.45rem);
   right: 0;
   z-index: 40;
   width: min(16rem, calc(100vw - 2rem));
@@ -710,6 +710,13 @@ button {
   color: var(--accent);
   background: var(--accent-soft);
   border-color: transparent;
+}
+
+/* Keep the trigger in the active chip style while its dropdown is open. */
+.filter-overflow[aria-expanded='true'],
+.notifications-button[aria-expanded='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 /* Stale-source badge (#55): the dot is decorative — the button's
@@ -2540,7 +2547,7 @@ body.is-dialog-open {
 
 .notifications-menu {
   position: absolute;
-  top: calc(100% + 0.45rem);
+  top: calc(100% - 0.25rem);
   right: 0;
   z-index: 40;
   width: min(22rem, calc(100vw - 2rem));
