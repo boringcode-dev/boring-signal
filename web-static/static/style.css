@@ -417,7 +417,10 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  flex: 1 1 auto;
+  /* A zero basis keeps the bar width independent of how many chips are
+     visible. The overflow fit measures this width, so a content-based basis
+     would leave the fit stale after hiding chips. */
+  flex: 1 1 0%;
   min-width: 0;
 }
 

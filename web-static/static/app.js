@@ -102,6 +102,13 @@
   if (filterCluster) {
     filterCluster.append(filterOverflowButton, filterMenu);
   }
+  // Keep the observer referenced for the life of the page: an unowned
+  // ResizeObserver can be collected, which would leave the chip fit stale
+  // after the search form resizes the bar.
+  const filterOverflowObserver =
+    "ResizeObserver" in window
+      ? new ResizeObserver(updateFilterOverflow)
+      : null;
   const controlsRow = document.querySelector("[data-controls-row]");
   const configOpenButton = document.querySelector("[data-source-config-open]");
   const configDialog = document.querySelector("[data-source-config-dialog]");
@@ -2318,6 +2325,7 @@
     if (filterMenu && !filterMenu.classList.contains("is-hidden")) {
       positionFilterPointer();
     }
+    updateFilterOverflow();
   });
 
   notificationsButton?.addEventListener("click", (event) => {
@@ -5437,9 +5445,7 @@
       }
     });
 
-    if ("ResizeObserver" in window) {
-      new ResizeObserver(updateFilterOverflow).observe(filterNav);
-    }
+    filterOverflowObserver?.observe(filterNav);
   }
 
   filterOverflowButton.addEventListener("click", (event) => {
@@ -5894,6 +5900,13 @@
       } catch (error) {
         showToast("Failed to search feed", "error");
       }
+    });
+
+    // Opening or closing the search animates the bar width; re-fit once the
+    // animation settles so the last chip cannot stay under the overflow
+    // button.
+    searchForm.addEventListener("transitionend", (event) => {
+      if (event.propertyName === "max-width") updateFilterOverflow();
     });
   }
 
