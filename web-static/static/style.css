@@ -438,22 +438,20 @@ button {
   display: none;
 }
 
-/* The sidebar search action shows and hides the search row; like the top
-   bar's toggle it flips to a close icon while the field is open. */
-.header-actions .sidebar-search-button {
+/* The sidebar's Search row sits above For You and swaps itself for the
+   field plus a close icon; it only exists in the sidebar layout. */
+.filter-cluster .sidebar-search-trigger {
   display: none;
 }
 
-.sidebar-search-close {
-  display: none;
+.sidebar-search-trigger .filter-icon {
+  width: 1rem;
+  height: 1rem;
+  flex: 0 0 auto;
 }
 
-.sidebar-search-button[aria-expanded='true'] .sidebar-search-icon {
+.search-cluster .sidebar-search-close-button {
   display: none;
-}
-
-.sidebar-search-button[aria-expanded='true'] .sidebar-search-close {
-  display: block;
 }
 
 :root[data-sidebar-collapsed='true'] .sidebar-toggle-collapse {
@@ -784,8 +782,7 @@ button {
 
 /* Keep the trigger in the active chip style while its dropdown is open. */
 .filter-overflow[aria-expanded='true'],
-.notifications-button[aria-expanded='true'],
-.sidebar-search-button[aria-expanded='true'] {
+.notifications-button[aria-expanded='true'] {
   color: var(--accent);
   background: var(--accent-soft);
 }
@@ -904,10 +901,12 @@ button {
   min-width: 0;
   padding: 0 0.25rem;
   font-size: 16px;
+  text-overflow: ellipsis;
 }
 
 .search-input::placeholder {
   color: var(--muted);
+  text-overflow: ellipsis;
 }
 
 .search-input:focus {
@@ -4104,37 +4103,38 @@ body.is-dialog-open {
       opacity 180ms ease;
   }
 
-  /* The sidebar uses its action-row button as the close/clear control, so
-     the in-row top-bar toggle is redundant here. */
+  /* The Search row swaps for the field: hidden while the field is open, and
+     the top bar's magnifier/close toggle appears beside it as the close. */
+  :root[data-ui-layout='sidebar'] .filter-cluster .sidebar-search-trigger {
+    display: flex;
+  }
+
+  :root[data-ui-layout='sidebar']
+    .controls-row:has(.search-form.is-open)
+    .sidebar-search-trigger {
+    display: none;
+  }
+
   :root[data-ui-layout='sidebar'] .search-toggle {
     display: none;
   }
 
-  :root[data-ui-layout='sidebar'] .search-inline-icon {
-    display: block;
-    position: absolute;
-    top: 50%;
-    left: 0.6rem;
-    width: 0.85rem;
-    height: 0.85rem;
-    color: var(--muted);
-    transform: translateY(-50%);
-    pointer-events: none;
+  :root[data-ui-layout='sidebar']
+    .search-cluster:has(.search-form.is-open)
+    .search-toggle {
+    display: inline-flex;
   }
 
+  :root[data-ui-layout='sidebar']
+    .search-cluster:has(.search-form.is-open)
+    .sidebar-search-close-button {
+    display: inline-flex;
+  }
+
+  /* Match the top bar's field: no box, a bottom rule only. */
   :root[data-ui-layout='sidebar'] .search-input {
     width: 100%;
     flex: 1 1 auto;
-    height: var(--control-height);
-    min-height: var(--control-height);
-    padding: 0 0.6rem 0 1.85rem;
-    border: 1px solid var(--border);
-    border-radius: 0.55rem;
-    background: color-mix(in srgb, var(--surface) 80%, transparent);
-  }
-
-  :root[data-ui-layout='sidebar'] .search-input:focus {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
   }
 
   :root[data-ui-layout='sidebar'] .filter-cluster {
@@ -4192,10 +4192,6 @@ body.is-dialog-open {
   }
 
   :root[data-ui-layout='sidebar'] .sidebar-toggle {
-    display: inline-flex;
-  }
-
-  :root[data-ui-layout='sidebar'] .sidebar-search-button {
     display: inline-flex;
   }
 

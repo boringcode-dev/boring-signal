@@ -314,6 +314,9 @@
   const sidebarSearchButton = document.querySelector(
     "[data-sidebar-search-toggle]",
   );
+  const sidebarSearchCloseButton = document.querySelector(
+    "[data-sidebar-search-close]",
+  );
   const sidebarSearchForm = document.querySelector("[data-sidebar-search-form]");
   const sidebarSearchInput =
     sidebarSearchForm?.querySelector(".search-input") ?? null;
@@ -2812,9 +2815,6 @@
     }
     if (sidebarSearchButton) {
       sidebarSearchButton.setAttribute("aria-expanded", String(isVisible));
-      const sidebarToggleLabel = isVisible ? "Close search" : "Search feed";
-      sidebarSearchButton.setAttribute("aria-label", sidebarToggleLabel);
-      sidebarSearchButton.setAttribute("title", sidebarToggleLabel);
     }
     if (searchSourceInput) {
       searchSourceInput.value =
@@ -6049,36 +6049,33 @@
       } catch (error) {
         showToast("Failed to clear search", "error");
       }
+      if (layoutUsesSidebar()) {
+        sidebarSearchButton?.focus();
+      }
     });
   }
 
   if (sidebarSearchButton) {
-    sidebarSearchButton.addEventListener("click", async () => {
+    sidebarSearchButton.addEventListener("click", () => {
       // Searching from the rail expands the sidebar so the field is visible.
       if (root.dataset.sidebarCollapsed === "true") {
         setSidebarCollapsed(false);
       }
-      if (!searchOpen && !activeQuery) {
-        ignoreNextEmptySearchInput = false;
-        searchOpen = true;
-        renderSearch();
-        (sidebarSearchInput || searchInput)?.focus();
-        return;
-      }
-      // The sidebar-only form (notifications/status/item pages) has no feed
-      // results to clear; closing it just empties the field.
-      if (sidebarSearchForm) {
-        if (sidebarSearchInput) sidebarSearchInput.value = "";
-        searchOpen = false;
-        renderSearch();
-        sidebarSearchButton.focus();
-        return;
-      }
-      try {
-        await clearSearch({ collapseWhenEmpty: true });
-      } catch (error) {
-        showToast("Failed to clear search", "error");
-      }
+      ignoreNextEmptySearchInput = false;
+      searchOpen = true;
+      renderSearch();
+      (sidebarSearchInput || searchInput)?.focus();
+    });
+  }
+
+  // The sidebar-only form (notifications/status/item pages) has no feed
+  // results to clear; closing it just empties the field.
+  if (sidebarSearchCloseButton) {
+    sidebarSearchCloseButton.addEventListener("click", () => {
+      if (sidebarSearchInput) sidebarSearchInput.value = "";
+      searchOpen = false;
+      renderSearch();
+      sidebarSearchButton?.focus();
     });
   }
 

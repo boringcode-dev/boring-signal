@@ -180,6 +180,10 @@ export function renderSidebarControls(sources: SidebarSourceLink[]): string {
     .join("\n            ");
   return `<div class="controls-row sidebar-only" data-sidebar-controls>
         <div class="filter-cluster">
+          <button class="filter-button sidebar-search-trigger" type="button" data-sidebar-search-toggle aria-label="Search feed" title="Search feed" aria-expanded="false">
+            <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>
+            <span class="filter-label">Search</span>
+          </button>
           <nav class="segmented" aria-label="Source filters">
             <a class="filter-button filter-button--for-you" href="/" aria-label="For You" title="For You">
               <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.937A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L13.5 8.5a2 2 0 0 0 1.437 1.437l6.135 1.582a.5.5 0 0 1 0 .962L14.937 14.063A2 2 0 0 0 13.5 15.5l-1.582 6.135a.5.5 0 0 1-.963 0z" fill="currentColor"/></svg>
@@ -197,6 +201,12 @@ export function renderSidebarControls(sources: SidebarSourceLink[]): string {
             </svg>
             <input id="sidebar-search" class="search-input" type="search" name="q" value="" placeholder="Search title, summary, author, host" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" />
           </form>
+          <button class="icon-button sidebar-search-close-button" type="button" data-sidebar-search-close aria-label="Close search" title="Close search">
+            <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
+          </button>
         </div>
       </div>`;
 }
@@ -411,16 +421,6 @@ export function renderHeaderActions({
               <path d="M4 17h10" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
               <path d="M18 17h2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
               <circle cx="16" cy="17" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/>
-            </svg>
-          </button>
-          <button class="icon-button sidebar-search-button" type="button" data-sidebar-search-toggle aria-label="Search feed" title="Search feed" aria-expanded="false">
-            <svg class="theme-icon sidebar-search-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              <path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-            </svg>
-            <svg class="theme-icon sidebar-search-close" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
-              <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
             </svg>
           </button>
         </div>`;
@@ -958,6 +958,10 @@ export function renderIndexPage(data: PageData): string {
       </div>
       <div class="controls-row${searchOpenClass}" data-controls-row>
         <div class="filter-cluster">
+          <button class="filter-button sidebar-search-trigger" type="button" data-sidebar-search-toggle aria-label="Search feed" title="Search feed" aria-expanded="false">
+            <svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/><path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>
+            <span class="filter-label">Search</span>
+          </button>
           <nav class="segmented" data-filter-nav aria-label="Source filters">
             ${data.sourceFilters.map(renderFilterButton).join("\n            ")}
           </nav>
