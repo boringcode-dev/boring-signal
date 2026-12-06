@@ -440,7 +440,7 @@ button {
 
 /* The sidebar's Search row sits above For You and swaps itself for the
    field plus a close icon; it only exists in the sidebar layout. */
-.filter-cluster .sidebar-search-trigger {
+.search-cluster .sidebar-search-trigger {
   display: none;
 }
 
@@ -4068,12 +4068,13 @@ body.is-dialog-open {
     min-height: 0;
   }
 
-  /* Search opens from the action row and collapses when closed, matching
-     the top bar's toggle behaviour. */
+  /* The Search row and the open field share one fixed-height slot, so the
+     feed navigation below never shifts when the field opens or closes. */
   :root[data-ui-layout='sidebar'] .search-cluster {
     order: -1;
     flex: 0 0 auto;
     width: 100%;
+    min-height: var(--control-height);
     margin-left: 0;
   }
 
@@ -4105,12 +4106,12 @@ body.is-dialog-open {
 
   /* The Search row swaps for the field: hidden while the field is open, and
      the top bar's magnifier/close toggle appears beside it as the close. */
-  :root[data-ui-layout='sidebar'] .filter-cluster .sidebar-search-trigger {
+  :root[data-ui-layout='sidebar'] .search-cluster .sidebar-search-trigger {
     display: flex;
   }
 
-  :root[data-ui-layout='sidebar']
-    .controls-row:has(.search-form.is-open)
+  :root[data-ui-layout='sidebar']:not([data-sidebar-collapsed='true'])
+    .search-cluster:has(.search-form.is-open)
     .sidebar-search-trigger {
     display: none;
   }
@@ -4232,8 +4233,19 @@ body.is-dialog-open {
     align-items: center;
   }
 
+  /* The rail keeps the Search row (icon-only via the filter-button rules);
+     the field and close controls only exist expanded. */
   :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
     .search-cluster {
+    justify-content: center;
+  }
+
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true'] .search-form,
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    .search-cluster
+    .search-toggle,
+  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
+    .sidebar-search-close-button {
     display: none;
   }
 
