@@ -96,6 +96,9 @@
   filterMenu.className = "filter-menu is-hidden";
   filterMenu.setAttribute("role", "menu");
   filterMenu.setAttribute("aria-label", "More source filters");
+  const filterMenuList = document.createElement("div");
+  filterMenuList.className = "filter-menu-list";
+  filterMenu.appendChild(filterMenuList);
   if (filterCluster) {
     filterCluster.append(filterOverflowButton, filterMenu);
   }
@@ -2001,8 +2004,8 @@
   }
 
   function renderFilterMenu() {
-    if (!filterNav || !filterMenu) return;
-    filterMenu.textContent = "";
+    if (!filterNav || !filterMenuList) return;
+    filterMenuList.textContent = "";
     filterNav
       .querySelectorAll(".filter-button.is-overflow-hidden")
       .forEach((chip) => {
@@ -2014,18 +2017,36 @@
         }
         item.dataset.filter = chip.dataset.filter || "all";
         item.setAttribute("role", "menuitem");
+        const iconWrap = document.createElement("span");
+        iconWrap.className = "filter-icon-wrap";
         for (const child of chip.children) {
-          if (child.classList?.contains("filter-badge")) continue;
-          item.appendChild(child.cloneNode(true));
+          if (child.classList?.contains("filter-label")) continue;
+          iconWrap.appendChild(child.cloneNode(true));
         }
-        if (!chip.querySelector(".filter-label")) {
+        item.appendChild(iconWrap);
+        const chipLabel = chip.querySelector(".filter-label");
+        if (chipLabel) {
+          item.appendChild(chipLabel.cloneNode(true));
+        } else {
           const label = document.createElement("span");
           label.className = "filter-label";
           label.textContent = filterMenuLabel(chip);
           item.appendChild(label);
         }
-        filterMenu.appendChild(item);
+        filterMenuList.appendChild(item);
       });
+  }
+
+  function positionFilterPointer() {
+    if (!filterMenu || !filterOverflowButton) return;
+    if (filterMenu.classList.contains("is-hidden")) return;
+    const button = filterOverflowButton.getBoundingClientRect();
+    const menu = filterMenu.getBoundingClientRect();
+    const offset = button.left + button.width / 2 - menu.left;
+    filterMenu.style.setProperty(
+      "--filter-pointer",
+      `${Math.max(14, Math.min(menu.width - 14, offset))}px`,
+    );
   }
 
   function updateFilterOverflow() {
@@ -2054,8 +2075,10 @@
     }
     if (!filterCluster || filterCluster.clientWidth === 0) return;
 
+    // Keep a 1px safety margin so a subpixel-rounded chip can never peek out
+    // from under the overflow button.
     const availableWidth =
-      filterCluster.clientWidth - controlHeight - clusterGap;
+      filterCluster.clientWidth - controlHeight - clusterGap - 1;
     const expandedWidth = chips.reduce(
       (total, chip, index) =>
         total + chip.getBoundingClientRect().width + (index === 0 ? 0 : chipGap),
@@ -2087,13 +2110,30 @@
     };
     for (
       let index = chips.length - 1;
-      index >= 0 && visibleWidth() > availableWidth + 1;
+      index >= 0 && visibleWidth() > availableWidth;
       index -= 1
     ) {
-      // For You (or the only source) and the active filter always stay in
-      // the bar; the dropdown holds the rest.
+      // For You (or the only source) and the active filter stay in the bar
+      // while they fit; the dropdown holds the rest.
       if (index === 0 || index === activeIndex) continue;
       visible[index] = false;
+    }
+    if (
+      visibleWidth() > availableWidth &&
+      activeIndex > 0 &&
+      visible[activeIndex]
+    ) {
+      // The first chip and the active chip alone are wider than the bar; move
+      // the active chip to the dropdown too instead of letting it sit under
+      // the button.
+      visible[activeIndex] = false;
+      for (
+        let index = chips.length - 1;
+        index > 0 && visibleWidth() > availableWidth;
+        index -= 1
+      ) {
+        visible[index] = false;
+      }
     }
     let hiddenCount = 0;
     chips.forEach((chip, index) => {
@@ -2274,6 +2314,9 @@
       !notificationsMenu.classList.contains("is-hidden")
     ) {
       positionNotificationsPointer();
+    }
+    if (filterMenu && !filterMenu.classList.contains("is-hidden")) {
+      positionFilterPointer();
     }
   });
 
@@ -5404,6 +5447,7 @@
     if (filterMenu.classList.contains("is-hidden")) {
       renderFilterMenu();
       setFilterMenuOpen(true);
+      positionFilterPointer();
       filterMenu.querySelector(".filter-menu-item")?.focus();
     } else {
       setFilterMenuOpen(false);
