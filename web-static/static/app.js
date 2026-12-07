@@ -1921,6 +1921,14 @@
     "(min-width: 901px) and (orientation: landscape)",
   );
 
+  // Phones in landscape (and narrow landscape windows) keep the feed column
+  // beside the preview. That split only fits beside the collapsed rail, so an
+  // expanded sidebar collapses while an article is open.
+  const compactLandscapePreviewMedia = window.matchMedia?.(
+    "(min-width: 901px) and (orientation: landscape) and (max-height: 520px), " +
+      "(min-width: 901px) and (orientation: landscape) and (max-width: 1000px)",
+  );
+
   function layoutUsesSidebar() {
     return uiLayout === "sidebar" && sidebarLayoutMedia?.matches === true;
   }
@@ -1947,6 +1955,9 @@
   // Sidebar collapse (icon rail). Device-local like the keyboard shortcuts;
   // theme-init.js applies the stored state before paint.
   const sidebarCollapsedStorageKey = `${STORAGE_PREFIX}sidebarCollapsed`;
+  // Set when opening a preview auto-collapsed the sidebar; the close path
+  // restores the expanded layout without persisting the temporary state.
+  let sidebarCollapsedForPreview = false;
   const sidebarToggleButton = document.createElement("button");
   sidebarToggleButton.className = "icon-button sidebar-toggle";
   sidebarToggleButton.type = "button";
@@ -2056,20 +2067,22 @@
     sidebarToggleButton.setAttribute("title", label);
   }
 
-  function setSidebarCollapsed(collapsed) {
+  function setSidebarCollapsed(collapsed, { persist = true } = {}) {
     if (collapsed) {
       root.dataset.sidebarCollapsed = "true";
     } else {
       root.removeAttribute("data-sidebar-collapsed");
     }
-    try {
-      if (collapsed) {
-        localStorage.setItem(sidebarCollapsedStorageKey, "true");
-      } else {
-        localStorage.removeItem(sidebarCollapsedStorageKey);
+    if (persist) {
+      try {
+        if (collapsed) {
+          localStorage.setItem(sidebarCollapsedStorageKey, "true");
+        } else {
+          localStorage.removeItem(sidebarCollapsedStorageKey);
+        }
+      } catch {
+        // Storage being unavailable only loses the state across reloads.
       }
-    } catch {
-      // Storage being unavailable only loses the state across reloads.
     }
     syncSidebarToggle();
     // Collapsing the rail also closes an empty search field that the rail's
@@ -2088,7 +2101,32 @@
     if (sidebarActionsOpen()) positionSidebarActionsPointer();
   }
 
+  // In compact landscape the preview keeps the feed column beside it, so an
+  // expanded sidebar would squeeze the feed into a sliver; drop to the rail
+  // for as long as the preview is open.
+  function collapseSidebarForPreview() {
+    if (
+      layoutUsesSidebar() &&
+      compactLandscapePreviewMedia?.matches === true &&
+      root.dataset.sidebarCollapsed !== "true"
+    ) {
+      sidebarCollapsedForPreview = true;
+      setSidebarCollapsed(true, { persist: false });
+    }
+  }
+
+  function restoreSidebarAfterPreview() {
+    if (!sidebarCollapsedForPreview) return;
+    sidebarCollapsedForPreview = false;
+    // A manual expand during the preview already restored the layout.
+    if (root.dataset.sidebarCollapsed === "true") {
+      setSidebarCollapsed(false, { persist: false });
+    }
+  }
+
   sidebarToggleButton.addEventListener("click", () => {
+    // A manual toggle wins over the preview's temporary collapse.
+    sidebarCollapsedForPreview = false;
     setSidebarCollapsed(root.dataset.sidebarCollapsed !== "true");
   });
   syncSidebarToggle();
@@ -3886,6 +3924,7 @@
     pageBody?.classList.remove("is-preview-open");
     document.body.classList.remove("is-preview-open");
     root.classList.remove("is-preview-open");
+    restoreSidebarAfterPreview();
     unlockPreviewScroll();
     setPreviewChromeHidden(false);
     previewLastScrollTop = 0;
@@ -4053,6 +4092,9 @@
     const controller = new AbortController();
     previewAbortController = controller;
 
+    // Collapse before the panel's split width is computed so it opens straight
+    // into the rail layout instead of animating from the expanded one.
+    if (wasHidden) collapseSidebarForPreview();
     lockPreviewScroll();
     previewPanel.classList.remove("is-hidden");
     syncPreviewBackgroundInert();

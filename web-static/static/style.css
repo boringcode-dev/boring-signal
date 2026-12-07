@@ -4481,31 +4481,6 @@ body.is-dialog-open {
   }
 }
 
-/* Phones in landscape (and narrow landscape windows) cannot fit the 65/35
-   feed–preview split beside the sidebar: the feed column collapses to an
-   unusable sliver. The preview takes the whole content column instead; the
-   sidebar stays visible and the feed waits behind the panel. */
-@media (min-width: 901px) and (orientation: landscape) and (max-height: 520px),
-  (min-width: 901px) and (orientation: landscape) and (max-width: 1000px) {
-  :root[data-ui-layout='sidebar'] body.is-preview-open {
-    --preview-panel-width: calc(
-      100vw - var(--safe-left) - var(--sidebar-width)
-    );
-  }
-
-  :root[data-ui-layout='sidebar'] body.is-preview-open .feed-column {
-    visibility: hidden;
-  }
-
-  /* With the rail collapsed the content column is wider; pin the panel to
-     that full width directly so it cannot lag behind the rail state. */
-  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
-    body.is-preview-open
-    .preview-panel {
-    width: calc(100vw - var(--safe-left) - 3.5rem);
-  }
-}
-
 @media (max-width: 560px) and (orientation: portrait) and (display-mode: standalone) {
   :root {
     /* Keeps the top row clear of the iOS status-bar blur. */
