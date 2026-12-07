@@ -105,6 +105,25 @@ interface FeedRow {
 const FEED_COLUMNS =
   "id, url, title, site_url, etag, last_modified, enabled, last_fetched_at, last_error";
 
+interface CategoryRow {
+  id: number;
+  name: string;
+  sort_order: number;
+}
+
+interface CategorySourceRow {
+  category_id: number;
+  source: string;
+}
+
+/** A feed category with its assigned source keys (built-ins or `feed:<id>`). */
+export interface CategoryRecord {
+  id: number;
+  name: string;
+  sortOrder: number;
+  sources: string[];
+}
+
 interface FeedIconRow {
   content_type: string;
   data: ArrayBuffer | Uint8Array | number[];
@@ -1405,6 +1424,33 @@ export class D1Repository implements FeedRepository {
       )
       .all<FeedRow>();
     return results.map(rowToFeedRecord);
+  }
+
+  async listCategories(): Promise<CategoryRecord[]> {
+    const [{ results: rows }, { results: links }] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT id, name, sort_order FROM categories ORDER BY sort_order ASC, id ASC`,
+        )
+        .all<CategoryRow>(),
+      this.db
+        .prepare(
+          `SELECT category_id, source FROM category_sources ORDER BY category_id ASC, source ASC`,
+        )
+        .all<CategorySourceRow>(),
+    ]);
+    const sourcesByCategory = new Map<number, string[]>();
+    for (const link of links) {
+      const sources = sourcesByCategory.get(link.category_id) ?? [];
+      sources.push(link.source);
+      sourcesByCategory.set(link.category_id, sources);
+    }
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      sortOrder: row.sort_order,
+      sources: sourcesByCategory.get(row.id) ?? [],
+    }));
   }
 
   async getFeedIcon(feedId: number): Promise<StoredFeedIcon | null> {

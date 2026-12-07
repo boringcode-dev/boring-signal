@@ -38,6 +38,7 @@ function render(overrides: Partial<FeedItem> = {}): string {
         iconPath: "/static/source-icons/hackernews.svg",
       },
     ],
+    categoryRegistry: [],
     appScriptUrl: "/static/app.js",
   });
 }

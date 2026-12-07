@@ -40,6 +40,7 @@ function render(
         iconPath: "/static/source-icons/github.svg",
       },
     ],
+    categoryRegistry: [],
     currentYear: 2026,
     canonicalUrl: "https://example.com/status",
     appVersion: "test",

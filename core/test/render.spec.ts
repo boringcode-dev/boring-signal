@@ -20,6 +20,7 @@ function renderPage(
     errors,
     sourceFilters,
     sourceRegistry: [],
+    categoryRegistry: [],
     currentSource: "all",
     searchQuery: "",
     searchOpen: false,
@@ -137,6 +138,7 @@ describe("renderIndexPage", () => {
       errors: [],
       sourceFilters: [],
       sourceRegistry: [],
+      categoryRegistry: [],
       currentSource: "all",
       searchQuery: "",
       searchOpen: false,
@@ -419,6 +421,7 @@ function renderNotifications(
         iconPath: "/static/source-icons/github.svg",
       },
     ],
+    categoryRegistry: [],
     currentYear: 2026,
     canonicalUrl: "https://example.com/notifications",
     appVersion: "test",
@@ -567,6 +570,7 @@ describe("source registry embedding", () => {
       errors: [],
       sourceFilters: [],
       sourceRegistry: registry,
+      categoryRegistry: [],
       currentSource: "all",
       searchQuery: "",
       searchOpen: false,
@@ -598,5 +602,160 @@ describe("source registry embedding", () => {
     expect(html).toContain(
       'src="/static/source-icons/hackernews.svg"',
     );
+  });
+});
+
+describe("feed categories", () => {
+  const categories = [
+    { id: 1, name: "Technology", sourceKeys: ["hackernews", "github"] },
+    {
+      id: 2,
+      name: "Software Engineering",
+      sourceKeys: ["github"],
+    },
+    { id: 4, name: "Security", sourceKeys: [] },
+  ];
+  const sources = [
+    {
+      key: "hackernews",
+      label: "Hacker News",
+      iconPath: "/static/source-icons/hackernews.svg",
+    },
+    {
+      key: "github",
+      label: "GitHub Trending",
+      iconPath: "/static/source-icons/github.svg",
+    },
+    {
+      key: "feed:7",
+      label: "Example <Blog>",
+      iconPath: "/static/source-icons/rss.svg",
+    },
+  ];
+
+  function renderWithCategories(
+    categoryRegistry = categories,
+  ): string {
+    return renderIndexPage({
+      cards: [],
+      errors: [],
+      sourceFilters: [],
+      sourceRegistry: sources,
+      categoryRegistry,
+      currentSource: "all",
+      searchQuery: "",
+      searchOpen: false,
+      emptyMessage: "No items yet.",
+      pageSize: 12,
+      hasNext: false,
+      currentYear: 2026,
+      canonicalUrl: "https://example.com/",
+      socialImageUrl: "https://example.com/og.png",
+      appVersion: "test",
+      inlineCss: ":root{}",
+      themeInitScript: "",
+      appScriptUrl: "/static/app.js",
+      nonce: "test-nonce",
+    });
+  }
+
+  it("embeds the category registry on the body", () => {
+    const html = renderWithCategories();
+    expect(html).toContain(
+      'data-category-registry="[{&quot;id&quot;:1,&quot;name&quot;:&quot;Technology&quot;,&quot;sourceKeys&quot;:[&quot;hackernews&quot;,&quot;github&quot;]',
+    );
+  });
+
+  it("keeps interest chips visible above the feed list", () => {
+    const html = renderWithCategories();
+    expect(html).toContain("data-interest-chips");
+    expect(html).toContain('data-interest-id="1"');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain(">Technology</button>");
+    expect(html).toContain(">Software Engineering</button>");
+    expect(html).toContain(">Security</button>");
+    expect(html).not.toContain("data-source-search");
+    expect(html).not.toContain("data-interest-menu");
+  });
+
+  it("keeps source rows one line without category subtext", () => {
+    const html = renderWithCategories();
+    expect(html).toContain('data-source-key="hackernews"');
+    expect(html).toContain('data-source-key="feed:7"');
+    expect(html).not.toContain("data-source-categories");
+    expect(html).not.toContain("Technology · Software Engineering");
+  });
+
+  it("escapes category names in chips and rows", () => {
+    const html = renderWithCategories([
+      {
+        id: 9,
+        name: '<script>alert("x")</script>',
+        sourceKeys: ["github"],
+      },
+    ]);
+    expect(html).not.toContain('<script>alert("x")</script>');
+    expect(html).toContain("&lt;script&gt;");
+  });
+
+  it("groups the shared sidebar navigation under category headings", () => {
+    const html = renderNotificationsPage({
+      entries: [],
+      offset: 0,
+      pageSize: 30,
+      hasOlder: false,
+      typeFilter: "briefing",
+      sidebarSources: sources,
+      categoryRegistry: categories,
+      currentYear: 2026,
+      canonicalUrl: "https://example.com/notifications",
+      appVersion: "test",
+      inlineCss: ":root{}",
+      themeInitScript: "",
+      notificationsScriptUrl: "/static/notifications.js",
+      appScriptUrl: "/static/app.js",
+      nonce: "test-nonce",
+    });
+
+    // A source belongs to its first category in category order.
+    expect(html).toContain('data-filter-group="category:1"');
+    expect(html).toContain(">Technology</span>");
+    expect(html).not.toContain('data-filter-group="category:2"');
+    expect(html).not.toContain('data-filter-group="category:4"');
+    // An uncategorized feed lands under Other.
+    expect(html).toContain('data-filter-group="other"');
+    expect(html).toContain(">Other</span>");
+    expect(html.indexOf("Technology")).toBeLessThan(
+      html.indexOf('data-sidebar-source="hackernews"'),
+    );
+    expect(html.indexOf('data-sidebar-source="github"')).toBeLessThan(
+      html.indexOf("Other"),
+    );
+    expect(html.indexOf("Other")).toBeLessThan(
+      html.indexOf('data-sidebar-source="feed:7"'),
+    );
+  });
+
+  it("renders the shared sidebar flat when no categories are available", () => {
+    const html = renderNotificationsPage({
+      entries: [],
+      offset: 0,
+      pageSize: 30,
+      hasOlder: false,
+      typeFilter: "briefing",
+      sidebarSources: sources,
+      categoryRegistry: [],
+      currentYear: 2026,
+      canonicalUrl: "https://example.com/notifications",
+      appVersion: "test",
+      inlineCss: ":root{}",
+      themeInitScript: "",
+      notificationsScriptUrl: "/static/notifications.js",
+      appScriptUrl: "/static/app.js",
+      nonce: "test-nonce",
+    });
+
+    expect(html).not.toContain("data-filter-group");
+    expect(html).toContain('data-sidebar-source="feed:7"');
   });
 });

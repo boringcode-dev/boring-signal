@@ -178,6 +178,10 @@ Common failures:
   same row even when a long guid exceeds the permalink route's 200-character
   limit.
 
+## Feed categories
+
+Categories are rows in `categories` (name, sort order) and `category_sources` (category id, source key), created and seeded by migration `0020_feed_categories.sql`. The companion admin is the only writer; the public app reads them on the home, notifications, status, and item routes. A read failure logs `categories_load_failed` and renders the pages without interest chips or sidebar headings — it never fails the request. Because the home and notifications HTML are edge-cached, an admin category change appears after the cache expires or the next deploy; there is no invalidation hook.
+
 ## Published feeds, permalinks, and WebSub
 
 `GET /feed.xml` (RSS 2.0), `GET /feed.atom` (Atom 1.0), and `GET /feed.json` (JSON Feed 1.1) publish the stored feed; `/feed/<source>.xml|.atom|.json` scopes a single source (`hackernews`, `github`, `huggingface`, or `feed:<id>` for a user feed). Each item's GUID is its server-rendered permalink at `/item/<source>/<external_id>`, which returns canonical, Open Graph, and schema.org JSON-LD metadata. Feeds and permalinks serve only stored D1 rows.

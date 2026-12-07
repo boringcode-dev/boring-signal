@@ -12,7 +12,9 @@
 //     the whole site down.
 
 import type { FeedRecord } from "../../../core/domain.ts";
+import type { CategoryRegistryEntry } from "../../../core/render.ts";
 import { build, type Source } from "../../../core/sources/index.ts";
+import type { CategoryRecord } from "./repository.ts";
 
 export interface FeedReader {
   listFeeds(): Promise<FeedRecord[]>;
@@ -34,4 +36,21 @@ export async function loadSourceRegistry(
     policy.onError(error);
     return build();
   }
+}
+
+/**
+ * Shapes categories for the client payload and drops links to sources the
+ * enabled registry no longer contains. A category with no remaining links
+ * stays in the list so Settings → Sources can still offer it as an interest.
+ */
+export function buildCategoryRegistry(
+  categories: CategoryRecord[],
+  sources: Source[],
+): CategoryRegistryEntry[] {
+  const enabled = new Set(sources.map((source) => source.key()));
+  return categories.map((category) => ({
+    id: category.id,
+    name: category.name,
+    sourceKeys: category.sources.filter((source) => enabled.has(source)),
+  }));
 }

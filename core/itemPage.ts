@@ -13,6 +13,7 @@ import {
   renderSidebarFooter,
   sourceIconPath,
   sourceLabel,
+  type CategoryRegistryEntry,
   type SidebarSourceLink,
 } from "./render.ts";
 import { buildCards } from "./service.ts";
@@ -30,6 +31,7 @@ export interface ItemPageData {
   themeInitScript: string;
   currentYear: number;
   sidebarSources: SidebarSourceLink[];
+  categoryRegistry: CategoryRegistryEntry[];
   /** Content-hashed /static/app.js; wires the shared header actions. */
   appScriptUrl: string;
   /** Present when the digest feature is enabled; drives the bell. */
@@ -217,7 +219,7 @@ export function renderItemPage(data: ItemPageData): string {
     <style>${data.inlineCss}</style>
     <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
   </head>
-  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sidebarSources))}">
+  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sidebarSources))}" data-category-registry="${escapeHtml(JSON.stringify(data.categoryRegistry))}">
     <header class="shell page-header item-page-header">
       <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">
@@ -231,10 +233,10 @@ export function renderItemPage(data: ItemPageData): string {
         </a>
         ${renderHeaderActions({ notificationsHref: data.notificationsHref })}
       </div>
-      ${renderSidebarControls(data.sidebarSources)}
+      ${renderSidebarControls(data.sidebarSources, data.categoryRegistry)}
       ${renderSidebarFooter(data.currentYear, { includeStatusLink: false })}
     </header>
-    ${renderAppDialogs({ sources: data.sidebarSources, appVersion: data.appVersion })}
+    ${renderAppDialogs({ sources: data.sidebarSources, categories: data.categoryRegistry, appVersion: data.appVersion })}
     <main class="shell page-body item-page-body">
       <article class="item-card item-page-card" data-source="${escapeHtml(item.source)}">
         <p class="item-host item-page-source">

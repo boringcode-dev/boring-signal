@@ -54,7 +54,7 @@ import {
   parseStoredSyncBlob,
 } from "../../../core/sync.ts";
 import { buildSavedArticlePayload } from "../../../core/saved.ts";
-import { D1Repository } from "./repository.ts";
+import { D1Repository, type CategoryRecord } from "./repository.ts";
 import { CloudflareLlmRanker } from "./llmRanker.ts";
 import { CloudflareEmbedder } from "./embedder.ts";
 import { createPreviewFallback } from "./previewFallbackChain.ts";
@@ -122,7 +122,7 @@ import {
   REFRESH_LOCK_TTL_SECONDS,
   refreshSourceGuarded,
 } from "./refreshRunner.ts";
-import { loadSourceRegistry } from "./registry.ts";
+import { buildCategoryRegistry, loadSourceRegistry } from "./registry.ts";
 import { sourceIconPath, toSidebarSources } from "./sourceIcons.ts";
 import {
   FEED_FALLBACK_ICON,
@@ -386,9 +386,23 @@ async function routeRequest(
         );
       },
     }));
+  // Categories are presentation metadata for the filter groups and the
+  // Settings interests list. A failed read logs and degrades to none instead
+  // of failing the page, mirroring the source-registry fallback policy.
+  let categoriesPromise: Promise<CategoryRecord[]> | null = null;
+  const getCategories = (): Promise<CategoryRecord[]> =>
+    (categoriesPromise ??= repo.listCategories().catch((error) => {
+      console.warn(
+        JSON.stringify({
+          event: "categories_load_failed",
+          error: errorMessage(error),
+        }),
+      );
+      return [];
+    }));
 
   if (url.pathname === "/") {
-    return handleHome(url, env, repo, await getSources());
+    return handleHome(url, env, repo, await getSources(), await getCategories());
   }
   const feedRoute = parseFeedPath(url.pathname);
   if (feedRoute) {
@@ -396,10 +410,23 @@ async function routeRequest(
   }
   const itemRoute = parseItemPath(url.pathname);
   if (itemRoute) {
-    return handleItemPage(url, env, repo, await getSources(), itemRoute);
+    return handleItemPage(
+      url,
+      env,
+      repo,
+      await getSources(),
+      await getCategories(),
+      itemRoute,
+    );
   }
   if (url.pathname === "/notifications") {
-    return handleNotifications(url, env, repo, await getSources());
+    return handleNotifications(
+      url,
+      env,
+      repo,
+      await getSources(),
+      await getCategories(),
+    );
   }
   if (url.pathname === "/notifications/list") {
     return handleNotificationsList(url, env, repo);
@@ -423,6 +450,7 @@ async function routeRequest(
       env,
       repo,
       sources: await getSources(),
+      categories: await getCategories(),
       loadAsset: (path) => loadInlineAsset(env, path),
       appScriptUrl: await resolveAssetUrl(env, "/static/app.js"),
     });
@@ -542,6 +570,7 @@ async function handleHome(
   env: Env,
   repo: D1Repository,
   sources: Source[],
+  categories: CategoryRecord[],
 ): Promise<Response> {
   const protocolAction = normalizeProtocolAction(url.searchParams.get("open"));
   const source = normalizeSource(
@@ -604,6 +633,7 @@ async function handleHome(
     searchOpen: searchQuery !== "",
     emptyMessage: buildEmptyMessage(source, searchQuery, sources),
     sourceRegistry: sourceRegistry(sources),
+    categoryRegistry: buildCategoryRegistry(categories, sources),
     pageSize: PAGE_SIZE,
     hasNext,
     currentYear: new Date().getUTCFullYear(),
@@ -842,6 +872,7 @@ async function handleItemPage(
   env: Env,
   repo: D1Repository,
   sources: Source[],
+  categories: CategoryRecord[],
   route: ItemRoute,
 ): Promise<Response> {
   const source = sources.find((candidate) => candidate.key() === route.source);
@@ -864,6 +895,7 @@ async function handleItemPage(
     themeInitScript,
     currentYear: new Date().getUTCFullYear(),
     sidebarSources: toSidebarSources(sources),
+    categoryRegistry: buildCategoryRegistry(categories, sources),
     appScriptUrl,
     notificationsHref: digestEnabled(env) ? "/notifications" : undefined,
   });
@@ -1811,6 +1843,7 @@ async function handleNotifications(
   env: Env,
   repo: D1Repository,
   sources: Source[],
+  categories: CategoryRecord[],
 ): Promise<Response> {
   if (!digestEnabled(env)) return new Response("not found", { status: 404 });
 
@@ -1820,12 +1853,19 @@ async function handleNotifications(
   const cacheEnabled = appVersion !== "dev";
   const stamp = await repo.latestDigestId();
   const sidebarSources = toSidebarSources(sources);
+  const categoryRegistry = buildCategoryRegistry(categories, sources);
   const cacheRequest = notificationsCacheRequest(
     typeFilter,
     offset,
     stamp,
     appVersion,
     sidebarSources.map((source) => source.key).join(","),
+    categoryRegistry
+      .map(
+        (category) =>
+          `${category.id}:${category.name}:${category.sourceKeys.join("+")}`,
+      )
+      .join(","),
   );
   if (cacheEnabled) {
     const cached = await readEdgeCache(cacheRequest);
@@ -1848,6 +1888,7 @@ async function handleNotifications(
     hasOlder,
     typeFilter,
     sidebarSources,
+    categoryRegistry,
     currentYear: new Date().getUTCFullYear(),
     canonicalUrl: `${url.origin}${url.pathname}${url.search}`,
     appVersion,
@@ -1883,8 +1924,9 @@ function notificationsCacheRequest(
   stamp: number,
   appVersion: string,
   sourceStamp: string,
+  categoryStamp: string,
 ): Request {
-  const raw = `notifications:v2:${typeFilter}|${offset}|${stamp}|${appVersion}|${sourceStamp}`;
+  const raw = `notifications:v3:${typeFilter}|${offset}|${stamp}|${appVersion}|${sourceStamp}|${categoryStamp}`;
   const url = `https://signal-internal.invalid/notifications-page-cache?k=${encodeURIComponent(raw)}`;
   return new Request(url, { method: "GET" });
 }
