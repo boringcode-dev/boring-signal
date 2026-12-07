@@ -396,7 +396,7 @@ button {
   align-items: center;
   gap: 0.5rem;
   font-family: var(--font-display);
-  font-size: clamp(1.3rem, 2.6vw, 1.65rem);
+  font-size: 1.35rem;
   font-weight: 600;
   letter-spacing: -0.035em;
 }
@@ -500,16 +500,6 @@ button {
 }
 
 .segmented::-webkit-scrollbar {
-  display: none;
-}
-
-/* Category groups are layoutless in the top bar so the chips stay one flat
-   row; the sidebar layout turns them into labeled sections. */
-.filter-group {
-  display: contents;
-}
-
-.filter-group-heading {
   display: none;
 }
 
@@ -1068,7 +1058,7 @@ button {
 .config-tab-panels {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: min(55vh, 26rem);
+  height: min(55vh, 26rem);
   overflow-y: auto;
   overscroll-behavior: contain;
   padding-bottom: 0.25rem;
@@ -1318,43 +1308,152 @@ button {
   line-height: 1.4;
 }
 
-/* Settings → Sources: always-visible category chips filter the feed rows
-   below. Rows show only the source title — no category subtext. */
+/* Settings → Sources: a multi-select category selectbox filters the feed
+   rows below. Picked categories render as removable tags inside the field;
+   rows show only the source title — no category subtext. */
 .source-filter {
+  position: relative;
+}
+
+.interest-select {
+  position: relative;
+}
+
+.interest-select-field {
   display: flex;
-  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: center;
   gap: 0.5rem;
-}
-
-.interest-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-}
-
-.interest-chip {
-  padding: 0.3rem 0.7rem;
+  padding: 0.625rem 0.875rem;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 0.75rem;
   background: var(--surface);
-  color: var(--muted);
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 16px;
   cursor: pointer;
   transition: 140ms ease;
 }
 
-.interest-chip:hover {
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+.interest-select-field:focus-within,
+.interest-select.is-open .interest-select-field {
+  border-color: color-mix(in srgb, var(--accent) 44%, var(--border));
+}
+
+.interest-select-values {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+/* An empty values slot must not split the free space with the placeholder,
+   which would push the placeholder toward the centre. */
+.interest-select-values:empty {
+  display: none;
+}
+
+.interest-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.14rem 0.45rem;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.interest-tag-x {
+  font-size: 0.8rem;
+  line-height: 1;
+}
+
+.interest-select-placeholder {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.interest-select-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-left: auto;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: 140ms ease;
+}
+
+.interest-select-toggle:hover {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--text);
 }
 
-.interest-chip[aria-pressed='true'] {
-  border-color: var(--accent);
+.interest-select-chevron {
+  width: 1rem;
+  height: 1rem;
+  transition: transform 140ms ease;
+}
+
+.interest-select-toggle[aria-expanded='true'] .interest-select-chevron {
+  transform: rotate(180deg);
+}
+
+.interest-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  left: 0;
+  z-index: 20;
+  display: grid;
+  gap: 0.125rem;
+  max-height: 11rem;
+  overflow-y: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.interest-option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  padding: 0.45rem 0.5rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.84rem;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.interest-option:hover {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+}
+
+.interest-option[aria-pressed='true'] {
   background: var(--accent-soft);
   color: var(--accent);
+  font-weight: 600;
 }
 
 .source-filter-empty {
@@ -4364,30 +4463,6 @@ body.is-dialog-open {
 
   :root[data-ui-layout='sidebar'] .filter-button--for-you {
     gap: 0.625rem;
-  }
-
-  /* Selected feed chips group under their category headings; the collapsed
-     icon rail keeps only the chips. */
-  :root[data-ui-layout='sidebar'] .filter-group {
-    display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
-  }
-
-  :root[data-ui-layout='sidebar'] .filter-group-heading {
-    display: block;
-    padding: 0.5rem 0.5rem 0.125rem;
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: 0.62rem;
-    font-weight: 600;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-  }
-
-  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
-    .filter-group-heading {
-    display: none;
   }
 
   :root[data-ui-layout='sidebar'] .sidebar-toggle {

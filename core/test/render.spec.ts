@@ -666,16 +666,20 @@ describe("feed categories", () => {
     );
   });
 
-  it("keeps interest chips visible above the feed list", () => {
+  it("renders a multi-select category selectbox", () => {
     const html = renderWithCategories();
-    expect(html).toContain("data-interest-chips");
-    expect(html).toContain('data-interest-id="1"');
-    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain("data-interest-select");
+    expect(html).toContain("data-interest-field");
+    expect(html).toContain("data-interest-toggle");
+    expect(html).toContain("data-interest-menu");
+    expect(html).not.toContain("data-interest-clear");
+    expect(html).toContain('class="interest-menu is-hidden"');
+    expect(html).toContain('data-interest-option="1" aria-pressed="false"');
     expect(html).toContain(">Technology</button>");
     expect(html).toContain(">Software Engineering</button>");
     expect(html).toContain(">Security</button>");
-    expect(html).not.toContain("data-source-search");
-    expect(html).not.toContain("data-interest-menu");
+    expect(html).toContain("Select categories");
+    expect(html).not.toContain("data-interest-chips");
   });
 
   it("keeps source rows one line without category subtext", () => {
@@ -698,7 +702,7 @@ describe("feed categories", () => {
     expect(html).toContain("&lt;script&gt;");
   });
 
-  it("groups the shared sidebar navigation under category headings", () => {
+  it("renders the shared sidebar as a flat feed list", () => {
     const html = renderNotificationsPage({
       entries: [],
       offset: 0,
@@ -717,45 +721,10 @@ describe("feed categories", () => {
       nonce: "test-nonce",
     });
 
-    // A source belongs to its first category in category order.
-    expect(html).toContain('data-filter-group="category:1"');
-    expect(html).toContain(">Technology</span>");
-    expect(html).not.toContain('data-filter-group="category:2"');
-    expect(html).not.toContain('data-filter-group="category:4"');
-    // An uncategorized feed lands under Other.
-    expect(html).toContain('data-filter-group="other"');
-    expect(html).toContain(">Other</span>");
-    expect(html.indexOf("Technology")).toBeLessThan(
-      html.indexOf('data-sidebar-source="hackernews"'),
-    );
-    expect(html.indexOf('data-sidebar-source="github"')).toBeLessThan(
-      html.indexOf("Other"),
-    );
-    expect(html.indexOf("Other")).toBeLessThan(
-      html.indexOf('data-sidebar-source="feed:7"'),
-    );
-  });
-
-  it("renders the shared sidebar flat when no categories are available", () => {
-    const html = renderNotificationsPage({
-      entries: [],
-      offset: 0,
-      pageSize: 30,
-      hasOlder: false,
-      typeFilter: "briefing",
-      sidebarSources: sources,
-      categoryRegistry: [],
-      currentYear: 2026,
-      canonicalUrl: "https://example.com/notifications",
-      appVersion: "test",
-      inlineCss: ":root{}",
-      themeInitScript: "",
-      notificationsScriptUrl: "/static/notifications.js",
-      appScriptUrl: "/static/app.js",
-      nonce: "test-nonce",
-    });
-
     expect(html).not.toContain("data-filter-group");
+    expect(html).not.toContain("filter-group-heading");
+    expect(html).toContain('data-sidebar-source="hackernews"');
+    expect(html).toContain('data-sidebar-source="github"');
     expect(html).toContain('data-sidebar-source="feed:7"');
   });
 });
