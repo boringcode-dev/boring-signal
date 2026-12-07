@@ -752,15 +752,24 @@ export function renderAppDialogs({
             <h3 id="config-sources-title" class="config-section-title">Sources</h3>
             <p class="config-section-copy">Show or hide sources in the filter bar and the combined feed view. Pick interests to narrow this list; they do not select feeds.</p>
           </div>
-          <div class="source-filter">
-            <div class="interest-chips${categories.length === 0 ? " is-hidden" : ""}" data-interest-chips role="group" aria-label="Interests">
+          <div class="source-filter" data-source-filter>
+            <div class="source-filter-field">
+              <span class="source-filter-tokens" data-interest-tokens></span>
+              <input class="source-search-input" type="search" data-source-search aria-label="Search feeds or pick interests" placeholder="Search feeds or pick interests" autocomplete="off" spellcheck="false" />
+              <button class="source-filter-toggle${categories.length === 0 ? " is-hidden" : ""}" type="button" data-interest-toggle aria-label="Pick interests" title="Pick interests" aria-expanded="false" aria-controls="config-interest-menu">
+                <svg class="source-filter-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>
+              </button>
+            </div>
+            <div class="interest-menu is-hidden" id="config-interest-menu" data-interest-menu role="group" aria-label="Interests">
               ${categories
                 .map(
-                  (category) => `<button class="interest-chip" type="button" data-interest-id="${category.id}" aria-pressed="false">${escapeHtml(category.name)}</button>`,
+                  (category) => `<label class="interest-option">
+                <input type="checkbox" data-interest-option value="${category.id}" />
+                <span class="interest-option-label">${escapeHtml(category.name)}</span>
+              </label>`,
                 )
                 .join("\n              ")}
             </div>
-            <input class="interests-input source-search-input" type="search" data-source-search aria-label="Search sources" placeholder="Search sources" autocomplete="off" spellcheck="false" />
           </div>
           <p class="config-section-copy source-filter-empty is-hidden" data-source-filter-empty>No sources match your interests and search.</p>
           <div class="config-options" data-source-options>

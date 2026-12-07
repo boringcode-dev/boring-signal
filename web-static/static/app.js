@@ -154,7 +154,10 @@
     ),
   );
   const configSaveButton = document.querySelector("[data-source-config-save]");
-  const interestChips = document.querySelector("[data-interest-chips]");
+  const sourceFilterRoot = document.querySelector("[data-source-filter]");
+  const interestTokens = document.querySelector("[data-interest-tokens]");
+  const interestMenu = document.querySelector("[data-interest-menu]");
+  const interestToggle = document.querySelector("[data-interest-toggle]");
   const sourceSearchInput = document.querySelector("[data-source-search]");
   const sourceOptionsContainer = document.querySelector(
     "[data-source-options]",
@@ -2775,24 +2778,50 @@
       .join(" · ");
   }
 
+  function renderInterestTokens() {
+    if (!interestTokens) return;
+    interestTokens.innerHTML = trustedHtml(
+      categoryRegistry
+        .filter((category) => draftFeedInterests.includes(category.id))
+        .map(
+          (category) =>
+            `<button class="interest-token" type="button" data-interest-token="${escapeAttr(String(category.id))}" aria-label="Remove ${escapeAttr(category.name)} interest">${escapeHtml(category.name)}<span class="interest-token-x" aria-hidden="true">×</span></button>`,
+        )
+        .join(""),
+    );
+  }
+
+  function renderInterestOptions() {
+    if (!interestMenu) return;
+    interestMenu.innerHTML = trustedHtml(
+      categoryRegistry
+        .map((category) => {
+          const checked = draftFeedInterests.includes(category.id);
+          return `<label class="interest-option">
+                <input type="checkbox" data-interest-option value="${escapeAttr(String(category.id))}"${checked ? " checked" : ""} />
+                <span class="interest-option-label">${escapeHtml(category.name)}</span>
+              </label>`;
+        })
+        .join(""),
+    );
+  }
+
+  function setInterestMenuOpen(open) {
+    if (!interestMenu) return;
+    interestMenu.classList.toggle("is-hidden", !open);
+    interestToggle?.setAttribute("aria-expanded", String(open));
+  }
+
   // The server renders this panel for the no-JS case; the client rebuilds it
-  // so the interest chips and every row's category names always come from
+  // so the interest picker and every row's category names always come from
   // the same registry payload the filter bar uses.
   function renderSourcesSettings() {
-    if (interestChips) {
-      interestChips.classList.toggle(
-        "is-hidden",
-        categoryRegistry.length === 0,
-      );
-      interestChips.innerHTML = trustedHtml(
-        categoryRegistry
-          .map((category) => {
-            const pressed = draftFeedInterests.includes(category.id);
-            return `<button class="interest-chip${pressed ? " is-selected" : ""}" type="button" data-interest-id="${escapeAttr(String(category.id))}" aria-pressed="${String(pressed)}">${escapeHtml(category.name)}</button>`;
-          })
-          .join(""),
-      );
-    }
+    interestToggle?.classList.toggle(
+      "is-hidden",
+      categoryRegistry.length === 0,
+    );
+    renderInterestTokens();
+    renderInterestOptions();
     if (sourceOptionsContainer) {
       sourceOptionsContainer.innerHTML = trustedHtml(
         settingsSourceEntries()
@@ -2813,6 +2842,7 @@
       );
     }
     applySourceFiltering();
+    setInterestMenuOpen(false);
   }
 
   function applySourceFiltering() {
@@ -6059,21 +6089,90 @@
     });
   });
 
-  interestChips?.addEventListener("click", (event) => {
-    const chip = event.target.closest("[data-interest-id]");
-    if (!chip) return;
-    const id = Number(chip.dataset.interestId);
+  sourceSearchInput?.addEventListener("focus", () =>
+    setInterestMenuOpen(true),
+  );
+  sourceSearchInput?.addEventListener("click", () =>
+    setInterestMenuOpen(true),
+  );
+  sourceSearchInput?.addEventListener("input", () => {
+    applySourceFiltering();
+    setInterestMenuOpen(false);
+  });
+
+  interestToggle?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setInterestMenuOpen(
+      interestMenu?.classList.contains("is-hidden") ?? false,
+    );
+  });
+
+  interestMenu?.addEventListener("change", (event) => {
+    const option = event.target.closest("[data-interest-option]");
+    if (!option) return;
+    const id = Number(option.value);
     if (!Number.isInteger(id)) return;
-    const pressed = !draftFeedInterests.includes(id);
-    draftFeedInterests = pressed
-      ? [...draftFeedInterests, id]
-      : draftFeedInterests.filter((value) => value !== id);
-    chip.setAttribute("aria-pressed", String(pressed));
-    chip.classList.toggle("is-selected", pressed);
+    if (option.checked) {
+      if (!draftFeedInterests.includes(id)) {
+        draftFeedInterests = [...draftFeedInterests, id];
+      }
+    } else {
+      draftFeedInterests = draftFeedInterests.filter(
+        (value) => value !== id,
+      );
+    }
+    renderInterestTokens();
     applySourceFiltering();
   });
 
-  sourceSearchInput?.addEventListener("input", applySourceFiltering);
+  interestTokens?.addEventListener("click", (event) => {
+    const token = event.target.closest("[data-interest-token]");
+    if (!token) return;
+    const id = Number(token.dataset.interestToken);
+    if (!Number.isInteger(id)) return;
+    draftFeedInterests = draftFeedInterests.filter((value) => value !== id);
+    const option = interestMenu?.querySelector(
+      `[data-interest-option][value="${CSS.escape(String(id))}"]`,
+    );
+    if (option) option.checked = false;
+    renderInterestTokens();
+    applySourceFiltering();
+    sourceSearchInput?.focus();
+    // Focusing the input reopens the menu; close it again so removing a
+    // token never leaves the picker covering the feed list.
+    setInterestMenuOpen(false);
+  });
+
+  sourceFilterRoot?.addEventListener("focusout", (event) => {
+    if (!interestMenu || interestMenu.classList.contains("is-hidden")) return;
+    const next = event.relatedTarget;
+    if (next instanceof Node && sourceFilterRoot.contains(next)) return;
+    setInterestMenuOpen(false);
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!sourceFilterRoot || !interestMenu) return;
+    if (interestMenu.classList.contains("is-hidden")) return;
+    if (sourceFilterRoot.contains(event.target)) return;
+    setInterestMenuOpen(false);
+  });
+
+  // Capture phase so Escape closes the picker before the native dialog
+  // treats the same key as a request to close Settings.
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape") return;
+      if (!interestMenu || interestMenu.classList.contains("is-hidden")) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setInterestMenuOpen(false);
+      interestToggle?.focus();
+    },
+    true,
+  );
 
   shortcutsOpenButtons.forEach((button) => {
     button.addEventListener("click", () => openShortcutsDialog());
