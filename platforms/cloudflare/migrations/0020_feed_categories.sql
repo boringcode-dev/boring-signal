@@ -20,7 +20,15 @@ INSERT INTO categories (name, sort_order) VALUES
   ('Technology', 0),
   ('Software Engineering', 1),
   ('AI & Machine Learning', 2),
-  ('Startups', 3);
+  ('Startups & Industry', 3),
+  ('Cloud & Infrastructure', 4),
+  ('Data & Databases', 5),
+  ('Distributed Systems', 6),
+  ('Developer Tools & Open Source', 7),
+  ('Frontend & Design', 8),
+  ('Systems & Performance', 9),
+  ('Engineering Leadership & Careers', 10),
+  ('Fintech & Payments', 11);
 
 INSERT INTO category_sources (category_id, source)
 SELECT id, 'hackernews' FROM categories WHERE name = 'Technology';
@@ -28,3 +36,5 @@ INSERT INTO category_sources (category_id, source)
 SELECT id, 'github' FROM categories WHERE name = 'Software Engineering';
 INSERT INTO category_sources (category_id, source)
 SELECT id, 'huggingface' FROM categories WHERE name = 'AI & Machine Learning';
+INSERT INTO category_sources (category_id, source)
+SELECT id, 'github' FROM categories WHERE name = 'Developer Tools & Open Source';

@@ -65,7 +65,25 @@ describe("D1Repository categories", () => {
         sortOrder: 2,
         sources: ["huggingface"],
       },
-      { id: 4, name: "Startups", sortOrder: 3, sources: [] },
+      { id: 4, name: "Startups & Industry", sortOrder: 3, sources: [] },
+      { id: 5, name: "Cloud & Infrastructure", sortOrder: 4, sources: [] },
+      { id: 6, name: "Data & Databases", sortOrder: 5, sources: [] },
+      { id: 7, name: "Distributed Systems", sortOrder: 6, sources: [] },
+      {
+        id: 8,
+        name: "Developer Tools & Open Source",
+        sortOrder: 7,
+        sources: ["github"],
+      },
+      { id: 9, name: "Frontend & Design", sortOrder: 8, sources: [] },
+      { id: 10, name: "Systems & Performance", sortOrder: 9, sources: [] },
+      {
+        id: 11,
+        name: "Engineering Leadership & Careers",
+        sortOrder: 10,
+        sources: [],
+      },
+      { id: 12, name: "Fintech & Payments", sortOrder: 11, sources: [] },
     ]);
   });
 
@@ -76,7 +94,7 @@ describe("D1Repository categories", () => {
     );
     db.prepare(`INSERT INTO categories (name, sort_order) VALUES (?, ?)`).run(
       "Alpha",
-      9,
+      99,
     );
     db.prepare(
       `INSERT INTO category_sources (category_id, source) VALUES (?, ?)`,
@@ -92,7 +110,15 @@ describe("D1Repository categories", () => {
       "Technology",
       "Software Engineering",
       "AI & Machine Learning",
-      "Startups",
+      "Startups & Industry",
+      "Cloud & Infrastructure",
+      "Data & Databases",
+      "Distributed Systems",
+      "Developer Tools & Open Source",
+      "Frontend & Design",
+      "Systems & Performance",
+      "Engineering Leadership & Careers",
+      "Fintech & Payments",
       "Alpha",
     ]);
     expect(
