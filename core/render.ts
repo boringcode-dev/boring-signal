@@ -203,74 +203,17 @@ function renderSearchToggle(active: boolean): string {
             </button>`;
 }
 
-/** One sidebar source group; a blank name renders the links flat. */
-interface SidebarSourceGroup {
-  key: string;
-  name: string;
-  links: SidebarSourceLink[];
-}
-
-/** Assigns each source to its first category in category order; leftovers
- * fall under Other. With no categories the links stay flat. */
-export function groupSidebarSources(
-  sources: SidebarSourceLink[],
-  categories: CategoryRegistryEntry[],
-): SidebarSourceGroup[] {
-  if (categories.length === 0) {
-    return [{ key: "flat", name: "", links: sources }];
-  }
-  const assigned = new Set<string>();
-  const groups: SidebarSourceGroup[] = [];
-  for (const category of categories) {
-    const links = sources.filter(
-      (source) =>
-        !assigned.has(source.key) && category.sourceKeys.includes(source.key),
-    );
-    if (links.length === 0) continue;
-    for (const link of links) assigned.add(link.key);
-    groups.push({
-      key: `category:${category.id}`,
-      name: category.name,
-      links,
-    });
-  }
-  const rest = sources.filter((source) => !assigned.has(source.key));
-  if (rest.length > 0) {
-    groups.push({ key: "other", name: "Other", links: rest });
-  }
-  return groups;
-}
-
 function renderSidebarSourceLink(source: SidebarSourceLink): string {
   return `<a class="filter-button filter-button--icon" href="/?source=${escapeHtml(encodeURIComponent(source.key))}" data-sidebar-source="${escapeHtml(source.key)}" aria-label="${escapeHtml(source.label)}" title="${escapeHtml(source.label)}"><span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeHtml(source.key)}" src="${escapeHtml(source.iconPath)}" alt="" aria-hidden="true" /></span><span class="filter-label">${escapeHtml(source.label)}</span></a>`;
-}
-
-function renderSidebarSourceGroups(
-  sources: SidebarSourceLink[],
-  categories: CategoryRegistryEntry[],
-): string {
-  return groupSidebarSources(sources, categories)
-    .map((group) => {
-      const links = group.links
-        .map(renderSidebarSourceLink)
-        .join("\n            ");
-      if (group.name === "") return links;
-      return `<div class="filter-group" data-filter-group="${escapeHtml(group.key)}">
-            <span class="filter-group-heading" data-filter-heading>${escapeHtml(group.name)}</span>
-            ${links}
-          </div>`;
-    })
-    .join("\n            ");
 }
 
 /** The feed-navigation half of the sidebar for the server-rendered pages
  * (notifications, status). Hidden outside the sidebar layout; links open the
  * feed with the chosen source and the search submits to it. */
-export function renderSidebarControls(
-  sources: SidebarSourceLink[],
-  categories: CategoryRegistryEntry[],
-): string {
-  const sourceLinks = renderSidebarSourceGroups(sources, categories);
+export function renderSidebarControls(sources: SidebarSourceLink[]): string {
+  const sourceLinks = sources
+    .map(renderSidebarSourceLink)
+    .join("\n            ");
   return `<div class="controls-row sidebar-only">
         <div class="filter-cluster">
           <nav class="segmented" data-sidebar-nav aria-label="Source filters">
@@ -734,16 +677,25 @@ export function renderAppDialogs({
             <h3 id="config-sources-title" class="config-section-title">Sources</h3>
             <p class="config-section-copy">Show or hide sources in the filter bar and the combined feed view. Pick interests to narrow this list; they do not select feeds.</p>
           </div>
-          <div class="source-filter">
-            <div class="interest-chips${categories.length === 0 ? " is-hidden" : ""}" data-interest-chips role="group" aria-label="Interests">
-              ${categories
-                .map(
-                  (category) => `<button class="interest-chip" type="button" data-interest-id="${category.id}" aria-pressed="false">${escapeHtml(category.name)}</button>`,
-                )
-                .join("\n              ")}
+          <div class="source-filter" data-source-filter>
+            <div class="interest-select${categories.length === 0 ? " is-hidden" : ""}" data-interest-select>
+              <div class="interest-select-field" data-interest-field>
+                <span class="interest-select-values" data-interest-values></span>
+                <span class="interest-select-placeholder" data-interest-placeholder>Select categories</span>
+                <button class="interest-select-toggle" type="button" data-interest-toggle aria-label="Choose categories" title="Choose categories" aria-expanded="false" aria-controls="config-interest-menu" aria-haspopup="true">
+                  <svg class="interest-select-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>
+                </button>
+              </div>
+              <div class="interest-menu is-hidden" id="config-interest-menu" data-interest-menu role="group" aria-label="Categories">
+                ${categories
+                  .map(
+                    (category) => `<button class="interest-option" type="button" data-interest-option="${category.id}" aria-pressed="false">${escapeHtml(category.name)}</button>`,
+                  )
+                  .join("\n                ")}
+              </div>
             </div>
           </div>
-          <p class="config-section-copy source-filter-empty is-hidden" data-source-filter-empty>No sources match your interests.</p>
+          <p class="config-section-copy source-filter-empty is-hidden" data-source-filter-empty>No feeds to show.</p>
           <div class="config-options" data-source-options>
             ${sources
               .map((entry) => renderSourceOption(entry))
@@ -1414,7 +1366,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
         </a>
         ${renderHeaderActions({ notificationsHref: "/notifications" })}
       </div>
-      ${renderSidebarControls(data.sidebarSources, data.categoryRegistry)}
+      ${renderSidebarControls(data.sidebarSources)}
       ${renderSidebarFooter(data.currentYear)}
     </header>
     ${renderAppDialogs({ sources: data.sidebarSources, categories: data.categoryRegistry, appVersion: data.appVersion })}

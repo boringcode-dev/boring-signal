@@ -154,7 +154,14 @@
     ),
   );
   const configSaveButton = document.querySelector("[data-source-config-save]");
-  const interestChips = document.querySelector("[data-interest-chips]");
+  const interestSelect = document.querySelector("[data-interest-select]");
+  const interestField = document.querySelector("[data-interest-field]");
+  const interestValues = document.querySelector("[data-interest-values]");
+  const interestPlaceholder = document.querySelector(
+    "[data-interest-placeholder]",
+  );
+  const interestToggle = document.querySelector("[data-interest-toggle]");
+  const interestMenu = document.querySelector("[data-interest-menu]");
   const sourceOptionsContainer = document.querySelector(
     "[data-source-options]",
   );
@@ -2015,6 +2022,7 @@
     }
     renderSearch();
     updateFilterOverflow();
+    syncSidebarHeaderTools();
     if (layoutUsesSidebar()) {
       if (sidebarActionsOpen()) positionSidebarActionsPointer();
     } else {
@@ -2068,7 +2076,7 @@
 
   const headerTools = document.createElement("div");
   headerTools.className = "header-tools";
-  headerTools.append(sidebarActionsButton, sidebarToggleButton);
+  headerTools.append(sidebarToggleButton, sidebarActionsButton);
   const sidebarToggleAnchor = document.querySelector(".header-top .brand");
   if (sidebarToggleAnchor) {
     sidebarToggleAnchor.after(headerTools);
@@ -2077,6 +2085,28 @@
   }
 
   const headerActions = document.querySelector(".header-actions");
+  const headerActionsInner = headerActions?.querySelector(
+    ".header-actions-inner",
+  );
+
+  // In the sidebar the refresh control sits on the brand row, between the
+  // collapse and actions buttons; the top bar keeps it in the actions row.
+  function syncSidebarHeaderTools() {
+    if (!refreshButton) return;
+    if (layoutUsesSidebar()) {
+      if (refreshButton.parentElement !== headerTools) {
+        headerTools.insertBefore(refreshButton, sidebarActionsButton);
+      }
+      return;
+    }
+    if (refreshButton.parentElement === headerActionsInner) return;
+    const settingsButton = headerActionsInner?.querySelector(
+      "[data-source-config-open]",
+    );
+    if (settingsButton) {
+      headerActionsInner.insertBefore(refreshButton, settingsButton);
+    }
+  }
 
   function sidebarActionsOpen() {
     return root.dataset.sidebarActionsOpen === "true";
@@ -2265,13 +2295,6 @@
       const key = link.dataset.sidebarSource || "";
       link.classList.toggle("is-hidden", !selected.has(key));
     });
-    // Server-rendered groups keep a heading only while it has a visible link.
-    sidebarNav.querySelectorAll("[data-filter-group]").forEach((group) => {
-      const hasVisibleLink = Array.from(
-        group.querySelectorAll("[data-sidebar-source]"),
-      ).some((link) => !link.classList.contains("is-hidden"));
-      group.classList.toggle("is-hidden", !hasVisibleLink);
-    });
     if (!bookmarksEnabled) {
       sidebarSavedLink?.remove();
       sidebarSavedLink = null;
@@ -2291,35 +2314,6 @@
     sidebarSavedLink.innerHTML = trustedHtml(
       `<span class="filter-icon-wrap">${bookmarkIcons}${count > 0 ? '<span class="filter-badge" aria-hidden="true"></span>' : ""}</span><span class="filter-label">Saved</span>`,
     );
-  }
-
-  // Groups the selected feed chips by their first category in category
-  // order; unassigned feeds fall under Other. No registry keeps the flat row.
-  function filterGroupsForKeys(keys) {
-    const feedKeys = keys.filter((key) => key !== "all" && key !== "saved");
-    if (categoryRegistry.length === 0) {
-      return [{ id: "flat", name: "", keys: feedKeys }];
-    }
-    const assigned = new Set();
-    const groups = [];
-    for (const category of categoryRegistry) {
-      const members = feedKeys.filter(
-        (key) => !assigned.has(key) && category.sourceKeys.includes(key),
-      );
-      for (const key of members) assigned.add(key);
-      if (members.length > 0) {
-        groups.push({
-          id: `category:${category.id}`,
-          name: category.name,
-          keys: members,
-        });
-      }
-    }
-    const rest = feedKeys.filter((key) => !assigned.has(key));
-    if (rest.length > 0) {
-      groups.push({ id: "other", name: "Other", keys: rest });
-    }
-    return groups;
   }
 
   function renderFilters() {
@@ -2346,15 +2340,8 @@
       }
       return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></span><span class="filter-label">${escapeAttr(sourceLabels[key] || key)}</span></button>`;
     };
-    const groupedChips = filterGroupsForKeys(keys)
-      .map((group) => {
-        const chips = group.keys.map(renderChip).join("");
-        if (group.name === "") return chips;
-        return `<div class="filter-group" data-filter-group="${escapeAttr(group.id)}"><span class="filter-group-heading" data-filter-heading>${escapeAttr(group.name)}</span>${chips}</div>`;
-      })
-      .join("");
     filterNav.innerHTML = trustedHtml(
-      `${keys.includes("all") ? renderChip("all") : ""}${groupedChips}${keys.includes("saved") ? renderChip("saved") : ""}`,
+      keys.map(renderChip).join(""),
     ); // Fixed local source definitions only; all interpolated values are escaped above.
     // The chip rewrite above drops the trigger; re-append it so it stays the
     // last item in the row.
@@ -2767,24 +2754,55 @@
     }));
   }
 
-  // The server renders this panel for the no-JS case; the client rebuilds it
-  // so the interest chips always come from the same registry payload the
-  // filter bar uses. Rows stay one line: title only, no category subtext.
-  function renderSourcesSettings() {
-    if (interestChips) {
-      interestChips.classList.toggle(
-        "is-hidden",
-        categoryRegistry.length === 0,
-      );
-      interestChips.innerHTML = trustedHtml(
-        categoryRegistry
-          .map((category) => {
-            const pressed = draftFeedInterests.includes(category.id);
-            return `<button class="interest-chip${pressed ? " is-selected" : ""}" type="button" data-interest-id="${escapeAttr(String(category.id))}" aria-pressed="${String(pressed)}">${escapeHtml(category.name)}</button>`;
-          })
+  function renderInterestTags() {
+    const selected = categoryRegistry.filter((category) =>
+      draftFeedInterests.includes(category.id),
+    );
+    if (interestValues) {
+      interestValues.innerHTML = trustedHtml(
+        selected
+          .map(
+            (category) =>
+              `<button class="interest-tag" type="button" data-interest-tag="${escapeAttr(String(category.id))}" aria-label="Remove ${escapeAttr(category.name)}"><span class="interest-tag-label">${escapeHtml(category.name)}</span><span class="interest-tag-x" aria-hidden="true">×</span></button>`,
+          )
           .join(""),
       );
     }
+    interestPlaceholder?.classList.toggle(
+      "is-hidden",
+      selected.length > 0,
+    );
+  }
+
+  function renderInterestOptions() {
+    if (!interestMenu) return;
+    interestMenu.innerHTML = trustedHtml(
+      categoryRegistry
+        .map((category) => {
+          const pressed = draftFeedInterests.includes(category.id);
+          return `<button class="interest-option" type="button" data-interest-option="${escapeAttr(String(category.id))}" aria-pressed="${String(pressed)}">${escapeHtml(category.name)}</button>`;
+        })
+        .join(""),
+    );
+  }
+
+  function setInterestMenuOpen(open) {
+    if (!interestMenu) return;
+    interestMenu.classList.toggle("is-hidden", !open);
+    interestToggle?.setAttribute("aria-expanded", String(open));
+    interestSelect?.classList.toggle("is-open", open);
+  }
+
+  // The server renders this panel for the no-JS case; the client rebuilds it
+  // so the category selectbox always comes from the same registry payload
+  // the filter bar uses. Rows stay one line: title only, no category subtext.
+  function renderSourcesSettings() {
+    interestSelect?.classList.toggle(
+      "is-hidden",
+      categoryRegistry.length === 0,
+    );
+    renderInterestTags();
+    renderInterestOptions();
     if (sourceOptionsContainer) {
       sourceOptionsContainer.innerHTML = trustedHtml(
         settingsSourceEntries()
@@ -2801,6 +2819,7 @@
       );
     }
     applySourceFiltering();
+    setInterestMenuOpen(false);
   }
 
   function applySourceFiltering() {
@@ -2814,12 +2833,25 @@
     }
     let visible = 0;
     for (const row of rows) {
-      const key = row.dataset.sourceKey || "";
-      const show = draftFeedInterests.length === 0 || allowed.has(key);
+      let show;
+      if (draftFeedInterests.length > 0) {
+        show = allowed.has(row.dataset.sourceKey || "");
+      } else if (categoryRegistry.length === 0) {
+        // Without category data, show every feed so the list stays usable.
+        show = true;
+      } else {
+        show = Boolean(row.querySelector("[data-source-option]")?.checked);
+      }
       row.classList.toggle("is-hidden", !show);
       if (show) visible += 1;
     }
-    sourceFilterEmpty?.classList.toggle("is-hidden", visible > 0);
+    if (sourceFilterEmpty) {
+      sourceFilterEmpty.textContent =
+        draftFeedInterests.length === 0
+          ? "No feeds are selected."
+          : "No feeds match the selected categories.";
+      sourceFilterEmpty.classList.toggle("is-hidden", visible > 0);
+    }
   }
 
   function activateConfigTab(tabKey, { focus = false } = {}) {
@@ -3173,6 +3205,7 @@
     if (uiLayout !== "sidebar") return;
     renderSearch();
     updateFilterOverflow();
+    syncSidebarHeaderTools();
     if (layoutUsesSidebar()) {
       if (sidebarActionsOpen()) positionSidebarActionsPointer();
     } else {
@@ -6039,19 +6072,74 @@
     });
   });
 
-  interestChips?.addEventListener("click", (event) => {
-    const chip = event.target.closest("[data-interest-id]");
-    if (!chip) return;
-    const id = Number(chip.dataset.interestId);
+  interestField?.addEventListener("click", (event) => {
+    if (event.target.closest("button")) return;
+    setInterestMenuOpen(
+      interestMenu?.classList.contains("is-hidden") ?? false,
+    );
+  });
+
+  interestToggle?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setInterestMenuOpen(
+      interestMenu?.classList.contains("is-hidden") ?? false,
+    );
+  });
+
+  interestValues?.addEventListener("click", (event) => {
+    const tag = event.target.closest("[data-interest-tag]");
+    if (!tag) return;
+    const id = Number(tag.dataset.interestTag);
+    if (!Number.isInteger(id)) return;
+    const menuOpen = !interestMenu?.classList.contains("is-hidden");
+    draftFeedInterests = draftFeedInterests.filter((value) => value !== id);
+    renderInterestTags();
+    const option = interestMenu?.querySelector(
+      `[data-interest-option="${CSS.escape(String(id))}"]`,
+    );
+    if (option) option.setAttribute("aria-pressed", "false");
+    applySourceFiltering();
+    interestToggle?.focus();
+    setInterestMenuOpen(menuOpen);
+  });
+
+  interestMenu?.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-interest-option]");
+    if (!option) return;
+    const id = Number(option.dataset.interestOption);
     if (!Number.isInteger(id)) return;
     const pressed = !draftFeedInterests.includes(id);
     draftFeedInterests = pressed
       ? [...draftFeedInterests, id]
       : draftFeedInterests.filter((value) => value !== id);
-    chip.setAttribute("aria-pressed", String(pressed));
-    chip.classList.toggle("is-selected", pressed);
+    option.setAttribute("aria-pressed", String(pressed));
+    renderInterestTags();
     applySourceFiltering();
   });
+
+  document.addEventListener("click", (event) => {
+    if (!interestSelect || !interestMenu) return;
+    if (interestMenu.classList.contains("is-hidden")) return;
+    // A tag button is removed by its own click handler before the event
+    // reaches document, so the live tree cannot answer "was this inside?".
+    if (event.composedPath().includes(interestSelect)) return;
+    setInterestMenuOpen(false);
+  });
+
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key !== "Escape") return;
+      if (!interestMenu || interestMenu.classList.contains("is-hidden")) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      setInterestMenuOpen(false);
+      interestToggle?.focus();
+    },
+    true,
+  );
 
   shortcutsOpenButtons.forEach((button) => {
     button.addEventListener("click", () => openShortcutsDialog());

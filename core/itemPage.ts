@@ -233,7 +233,7 @@ export function renderItemPage(data: ItemPageData): string {
         </a>
         ${renderHeaderActions({ notificationsHref: data.notificationsHref })}
       </div>
-      ${renderSidebarControls(data.sidebarSources, data.categoryRegistry)}
+      ${renderSidebarControls(data.sidebarSources)}
       ${renderSidebarFooter(data.currentYear, { includeStatusLink: false })}
     </header>
     ${renderAppDialogs({ sources: data.sidebarSources, categories: data.categoryRegistry, appVersion: data.appVersion })}
