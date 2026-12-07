@@ -20,8 +20,7 @@ INSERT INTO categories (name, sort_order) VALUES
   ('Technology', 0),
   ('Software Engineering', 1),
   ('AI & Machine Learning', 2),
-  ('Security', 3),
-  ('Startups', 4);
+  ('Startups', 3);
 
 INSERT INTO category_sources (category_id, source)
 SELECT id, 'hackernews' FROM categories WHERE name = 'Technology';

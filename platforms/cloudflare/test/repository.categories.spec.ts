@@ -65,8 +65,7 @@ describe("D1Repository categories", () => {
         sortOrder: 2,
         sources: ["huggingface"],
       },
-      { id: 4, name: "Security", sortOrder: 3, sources: [] },
-      { id: 5, name: "Startups", sortOrder: 4, sources: [] },
+      { id: 4, name: "Startups", sortOrder: 3, sources: [] },
     ]);
   });
 
@@ -93,7 +92,6 @@ describe("D1Repository categories", () => {
       "Technology",
       "Software Engineering",
       "AI & Machine Learning",
-      "Security",
       "Startups",
       "Alpha",
     ]);
