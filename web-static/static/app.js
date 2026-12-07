@@ -1976,8 +1976,22 @@
   sidebarActionsButton.setAttribute("aria-label", "More actions");
   sidebarActionsButton.setAttribute("title", "More actions");
   sidebarActionsButton.innerHTML = trustedHtml(
-    '<svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>',
+    '<span class="notifications-icon-wrap"><svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg><span class="notification-dot is-hidden" data-sidebar-actions-dot aria-hidden="true"></span></span>',
   );
+  const sidebarActionsDot = sidebarActionsButton.querySelector(
+    "[data-sidebar-actions-dot]",
+  );
+
+  // The actions panel can hide an available install, a new version, or an
+  // unseen notification; mirror those indicators on the "…" toggle.
+  function syncSidebarActionsDot() {
+    if (!sidebarActionsDot) return;
+    const hasIndicator =
+      (updateButton && !updateButton.classList.contains("is-hidden")) ||
+      (installButton && !installButton.classList.contains("is-hidden")) ||
+      (notificationsDot && !notificationsDot.classList.contains("is-hidden"));
+    sidebarActionsDot.classList.toggle("is-hidden", !hasIndicator);
+  }
 
   const headerTools = document.createElement("div");
   headerTools.className = "header-tools";
@@ -2413,8 +2427,13 @@
   }
 
   function renderNotificationDot() {
-    if (!notificationsDot) return;
-    notificationsDot.classList.toggle("is-hidden", !hasUnseenNotifications());
+    if (notificationsDot) {
+      notificationsDot.classList.toggle(
+        "is-hidden",
+        !hasUnseenNotifications(),
+      );
+    }
+    syncSidebarActionsDot();
   }
 
   function markNotificationsSeen() {
@@ -2718,6 +2737,7 @@
 
   const showUpdateButton = () => {
     updateButton?.classList.remove("is-hidden");
+    syncSidebarActionsDot();
   };
 
   let checkingForUpdate = false;
@@ -5557,10 +5577,12 @@
   function showInstallButton() {
     if (installPromptHidden) return;
     installButton?.classList.remove("is-hidden");
+    syncSidebarActionsDot();
   }
 
   function hideInstallButton() {
     installButton?.classList.add("is-hidden");
+    syncSidebarActionsDot();
   }
 
   function openInstallDialog() {
