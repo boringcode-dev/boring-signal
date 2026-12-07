@@ -666,29 +666,24 @@ describe("feed categories", () => {
     );
   });
 
-  it("renders one compact interest-and-search control", () => {
+  it("keeps interest chips visible above the feed list", () => {
     const html = renderWithCategories();
-    expect(html).toContain("data-source-filter");
-    expect(html).toContain("data-interest-toggle");
-    expect(html).toContain("data-interest-menu");
-    expect(html).toContain('class="interest-menu is-hidden"');
-    expect(html).toContain("data-interest-tokens");
-    expect(html).toContain('data-interest-option value="1"');
-    expect(html).toContain(">Technology</span>");
-    expect(html).toContain(">Software Engineering</span>");
-    expect(html).toContain(">Security</span>");
-    expect(html).toContain("data-source-search");
-    expect(html).toContain('placeholder="Search feeds or pick interests"');
-    expect(html).not.toContain("data-interest-chips");
+    expect(html).toContain("data-interest-chips");
+    expect(html).toContain('data-interest-id="1"');
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain(">Technology</button>");
+    expect(html).toContain(">Software Engineering</button>");
+    expect(html).toContain(">Security</button>");
+    expect(html).not.toContain("data-source-search");
+    expect(html).not.toContain("data-interest-menu");
   });
 
-  it("shows each source row's category names", () => {
+  it("keeps source rows one line without category subtext", () => {
     const html = renderWithCategories();
     expect(html).toContain('data-source-key="hackernews"');
     expect(html).toContain('data-source-key="feed:7"');
-    expect(html).toContain("Technology");
-    expect(html).toContain("Technology · Software Engineering");
-    expect(html).toContain("data-source-categories");
+    expect(html).not.toContain("data-source-categories");
+    expect(html).not.toContain("Technology · Software Engineering");
   });
 
   it("escapes category names in chips and rows", () => {
