@@ -51,6 +51,7 @@ npx lighthouse https://signal.boringcode.dev --view
   - GitHub Trending
   - Hugging Face Trending Papers
 - **Custom RSS/Atom feeds** — up to 20 per instance, managed in the companion [`boring-signal-admin`](https://github.com/boringcode-dev/boring-signal-admin) app; each feed appears here as a source filter with its site's favicon (fetched once, stored in D1, and served at `/feed-icons/<id>` with a long browser cache), refreshes on the hourly queue with `If-None-Match`/`If-Modified-Since` (a `304` leaves stored items untouched), and records its own `last_error` without affecting the built-ins
+- **Feed categories** — interest groups over built-in and custom feeds, assigned in the companion admin; Settings → Sources filters the offered feeds by interest and search, and the left-sidebar layout groups the selected feed chips under category headings. Interests persist under `signal.feedInterests` and ride the optional sync blob
 - **Persistent edge storage** with Cloudflare D1
 - **Published feeds** in RSS 2.0 (`/feed.xml`), Atom (`/feed.atom`), and JSON Feed 1.1 (`/feed.json`), plus per-source variants under `/feed/<source>.xml|.atom|.json`; entries use stable permalink GUIDs, absolute URLs, `ETag`/`Last-Modified` seeded from the last successful refresh, edge caching, and optional WebSub hub advertisement
 - **Server-rendered item permalinks** at `/item/:source/:externalId` with canonical URLs, Open Graph tags, and schema.org JSON-LD (`Article` or `DiscussionForumPosting`)

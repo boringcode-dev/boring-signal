@@ -5,15 +5,17 @@ import { buildSourceHealthReport } from "../../../core/health.ts";
 import { renderStatusPage } from "../../../core/statusPage.ts";
 import type { Source } from "../../../core/sources/index.ts";
 import { digestEnabled, loadConfig } from "./config.ts";
+import { buildCategoryRegistry } from "./registry.ts";
 import { sourceIconPath, toSidebarSources } from "./sourceIcons.ts";
 import type { Env } from "./env.d.ts";
-import type { D1Repository } from "./repository.ts";
+import type { CategoryRecord, D1Repository } from "./repository.ts";
 
 export interface StatusPageOptions {
   url: URL;
   env: Env;
   repo: D1Repository;
   sources: Source[];
+  categories: CategoryRecord[];
   loadAsset: (path: string) => Promise<string>;
   /** Content-hashed /static/app.js; wires the shared header actions. */
   appScriptUrl: string;
@@ -22,7 +24,8 @@ export interface StatusPageOptions {
 export async function handleStatusPage(
   options: StatusPageOptions,
 ): Promise<Response> {
-  const { url, env, repo, sources, loadAsset, appScriptUrl } = options;
+  const { url, env, repo, sources, categories, loadAsset, appScriptUrl } =
+    options;
   const config = loadConfig(env);
   const nowMs = Date.now();
   const states = await repo.listSourceStates();
@@ -45,6 +48,7 @@ export async function handleStatusPage(
     checkedAtIso: new Date(nowMs).toISOString(),
     alertFailureThreshold: config.healthFailureAlertThreshold,
     sidebarSources: toSidebarSources(sources),
+    categoryRegistry: buildCategoryRegistry(categories, sources),
     currentYear: new Date(nowMs).getUTCFullYear(),
     canonicalUrl: `${url.origin}${url.pathname}`,
     appVersion: env.APP_VERSION?.trim() || "dev",

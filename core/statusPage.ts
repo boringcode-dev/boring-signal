@@ -11,6 +11,7 @@ import {
   renderHeaderActions,
   renderSidebarControls,
   renderSidebarFooter,
+  type CategoryRegistryEntry,
   type SidebarSourceLink,
 } from "./render.ts";
 
@@ -19,6 +20,7 @@ export interface StatusPageData {
   checkedAtIso: string;
   alertFailureThreshold: number;
   sidebarSources: SidebarSourceLink[];
+  categoryRegistry: CategoryRegistryEntry[];
   currentYear: number;
   canonicalUrl: string;
   appVersion: string;
@@ -198,7 +200,7 @@ export function renderStatusPage(data: StatusPageData): string {
     <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
     <script src="/static/status.js?v=2" defer></script>
   </head>
-  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sidebarSources))}">
+  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sidebarSources))}" data-category-registry="${escapeHtml(JSON.stringify(data.categoryRegistry))}">
     <header class="shell page-header status-header">
       <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">
@@ -212,10 +214,10 @@ export function renderStatusPage(data: StatusPageData): string {
         </a>
         ${renderHeaderActions({ notificationsHref: data.notificationsHref })}
       </div>
-      ${renderSidebarControls(data.sidebarSources)}
+      ${renderSidebarControls(data.sidebarSources, data.categoryRegistry)}
       ${renderSidebarFooter(data.currentYear, { includeStatusLink: false })}
     </header>
-    ${renderAppDialogs({ sources: data.sidebarSources, appVersion: data.appVersion })}
+    ${renderAppDialogs({ sources: data.sidebarSources, categories: data.categoryRegistry, appVersion: data.appVersion })}
     <main class="shell page-body status-body">
       <section class="status-panel" aria-labelledby="status-title">
         <div class="status-heading">

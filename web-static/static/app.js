@@ -41,7 +41,11 @@
     github: "/static/source-icons/github.svg",
     huggingface: "/static/source-icons/huggingface.svg",
   };
-  let customSourceEntries = loadCustomSourceEntries();
+  const sourceRegistryEntries = loadSourceRegistryEntries();
+  let customSourceEntries = sourceRegistryEntries.filter(
+    (entry) => !builtInSourceKeys.includes(entry.key),
+  );
+  const categoryRegistry = loadCategoryRegistry();
   applyCustomSourceEntries();
 
   function applyCustomSourceEntries() {
@@ -60,7 +64,7 @@
     }
   }
 
-  function loadCustomSourceEntries() {
+  function loadSourceRegistryEntries() {
     try {
       const parsed = JSON.parse(document.body?.dataset.sourceRegistry || "[]");
       if (!Array.isArray(parsed)) return [];
@@ -68,9 +72,34 @@
         (entry) =>
           entry &&
           typeof entry.key === "string" &&
-          typeof entry.label === "string" &&
-          !builtInSourceKeys.includes(entry.key),
+          typeof entry.label === "string",
       );
+    } catch {
+      return [];
+    }
+  }
+
+  function loadCategoryRegistry() {
+    try {
+      const parsed = JSON.parse(
+        document.body?.dataset.categoryRegistry || "[]",
+      );
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(
+          (entry) =>
+            entry &&
+            Number.isInteger(entry.id) &&
+            typeof entry.name === "string" &&
+            Array.isArray(entry.sourceKeys),
+        )
+        .map((entry) => ({
+          id: entry.id,
+          name: entry.name,
+          sourceKeys: entry.sourceKeys.filter(
+            (key) => typeof key === "string",
+          ),
+        }));
     } catch {
       return [];
     }
@@ -125,6 +154,14 @@
     ),
   );
   const configSaveButton = document.querySelector("[data-source-config-save]");
+  const interestChips = document.querySelector("[data-interest-chips]");
+  const sourceSearchInput = document.querySelector("[data-source-search]");
+  const sourceOptionsContainer = document.querySelector(
+    "[data-source-options]",
+  );
+  const sourceFilterEmpty = document.querySelector(
+    "[data-source-filter-empty]",
+  );
   const configTabs = Array.from(
     document.querySelectorAll("[data-config-tab]"),
   );
@@ -399,6 +436,7 @@
     "ember",
   ];
   const interestsStorageKey = `${STORAGE_PREFIX}interests`;
+  const feedInterestsStorageKey = `${STORAGE_PREFIX}feedInterests`;
   const aiPersonalizationStorageKey = `${STORAGE_PREFIX}aiPersonalizationEnabled`;
   const articlePreviewStorageKey = `${STORAGE_PREFIX}articlePreviewEnabled`;
   const mermaidStorageKey = `${STORAGE_PREFIX}mermaidEnabled`;
@@ -446,6 +484,8 @@
   let momentumSortEnabled = loadMomentumSortEnabled();
   let activeSort = momentumSortEnabled ? "momentum" : "date";
   let selectedSources = loadSelectedSources();
+  let feedInterests = loadFeedInterests();
+  let draftFeedInterests = feedInterests.slice();
   let uiDensity = loadUIDensity();
   let uiLayout = loadUILayout();
   let themePreference = loadThemePreference();
@@ -742,6 +782,40 @@
       seen.add(value);
       return true;
     });
+  }
+
+  function normalizeFeedInterests(rawValue) {
+    const values = Array.isArray(rawValue) ? rawValue : [];
+    const available = new Set(categoryRegistry.map((category) => category.id));
+    const seen = new Set();
+    const out = [];
+    for (const value of values) {
+      if (!Number.isInteger(value) || seen.has(value)) continue;
+      // A failed category read embeds no registry; keep stored ids so the
+      // next successful load does not silently clear the user's interests.
+      if (available.size > 0 && !available.has(value)) continue;
+      seen.add(value);
+      out.push(value);
+    }
+    return out;
+  }
+
+  function loadFeedInterests() {
+    try {
+      return normalizeFeedInterests(
+        JSON.parse(localStorage.getItem(feedInterestsStorageKey) || "null"),
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  function persistFeedInterests() {
+    localStorage.setItem(
+      feedInterestsStorageKey,
+      JSON.stringify(feedInterests),
+    );
+    markPreferencesChanged();
   }
 
   function normalizeUIDensity(rawValue) {
@@ -2192,6 +2266,13 @@
       const key = link.dataset.sidebarSource || "";
       link.classList.toggle("is-hidden", !selected.has(key));
     });
+    // Server-rendered groups keep a heading only while it has a visible link.
+    sidebarNav.querySelectorAll("[data-filter-group]").forEach((group) => {
+      const hasVisibleLink = Array.from(
+        group.querySelectorAll("[data-sidebar-source]"),
+      ).some((link) => !link.classList.contains("is-hidden"));
+      group.classList.toggle("is-hidden", !hasVisibleLink);
+    });
     if (!bookmarksEnabled) {
       sidebarSavedLink?.remove();
       sidebarSavedLink = null;
@@ -2213,6 +2294,35 @@
     );
   }
 
+  // Groups the selected feed chips by their first category in category
+  // order; unassigned feeds fall under Other. No registry keeps the flat row.
+  function filterGroupsForKeys(keys) {
+    const feedKeys = keys.filter((key) => key !== "all" && key !== "saved");
+    if (categoryRegistry.length === 0) {
+      return [{ id: "flat", name: "", keys: feedKeys }];
+    }
+    const assigned = new Set();
+    const groups = [];
+    for (const category of categoryRegistry) {
+      const members = feedKeys.filter(
+        (key) => !assigned.has(key) && category.sourceKeys.includes(key),
+      );
+      for (const key of members) assigned.add(key);
+      if (members.length > 0) {
+        groups.push({
+          id: `category:${category.id}`,
+          name: category.name,
+          keys: members,
+        });
+      }
+    }
+    const rest = feedKeys.filter((key) => !assigned.has(key));
+    if (rest.length > 0) {
+      groups.push({ id: "other", name: "Other", keys: rest });
+    }
+    return groups;
+  }
+
   function renderFilters() {
     renderSidebarNav();
     if (!filterNav) return;
@@ -2223,22 +2333,30 @@
     // Phones collapse the For You label to its icon once the bar carries
     // more than five feeds; the matching rule lives in style.css.
     filterNav.classList.toggle("is-compact", feedCount > 5);
-    filterNav.innerHTML = trustedHtml(keys
-      .map((key) => {
-        const isActive = key === activeFilter;
-        if (key === "all") {
-          return `<button class="filter-button filter-button--for-you${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="For You" title="For You"><svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.937A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L13.5 8.5a2 2 0 0 0 1.437 1.437l6.135 1.582a.5.5 0 0 1 0 .962L14.937 14.063A2 2 0 0 0 13.5 15.5l-1.582 6.135a.5.5 0 0 1-.963 0z" fill="currentColor"/></svg><span class="filter-label">For You</span></button>`;
-        }
-        if (key === "saved") {
-          const count = bookmarks.length;
-          // The dot marks presence; the count stays in the label/tooltip.
-          const label =
-            count > 0 ? `Saved articles, ${count} saved` : "Saved articles";
-          return `<button class="filter-button filter-button--saved${isActive ? " is-active" : ""}" type="button" data-filter="saved" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}"><span class="filter-icon-wrap">${bookmarkIcons}${count > 0 ? `<span class="filter-badge" aria-hidden="true"></span>` : ""}</span><span class="filter-label">Saved</span></button>`;
-        }
-        return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></span><span class="filter-label">${escapeAttr(sourceLabels[key] || key)}</span></button>`;
+    const renderChip = (key) => {
+      const isActive = key === activeFilter;
+      if (key === "all") {
+        return `<button class="filter-button filter-button--for-you${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="For You" title="For You"><svg class="filter-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.937A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L13.5 8.5a2 2 0 0 0 1.437 1.437l6.135 1.582a.5.5 0 0 1 0 .962L14.937 14.063A2 2 0 0 0 13.5 15.5l-1.582 6.135a.5.5 0 0 1-.963 0z" fill="currentColor"/></svg><span class="filter-label">For You</span></button>`;
+      }
+      if (key === "saved") {
+        const count = bookmarks.length;
+        // The dot marks presence; the count stays in the label/tooltip.
+        const label =
+          count > 0 ? `Saved articles, ${count} saved` : "Saved articles";
+        return `<button class="filter-button filter-button--saved${isActive ? " is-active" : ""}" type="button" data-filter="saved" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(label)}" title="${escapeAttr(label)}"><span class="filter-icon-wrap">${bookmarkIcons}${count > 0 ? `<span class="filter-badge" aria-hidden="true"></span>` : ""}</span><span class="filter-label">Saved</span></button>`;
+      }
+      return `<button class="filter-button filter-button--icon${isActive ? " is-active" : ""}" type="button" data-filter="${key}" aria-pressed="${String(isActive)}" aria-label="${escapeAttr(sourceLabels[key] || key)}" title="${escapeAttr(sourceLabels[key] || key)}"><span class="filter-icon-wrap"><img class="source-icon-image source-icon-image--filter source-icon-image--${escapeAttr(key)}" src="${escapeAttr(sourceIconPaths[key] || "")}" alt="" aria-hidden="true" /></span><span class="filter-label">${escapeAttr(sourceLabels[key] || key)}</span></button>`;
+    };
+    const groupedChips = filterGroupsForKeys(keys)
+      .map((group) => {
+        const chips = group.keys.map(renderChip).join("");
+        if (group.name === "") return chips;
+        return `<div class="filter-group" data-filter-group="${escapeAttr(group.id)}"><span class="filter-group-heading" data-filter-heading>${escapeAttr(group.name)}</span>${chips}</div>`;
       })
-      .join("")); // Fixed local source definitions only; all interpolated values are escaped above.
+      .join("");
+    filterNav.innerHTML = trustedHtml(
+      `${keys.includes("all") ? renderChip("all") : ""}${groupedChips}${keys.includes("saved") ? renderChip("saved") : ""}`,
+    ); // Fixed local source definitions only; all interpolated values are escaped above.
     // The chip rewrite above drops the trigger; re-append it so it stays the
     // last item in the row.
     filterNav.append(filterOverflowButton);
@@ -2306,9 +2424,7 @@
 
   function updateFilterOverflow() {
     if (!filterNav) return;
-    const chips = [...filterNav.children].filter((child) =>
-      child.classList.contains("filter-button"),
-    );
+    const chips = [...filterNav.querySelectorAll(".filter-button")];
     const chipGap =
       Number.parseFloat(getComputedStyle(filterNav).columnGap) || 0;
     const controlHeight =
@@ -2632,6 +2748,97 @@
     sourceOptionInputs().forEach((option) => {
       option.checked = selectedSources.includes(option.value);
     });
+  }
+
+  function settingsSourceEntries() {
+    if (sourceRegistryEntries.length === 0) {
+      return builtInSourceKeys.map((key) => ({
+        key,
+        label: sourceLabels[key],
+        iconPath: sourceIconPaths[key],
+      }));
+    }
+    return sourceRegistryEntries.map((entry) => ({
+      key: entry.key,
+      label: entry.label,
+      iconPath:
+        typeof entry.iconPath === "string" && entry.iconPath
+          ? entry.iconPath
+          : "/static/source-icons/rss.svg",
+    }));
+  }
+
+  function sourceCategoryNames(key) {
+    return categoryRegistry
+      .filter((category) => category.sourceKeys.includes(key))
+      .map((category) => category.name)
+      .join(" · ");
+  }
+
+  // The server renders this panel for the no-JS case; the client rebuilds it
+  // so the interest chips and every row's category names always come from
+  // the same registry payload the filter bar uses.
+  function renderSourcesSettings() {
+    if (interestChips) {
+      interestChips.classList.toggle(
+        "is-hidden",
+        categoryRegistry.length === 0,
+      );
+      interestChips.innerHTML = trustedHtml(
+        categoryRegistry
+          .map((category) => {
+            const pressed = draftFeedInterests.includes(category.id);
+            return `<button class="interest-chip${pressed ? " is-selected" : ""}" type="button" data-interest-id="${escapeAttr(String(category.id))}" aria-pressed="${String(pressed)}">${escapeHtml(category.name)}</button>`;
+          })
+          .join(""),
+      );
+    }
+    if (sourceOptionsContainer) {
+      sourceOptionsContainer.innerHTML = trustedHtml(
+        settingsSourceEntries()
+          .map((entry) => {
+            const categoryNames = sourceCategoryNames(entry.key);
+            const categoryCopy = categoryNames
+              ? `<span class="config-option-copy" data-source-categories>${escapeHtml(categoryNames)}</span>`
+              : "";
+            return `<label class="config-option" data-source-row data-source-key="${escapeAttr(entry.key)}">
+              <input type="checkbox" value="${escapeAttr(entry.key)}" data-source-option${selectedSources.includes(entry.key) ? " checked" : ""} />
+              <img class="source-icon-image source-icon-image--dialog source-icon-image--${escapeAttr(entry.key)}" src="${escapeAttr(entry.iconPath)}" alt="" aria-hidden="true" />
+              <span class="config-option-body">
+                <span class="config-option-title">${escapeHtml(entry.label)}</span>${categoryCopy}
+              </span>
+            </label>`;
+          })
+          .join(""),
+      );
+    }
+    applySourceFiltering();
+  }
+
+  function applySourceFiltering() {
+    const rows = Array.from(
+      sourceOptionsContainer?.querySelectorAll("[data-source-row]") || [],
+    );
+    const query = (sourceSearchInput?.value || "").trim().toLowerCase();
+    const allowed = new Set();
+    for (const category of categoryRegistry) {
+      if (!draftFeedInterests.includes(category.id)) continue;
+      for (const key of category.sourceKeys) allowed.add(key);
+    }
+    let visible = 0;
+    for (const row of rows) {
+      const key = row.dataset.sourceKey || "";
+      const label =
+        row.querySelector(".config-option-title")?.textContent || "";
+      const matchesInterests =
+        draftFeedInterests.length === 0 || allowed.has(key);
+      const matchesQuery =
+        query === "" || label.toLowerCase().includes(query);
+      const show = matchesInterests && matchesQuery;
+      row.classList.toggle("is-hidden", !show);
+      if (show) visible += 1;
+    }
+    sourceFilterEmpty?.classList.toggle("is-hidden", visible > 0);
   }
 
   function activateConfigTab(tabKey, { focus = false } = {}) {
@@ -5072,6 +5279,7 @@
       density: uiDensity,
       layout: uiLayout,
       sources: selectedSources.slice(),
+      feedInterests: feedInterests.slice(),
       aiPersonalizationEnabled,
       articlePreviewEnabled,
       mermaidEnabled,
@@ -5194,6 +5402,7 @@
     const nextSourcesRaw = normalizeSelectedSources(prefs.sources);
     const nextSources =
       nextSourcesRaw.length > 0 ? nextSourcesRaw : defaultSelectedSourceKeys();
+    const nextFeedInterests = normalizeFeedInterests(prefs.feedInterests);
     const nextDensity = normalizeUIDensity(prefs.density);
     const nextLayout = normalizeUILayout(prefs.layout);
     const nextTheme = normalizeThemePreference(prefs.theme);
@@ -5261,6 +5470,8 @@
       }
       selectedSources = nextSources;
       persistSelectedSources();
+      feedInterests = nextFeedInterests;
+      persistFeedInterests();
       uiDensity = nextDensity;
       persistUIDensity();
       uiLayout = nextLayout;
@@ -5275,6 +5486,8 @@
     applyUIDensity(nextDensity, { persist: false });
     applyUILayout(nextLayout, { persist: false });
     applyArticlePreviewEnabledState();
+    draftFeedInterests = feedInterests.slice();
+    renderSourcesSettings();
     syncConfigOptions();
     syncDensityOptions();
     syncLayoutOptions();
@@ -5490,6 +5703,9 @@
   }
 
   function openConfigDialog() {
+    draftFeedInterests = feedInterests.slice();
+    if (sourceSearchInput) sourceSearchInput.value = "";
+    renderSourcesSettings();
     syncConfigOptions();
     syncDensityOptions();
     syncLayoutOptions();
@@ -5618,8 +5834,10 @@
     nextMermaidEnabled,
     nextBookmarksEnabled,
     nextMomentumSortEnabled,
+    nextFeedInterests,
   ) {
     const normalizedSources = normalizeSelectedSources(nextSources);
+    const normalizedFeedInterests = normalizeFeedInterests(nextFeedInterests);
     if (normalizedSources.length === 0) {
       activateConfigTab("sources", { focus: true });
       showToast("Select at least one source", "error");
@@ -5654,6 +5872,15 @@
       nextBookmarksEnabled !== bookmarksEnabled;
     const momentumSortChanged =
       nextMomentumSortEnabled !== momentumSortEnabled;
+    const feedInterestsChanged =
+      normalizedFeedInterests.join(",") !== feedInterests.join(",");
+
+    if (feedInterestsChanged) {
+      feedInterests = normalizedFeedInterests;
+      draftFeedInterests = feedInterests.slice();
+      persistFeedInterests();
+      renderFilters();
+    }
 
     if (themeChanged) {
       applyTheme(normalizedTheme);
@@ -5832,6 +6059,22 @@
     });
   });
 
+  interestChips?.addEventListener("click", (event) => {
+    const chip = event.target.closest("[data-interest-id]");
+    if (!chip) return;
+    const id = Number(chip.dataset.interestId);
+    if (!Number.isInteger(id)) return;
+    const pressed = !draftFeedInterests.includes(id);
+    draftFeedInterests = pressed
+      ? [...draftFeedInterests, id]
+      : draftFeedInterests.filter((value) => value !== id);
+    chip.setAttribute("aria-pressed", String(pressed));
+    chip.classList.toggle("is-selected", pressed);
+    applySourceFiltering();
+  });
+
+  sourceSearchInput?.addEventListener("input", applySourceFiltering);
+
   shortcutsOpenButtons.forEach((button) => {
     button.addEventListener("click", () => openShortcutsDialog());
   });
@@ -5919,6 +6162,7 @@
           mermaidToggle?.checked ?? false,
           bookmarksToggle?.checked ?? false,
           momentumSortToggle?.checked ?? false,
+          draftFeedInterests.slice(),
         );
       } catch (error) {
         showToast("Failed to apply settings", "error");
@@ -6735,6 +6979,7 @@
   applyUIDensity(uiDensity, { persist: false });
   applyUILayout(uiLayout, { persist: false });
 
+  renderSourcesSettings();
   syncConfigOptions();
   syncDensityOptions();
   syncLayoutOptions();

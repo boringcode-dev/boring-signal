@@ -34,6 +34,8 @@ Feed publishing needs no extra bindings. WebSub is opt-in: set `SIGNAL_WEBSUB_HU
 
 User-managed RSS/Atom feeds also need no new binding: migration `0011_issue39_feeds.sql` creates the `feeds` table, and feeds are refreshed through the existing `REFRESH_QUEUE`/`SELF` paths. `npm run db:migrate:remote` (already part of the deploy workflow) applies it. The instance accepts at most 20 feeds, a cap enforced by the companion admin app. Migration `0013_feed_icons.sql` adds the `feed_icons` table backing `/feed-icons/<id>` (the D1 copy of each feed's favicon); no binding or variable is added. If the Worker deploys before the migration, the route still serves fetched icons but logs `feed_icon_read_failed`/`feed_icon_save_failed` and cannot persist them, so deploy in the workflow's migrate-then-deploy order.
 
+Migration `0020_feed_categories.sql` creates and seeds the `categories` and `category_sources` tables read by the public app. The companion admin owns all category writes, so apply the remote migration before deploying the admin. The public Worker degrades to no categories (flat filters, no interest chips) if the read fails, so a source-first deploy is safe but loses the grouping until the tables exist.
+
 Feed management is not exposed by this Worker: the public app has no feed-mutation endpoints, and the companion `boring-signal-admin` app is the only writer. Gate the admin app itself with its own authentication (see its runbook).
 
 ## Local development
