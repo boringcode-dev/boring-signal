@@ -3876,15 +3876,19 @@ body.is-dialog-open {
 
 @media (min-width: 901px) {
   body.is-preview-open {
+    /* The sheet stops a small gap right of the feed column instead of sitting
+       on the card actions, which overhang the column's right edge. */
+    --preview-panel-gap: 0.5rem;
     /* Width of the feed/preview split, measured inside the shell's gutters. */
     --preview-split: calc(
       (100vw - var(--safe-left) - var(--safe-right) - 1.25rem) * 0.65
     );
     /* The sheet runs to the physical right edge, so it also covers the right
        safe-area inset and the shell's right gutter; without that extra width
-       its left rule sits inside the feed column on notched phones. */
+       its left rule would sit inside the feed column on notched phones. */
     --preview-panel-width: calc(
-      var(--preview-split) + var(--safe-right) + 0.625rem
+      var(--preview-split) + var(--safe-right) + 0.625rem -
+        var(--preview-panel-gap)
     );
   }
 
@@ -3979,14 +3983,15 @@ body.is-dialog-open {
   }
 
   /* The fixed preview keeps 65% of the sidebar's content column (not the
-     viewport) and runs flush to the feed column's right edge. */
+     viewport) with a small gap after the feed column. */
   :root[data-ui-layout='sidebar'] body.is-preview-open {
     --preview-split: calc(
       (100vw - var(--safe-left) - var(--safe-right) - var(--sidebar-width) -
         1.25rem) * 0.65
     );
     --preview-panel-width: calc(
-      var(--preview-split) + var(--safe-right) + 0.625rem
+      var(--preview-split) + var(--safe-right) + 0.625rem -
+        var(--preview-panel-gap)
     );
   }
 
@@ -4145,6 +4150,13 @@ body.is-dialog-open {
     border-radius: 0.5rem;
     gap: 0.625rem;
     font-size: 0.82rem;
+  }
+
+  /* Install and update are ordinary rows in this panel; their pill outline
+     would read as a nested button. */
+  :root[data-ui-layout='sidebar'] .header-actions .update-button,
+  :root[data-ui-layout='sidebar'] .header-actions .install-button {
+    border-color: transparent;
   }
 
   :root[data-ui-layout='sidebar'] .header-actions .action-label,
@@ -4478,31 +4490,6 @@ body.is-dialog-open {
 
   :root[data-ui-layout='sidebar'] body.is-preview-open .preview-panel {
     transition: width 240ms ease;
-  }
-}
-
-/* Phones in landscape (and narrow landscape windows) cannot fit the 65/35
-   feed–preview split beside the sidebar: the feed column collapses to an
-   unusable sliver. The preview takes the whole content column instead; the
-   sidebar stays visible and the feed waits behind the panel. */
-@media (min-width: 901px) and (orientation: landscape) and (max-height: 520px),
-  (min-width: 901px) and (orientation: landscape) and (max-width: 1000px) {
-  :root[data-ui-layout='sidebar'] body.is-preview-open {
-    --preview-panel-width: calc(
-      100vw - var(--safe-left) - var(--sidebar-width)
-    );
-  }
-
-  :root[data-ui-layout='sidebar'] body.is-preview-open .feed-column {
-    visibility: hidden;
-  }
-
-  /* With the rail collapsed the content column is wider; pin the panel to
-     that full width directly so it cannot lag behind the rail state. */
-  :root[data-ui-layout='sidebar'][data-sidebar-collapsed='true']
-    body.is-preview-open
-    .preview-panel {
-    width: calc(100vw - var(--safe-left) - 3.5rem);
   }
 }
 
