@@ -1,5 +1,5 @@
 // Pure serializers for signal's published feeds: RSS 2.0, Atom (RFC 4287),
-// and JSON Feed 1.1. No platform imports — the caller injects the request
+// and JSON Feed 1.1. No platform imports - the caller injects the request
 // origin so every link is absolute, and XML output is sanitized to XML 1.0's
 // allowed character set so untrusted upstream titles/summaries can never
 // break the document or inject markup.
@@ -138,7 +138,7 @@ function absoluteHttpUrl(
  * Canonical, server-rendered permalink for a stored item. This is also the
  * item's feed GUID, so it must stay byte-for-byte stable across refreshes:
  * it derives only from the origin and the item's stable (source, externalId)
- * identity — never from fetchedAt, scores, or rank.
+ * identity - never from fetchedAt, scores, or rank.
  *
  * GitHub external ids are `owner/repo`, so slashes are kept literal rather
  * than percent-encoded; the permalink route treats everything after
@@ -184,7 +184,7 @@ export function feedContentType(format: FeedFormat): string {
 }
 
 function feedTitle(options: FeedOptions): string {
-  return options.sourceLabel ? `signal. — ${options.sourceLabel}` : "signal.";
+  return options.sourceLabel ? `signal. - ${options.sourceLabel}` : "signal.";
 }
 
 function feedDescription(options: FeedOptions): string {

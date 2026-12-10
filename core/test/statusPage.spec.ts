@@ -101,12 +101,12 @@ describe("renderStatusPage", () => {
     expect(html).toContain('class="status-chip status-chip--ok">OK');
     expect(html).toContain("35m ago");
     expect(html).toContain("Within the 2h SLO.");
-    expect(html).toContain("Stale — 1h past the 2h SLO.");
+    expect(html).toContain("Stale - 1h past the 2h SLO.");
     expect(html).toContain("Within the 26h SLO.");
-    expect(html).toContain("5m ago — failed");
+    expect(html).toContain("5m ago - failed");
     expect(html).toContain("status-error-kind");
     expect(html).toContain("http_error");
-    expect(html).toContain("3 consecutive failed refreshes — alert threshold reached");
+    expect(html).toContain("3 consecutive failed refreshes - alert threshold reached");
     expect(html).toContain("alert after 3 consecutive failed refreshes");
   });
 
@@ -115,7 +115,7 @@ describe("renderStatusPage", () => {
       hackernews: { source: "hackernews", itemCount: 0 },
     });
     expect(html).toContain("Never");
-    expect(html).toContain("No successful refresh yet — 2h SLO.");
+    expect(html).toContain("No successful refresh yet - 2h SLO.");
     expect(html).toContain('data-state="stalled"');
   });
 

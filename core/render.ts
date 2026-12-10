@@ -1,6 +1,6 @@
 // Port of web/templates/index.html (Go html/template) to a template-literal
 // function. html/template auto-escapes every {{.Field}} interpolation into
-// its HTML/attribute context — escapeHtml() below reproduces that for every
+// its HTML/attribute context - escapeHtml() below reproduces that for every
 // interpolated value. All other markup (head, header SVGs, settings dialog)
 // has zero template directives in the original and is copied verbatim.
 
@@ -95,9 +95,9 @@ export function renderAlternateFeedLinks(canonicalUrl: string): string {
   } catch {
     origin = "";
   }
-  return `<link rel="alternate" type="application/rss+xml" title="signal. — RSS" href="${escapeHtml(`${origin}/feed.xml`)}" />
-    <link rel="alternate" type="application/atom+xml" title="signal. — Atom" href="${escapeHtml(`${origin}/feed.atom`)}" />
-    <link rel="alternate" type="application/feed+json" title="signal. — JSON Feed" href="${escapeHtml(`${origin}/feed.json`)}" />`;
+  return `<link rel="alternate" type="application/rss+xml" title="signal. - RSS" href="${escapeHtml(`${origin}/feed.xml`)}" />
+    <link rel="alternate" type="application/atom+xml" title="signal. - Atom" href="${escapeHtml(`${origin}/feed.atom`)}" />
+    <link rel="alternate" type="application/feed+json" title="signal. - JSON Feed" href="${escapeHtml(`${origin}/feed.json`)}" />`;
 }
 
 /** Bell glyph for the notifications affordances: the header button and the
@@ -165,7 +165,7 @@ function renderFilterButton(filter: SourceFilterView): string {
   // The dot alone is not announced; the label carries the same information
   // for screen readers and the hover tooltip.
   const label = filter.stale
-    ? `${filter.label} — update overdue`
+    ? `${filter.label} - update overdue`
     : filter.label;
   if (filter.key === "all") {
     return `<button class="filter-button${activeClass}${staleClass}" type="button" data-filter="${escapeHtml(filter.key)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"><span class="filter-label">${escapeHtml(filter.label)}</span>${staleBadge}</button>`;
@@ -235,15 +235,34 @@ export function renderSidebarControls(sources: SidebarSourceLink[]): string {
       </div>`;
 }
 
-export function renderSidebarFooter(
-  year: number,
-  { includeStatusLink = true }: { includeStatusLink?: boolean } = {},
-): string {
-  const statusLink = includeStatusLink
-    ? ` <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a>`
-    : "";
+export function renderSidebarFooter(year: number): string {
   return `<div class="sidebar-footer">
-        <p><span class="footer-copyright">© ${year}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a>${statusLink}</p>
+        <p><span class="footer-copyright">© ${year}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal-desktop" target="_blank" rel="noreferrer">Desktop app</a></p>
+      </div>`;
+}
+
+/** Dismissible introduction to the desktop app above the feed header. The
+ * pre-paint theme script hides it inside the desktop shell and after a
+ * dismissal, so it never flashes there. */
+function renderDesktopBanner(): string {
+  return `<div class="desktop-banner" data-desktop-banner role="region" aria-label="signal. desktop app">
+        <div class="shell desktop-banner-inner">
+          <p class="desktop-banner-copy"><img class="desktop-banner-icon" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span class="desktop-banner-title">signal<span class="desktop-banner-dot">.</span></span> now in your menu bar.</p>
+          <a class="pill-button desktop-banner-link" href="https://github.com/boringcode-dev/boring-signal-desktop" target="_blank" rel="noreferrer">
+            <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3.5v10.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+              <path d="M7.8 10.7l4.2 4.2 4.2-4.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M4.5 18.2h15" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
+            </svg>
+            <span>Get the app</span>
+          </a>
+          <button class="icon-button desktop-banner-close" type="button" data-desktop-banner-close aria-label="Dismiss desktop app banner" title="Dismiss">
+            <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+              <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            </svg>
+          </button>
+        </div>
       </div>`;
 }
 
@@ -415,7 +434,7 @@ export function renderHeaderActions({
             </svg>
             <span class="action-label">Offline</span>
           </span>
-          <button class="pill-button update-button is-hidden" type="button" data-update-button aria-label="A new version is available — tap to refresh" title="A new version is available — tap to refresh">
+          <button class="pill-button update-button is-hidden" type="button" data-update-button aria-label="A new version is available - tap to refresh" title="A new version is available - tap to refresh">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 2.5c2.6 2 4 5.3 4 9.3 0 2.4-.5 4.4-1.3 6l-2.7 3-2.7-3c-.8-1.6-1.3-3.6-1.3-6 0-4 1.4-7.3 4-9.3Z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
               <circle cx="12" cy="10.5" r="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
@@ -424,13 +443,13 @@ export function renderHeaderActions({
             </svg>
             <span>New version</span>
           </button>
-          <button class="pill-button install-button is-hidden" type="button" data-install-button aria-label="Install signal." title="Install signal.">
+          <button class="pill-button install-button is-hidden" type="button" data-install-button aria-label="Install PWA" title="Install PWA">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 3.5v10.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
               <path d="M7.8 10.7l4.2 4.2 4.2-4.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
               <path d="M4.5 18.2h15" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
             </svg>
-            <span>Install</span>
+            <span>Install PWA</span>
           </button>
           ${notificationsBlock}
           <button class="icon-button refresh-button" type="button" data-refresh-button aria-label="Refresh feed" title="Refresh feed">
@@ -701,6 +720,7 @@ export function renderAppDialogs({
               .map((entry) => renderSourceOption(entry))
               .join("\n            ")}
           </div>
+          <p class="config-section-copy config-source-status">Source refresh health and freshness live on the <a class="config-link" href="/status">status page</a>.</p>
         </section>
         </div>
         <div class="config-tab-panel" id="config-panel-keyboard" role="tabpanel" aria-labelledby="config-tab-keyboard" data-config-panel="keyboard" hidden>
@@ -748,7 +768,7 @@ export function renderAppDialogs({
         <section class="config-section" aria-labelledby="config-sync-title">
           <div class="config-section-header">
             <h3 id="config-sync-title" class="config-section-title">Sync across devices</h3>
-            <p class="config-section-copy">Keep bookmarks, visited links, interests, and settings aligned between this device and your others. There is no account — the key is the only credential. Anyone who has it can read and change the synced copy; if you lose it, the synced copy is unreachable.</p>
+            <p class="config-section-copy">Keep bookmarks, visited links, interests, and settings aligned between this device and your others. There is no account - the key is the only credential. Anyone who has it can read and change the synced copy; if you lose it, the synced copy is unreachable.</p>
           </div>
           <input class="interests-input" type="text" data-sync-key-input aria-label="Sync key" placeholder="Paste a key from another device" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
           <div class="config-dialog-actions" data-sync-actions-off>
@@ -960,14 +980,14 @@ export function renderIndexPage(data: PageData): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>signal. — engineering and research signals</title>
+    <title>signal. - engineering and research signals</title>
     <meta name="application-name" content="signal." />
     <meta name="description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
     <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />
     ${renderAlternateFeedLinks(data.canonicalUrl)}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="signal." />
-    <meta property="og:title" content="signal. — engineering and research signals" />
+    <meta property="og:title" content="signal. - engineering and research signals" />
     <meta property="og:description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
     <meta property="og:url" content="${escapeHtml(data.canonicalUrl)}" />
     <meta property="og:image" content="${escapeHtml(data.socialImageUrl)}" />
@@ -975,7 +995,7 @@ export function renderIndexPage(data: PageData): string {
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="signal. — engineering and research signals" />
+    <meta name="twitter:title" content="signal. - engineering and research signals" />
     <meta name="twitter:description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
     <meta name="twitter:image" content="${escapeHtml(data.socialImageUrl)}" />
     <meta name="twitter:image:alt" content="signal social preview showing branded feed cards for engineering and research sources" />
@@ -994,7 +1014,7 @@ export function renderIndexPage(data: PageData): string {
     <style nonce="${escapeHtml(data.nonce)}">${data.inlineCss}</style>
     <script src="${escapeHtml(data.appScriptUrl)}" defer></script>
   </head>
-  <body data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sourceRegistry))}" data-category-registry="${escapeHtml(JSON.stringify(data.categoryRegistry))}">
+  <body class="has-desktop-banner" data-app-version="${escapeHtml(data.appVersion)}" data-source-registry="${escapeHtml(JSON.stringify(data.sourceRegistry))}" data-category-registry="${escapeHtml(JSON.stringify(data.categoryRegistry))}">
     <div class="boot-veil" data-boot-veil aria-hidden="true">
       <div class="boot-veil-brand">
         <img class="boot-veil-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" />
@@ -1002,6 +1022,7 @@ export function renderIndexPage(data: PageData): string {
       </div>
       <span class="boot-veil-track" aria-hidden="true"><span class="boot-veil-bar"></span></span>
     </div>
+    ${renderDesktopBanner()}
     <header class="shell page-header">
       <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
       <div class="header-top">
@@ -1053,7 +1074,7 @@ export function renderIndexPage(data: PageData): string {
         </button>
       </div>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal-desktop" target="_blank" rel="noreferrer">Desktop app</a></p>
       </footer>
       </div>
       <aside class="preview-panel is-hidden" data-preview-panel aria-label="Article preview">
@@ -1331,7 +1352,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>signal. — notifications</title>
+    <title>signal. - notifications</title>
     <meta name="application-name" content="signal." />
     <meta name="description" content="Daily briefings and updates from signal." />
     <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />
@@ -1390,7 +1411,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
         ${moreBlock}
       </section>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal-desktop" target="_blank" rel="noreferrer">Desktop app</a></p>
       </footer>
     </main>
   </body>

@@ -2,7 +2,7 @@
 // window, never per visitor: the maintenance Workflow runs this after the
 // queue-backed per-source refresh run has completed, and the stored digest is
 // reused until both the source stamps advance and a full window has elapsed.
-// Everything here is best-effort — any failure is logged and skipped, so a
+// Everything here is best-effort - any failure is logged and skipped, so a
 // missing digest only hides the lead card until the next window rather than
 // failing the run.
 
@@ -36,7 +36,7 @@ interface DigestModel {
 // leads because synthesis quality matters more here than for ranking (the
 // output is rendered verbatim); the 3B model still produces usable JSON when
 // the big model is unavailable. Cost stays bounded because this runs once
-// per 12-hour window, not per request — see docs/RUNBOOK.md.
+// per 12-hour window, not per request - see docs/RUNBOOK.md.
 const MODEL_CHAIN: DigestModel[] = [
   {
     id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
@@ -93,7 +93,7 @@ export type DigestGenerationStatus =
  * Generates and stores a digest when `freshness` (the latest successful
  * source refresh stamp) is newer than the stored digest's window. Callers
  * pass the same stamp they use for the cache keys, so generation and
- * invalidation always agree on what "this window" means. Never throws — the
+ * invalidation always agree on what "this window" means. Never throws - the
  * returned status feeds the maintenance Workflow's summary log.
  */
 export async function generateDigestIfStale(
@@ -211,7 +211,7 @@ export async function generateDigestForCurrentState(
 /**
  * Collects the current items of every healthy source. A source whose latest
  * attempt failed is skipped entirely, and a source with no successful
- * snapshot contributes nothing — the briefing must never invent content for
+ * snapshot contributes nothing - the briefing must never invent content for
  * an empty or failed source.
  */
 async function loadCandidates(

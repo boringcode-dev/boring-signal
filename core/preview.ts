@@ -1,6 +1,6 @@
 // Reader-view extraction and safe article fetching for the side preview
-// panel. Output is plain text plus validated image URLs — never upstream
-// HTML — so rendering it cannot introduce script/markup injection.
+// panel. Output is plain text plus validated image URLs - never upstream
+// HTML - so rendering it cannot introduce script/markup injection.
 //
 // `fetchArticlePreview` is deliberately conservative: http(s) only, no
 // credentials, no non-standard ports, and no loopback/private/link-local
@@ -939,9 +939,9 @@ function sanitizePreviewTitle(rawTitle: string, pageUrl: string): string {
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
   let cleaned = title;
   if (host === "github.com") {
-    cleaned = cleaned.replace(/^GitHub\s*[-–—]\s*/i, "");
+    cleaned = cleaned.replace(/^GitHub\s*[-–-]\s*/i, "");
   } else if (host === "huggingface.co" && url.pathname.startsWith("/papers/")) {
-    cleaned = cleaned.replace(/^Paper page\s*[-–—]\s*/i, "");
+    cleaned = cleaned.replace(/^Paper page\s*[-–-]\s*/i, "");
   }
   return cleaned.trim() || title;
 }
@@ -1356,7 +1356,7 @@ async function tryPreviewFallback(
  * Follows redirects manually so every hop's Location is checked by
  * normalizePreviewUrl before the request is issued. `redirect: "follow"`
  * would let the Worker reach a private/loopback host first and only reject
- * it afterwards — a blind SSRF. Returns the final response plus the URL it
+ * it afterwards - a blind SSRF. Returns the final response plus the URL it
  * was fetched from (useful when a test double can't set Response.url).
  */
 async function fetchWithSafeRedirects(

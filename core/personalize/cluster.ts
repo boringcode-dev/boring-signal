@@ -2,7 +2,7 @@
 // time (see core/service.ts's refreshOne), so no model call is involved here:
 // two stored items are treated as the same story only when BOTH their
 // title-token Jaccard overlap and their embedding cosine similarity clear
-// their thresholds. Requiring both signals is deliberate — false merges are
+// their thresholds. Requiring both signals is deliberate - false merges are
 // worse than leaving duplicates in the feed, so neither signal is trusted on
 // its own.
 
@@ -108,7 +108,7 @@ export function titleTokens(title: string): Set<string> {
 }
 
 /** Jaccard overlap of two title-token sets (or titles). An empty set never
- * overlaps anything — an all-stopword title cannot merge by title alone. */
+ * overlaps anything - an all-stopword title cannot merge by title alone. */
 export function titleOverlap(
   a: Set<string> | string,
   b: Set<string> | string,
@@ -148,7 +148,7 @@ function publicationTimeMs(item: FeedItem): number | null {
 }
 
 /** Earliest published first (undated items last), then a full deterministic
- * tie-break — the cluster id always derives from the first member in this
+ * tie-break - the cluster id always derives from the first member in this
  * order. */
 function compareByPublication(a: FeedItem, b: FeedItem): number {
   const aMs = publicationTimeMs(a);
@@ -214,7 +214,7 @@ function bestMatch(
  *
  * Rules, in priority order:
  * - An item that already carries a `clusterId` is an anchor and is never
- *   reassigned — this is what keeps ids stable across refreshes and makes a
+ *   reassigned - this is what keeps ids stable across refreshes and makes a
  *   repeated backfill idempotent.
  * - An unclustered item joins the best matching earlier item's cluster when
  *   one exists, or forms a new cluster with that earlier item.

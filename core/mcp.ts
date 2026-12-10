@@ -1,7 +1,7 @@
 // Read-only MCP (Model Context Protocol) server for signal.
 //
 // Pure request/response mapping: JSON-RPC framing, protocol negotiation,
-// tool schemas, and tool execution. No I/O — the platform adapter supplies
+// tool schemas, and tool execution. No I/O - the platform adapter supplies
 // the repository, source list, clock, and version (see
 // platforms/cloudflare/src/mcp.ts). Every tool answers from stored rows;
 // none fetches an arbitrary URL.

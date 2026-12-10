@@ -51,7 +51,7 @@ interface ListFeedItemsForRankingCall {
   sources: string[];
 }
 
-/** In-memory FeedRepository for tests — no D1/network. Records
+/** In-memory FeedRepository for tests - no D1/network. Records
  * saveSnapshot/listEmbeddedKeys calls for assertions and lets tests
  * pre-seed which (source, externalId) pairs already have a stored
  * embedding, so refreshOne's "only embed what's missing" logic can be

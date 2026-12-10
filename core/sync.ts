@@ -3,8 +3,8 @@
 // The browser keeps localStorage as the offline-first source of truth and
 // pushes its blob to PUT /api/state; the Worker normalizes that blob, merges
 // it with the stored copy using the rules below, and returns the merged
-// result. Keeping normalize/merge here — platform-free, pure, and unit
-// tested — means the client never replaces the whole blob blind: bookmark
+// result. Keeping normalize/merge here - platform-free, pure, and unit
+// tested - means the client never replaces the whole blob blind: bookmark
 // arrays merge by URL, and preferences follow last-write-wins on
 // `preferencesUpdatedAt`.
 //
@@ -76,7 +76,7 @@ export interface SyncBlob {
   /** Newest change of any kind (informational; stored row updated_at is the
    * server's clock). */
   updatedAt: string;
-  /** Last change to `interests` or `preferences` — the last-write-wins
+  /** Last change to `interests` or `preferences` - the last-write-wins
    * clock for the scalar part of the blob. Bookmark and visited arrays are
    * merged by set union, so they never need it. */
   preferencesUpdatedAt: string;
@@ -232,7 +232,7 @@ export function syncBlobBytes(blob: SyncBlob): number {
 /**
  * Validates and canonicalizes an untrusted blob. Returns null for anything
  * that is not a version-1 blob object or that exceeds the size cap after
- * normalization — callers reject it rather than guessing at a repair.
+ * normalization - callers reject it rather than guessing at a repair.
  */
 export function normalizeSyncBlob(raw: unknown): SyncBlob | null {
   const record = asRecord(raw);
@@ -272,7 +272,7 @@ export function parseStoredSyncBlob(blobJson: string): SyncBlob | null {
  * pushing in either order converge on the same set:
  * - bookmarks: union by URL; the newer `savedAt` snapshot wins a duplicate.
  * - removals: a tombstone at least as new as the bookmark's `savedAt`
- *   removes it — without this, deleting a bookmark could never propagate.
+ *   removes it - without this, deleting a bookmark could never propagate.
  * - visited: union, keeping the newest MAX_SYNC_VISITED.
  * - interests/preferences: whichever blob has the newer
  *   `preferencesUpdatedAt` wins as a whole (last write wins).
@@ -362,7 +362,7 @@ export function isValidSyncKey(value: string): boolean {
   return SYNC_KEY_PATTERN.test(value);
 }
 
-/** SHA-256 hex of the sync key — the only form that reaches D1. */
+/** SHA-256 hex of the sync key - the only form that reaches D1. */
 export async function hashSyncKey(syncKey: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",

@@ -148,6 +148,7 @@
   const controlsRow = document.querySelector("[data-controls-row]");
   const configOpenButton = document.querySelector("[data-source-config-open]");
   const configDialog = document.querySelector("[data-source-config-dialog]");
+  const desktopBannerClose = document.querySelector("[data-desktop-banner-close]");
   const configCloseButtons = Array.from(
     document.querySelectorAll(
       "[data-source-config-close], [data-source-config-cancel]",
@@ -451,6 +452,7 @@
   const defaultInterests =
     "startups, engineering, open-source, Artificial Intelligence (AI), Machine Learning (ML)";
   const installPromptHiddenStorageKey = `${STORAGE_PREFIX}installPromptHidden`;
+  const desktopBannerDismissedStorageKey = `${STORAGE_PREFIX}desktopBannerDismissed`;
   const syncKeyStorageKey = `${STORAGE_PREFIX}syncKey`;
   const syncLastAtStorageKey = `${STORAGE_PREFIX}syncLastAt`;
   const syncTombstonesStorageKey = `${STORAGE_PREFIX}removedBookmarks`;
@@ -1438,7 +1440,7 @@
           return fail({
             retry: true,
             message:
-              "Saved — the offline copy will download when you're back online.",
+              "Saved - the offline copy will download when you're back online.",
           });
         }
         const previewResponse = await fetchPreviewWithRetry(url);
@@ -1541,7 +1543,7 @@
     if (savedSearchFailedQuery === query) return;
     savedSearchFailedQuery = query;
     showToast(
-      "Saved search is unavailable — showing title matches only",
+      "Saved search is unavailable - showing title matches only",
       "error",
     );
   }
@@ -2418,7 +2420,7 @@
         .height || 35;
 
     // Measure the natural state first: every chip visible and For You's
-    // label expanded. Never measure the nav's scrollWidth here — it clamps
+    // label expanded. Never measure the nav's scrollWidth here - it clamps
     // to the nav's own size, which changes as chips and the button are
     // hidden, and would make the decision oscillate.
     filterNav.classList.remove("is-overflowing");
@@ -2434,8 +2436,8 @@
     }
     if (!filterCluster || filterCluster.clientWidth === 0) return;
 
-    // Reserve the trigger's slot at the end of the row — its width plus the
-    // row gap before it — and keep a 1px safety margin so a subpixel-rounded
+    // Reserve the trigger's slot at the end of the row - its width plus the
+    // row gap before it - and keep a 1px safety margin so a subpixel-rounded
     // chip can never peek out from under it.
     const availableWidth =
       filterCluster.clientWidth - controlHeight - chipGap - 1;
@@ -2972,7 +2974,7 @@
         showUpdateButton();
       }
     } catch {
-      // Offline or request failed — try again on the next visibility/focus
+      // Offline or request failed - try again on the next visibility/focus
       // event rather than erroring the page.
     } finally {
       checkingForUpdate = false;
@@ -4661,7 +4663,7 @@
         target.append(button);
       }
       // Reading offsetHeight here forces a synchronous layout. At startup the
-      // preview panel is hidden, so there is nothing to measure yet — opening
+      // preview panel is hidden, so there is nothing to measure yet - opening
       // the panel (or the ResizeObserver) syncs the heights then.
       if (previewPanel && !previewPanel.classList.contains("is-hidden")) {
         syncPreviewChromeHeights();
@@ -5135,7 +5137,7 @@
   // ---------------------------------------------------------------------
   // Anonymous multi-device sync and JSON export/import (issue #46).
   //
-  // localStorage stays the source of truth — everything below is
+  // localStorage stays the source of truth - everything below is
   // opportunistic, and a missing or failing sync key never blocks the app.
   // The key is generated locally, sent only in the X-Sync-Key request header
   // (never a URL, which gets logged), and the Worker stores just its hash.
@@ -5169,7 +5171,7 @@
     }
   }
 
-  // 32 random bytes as unpadded base64url — 256 bits of entropy, so the key
+  // 32 random bytes as unpadded base64url - 256 bits of entropy, so the key
   // cannot be guessed or enumerated.
   function generateSyncKey() {
     const bytes = new Uint8Array(32);
@@ -5575,7 +5577,7 @@
     try {
       if (!push) {
         const pulled = await syncRequest("GET");
-        // Never apply a pull over unpushed local changes — the PUT below
+        // Never apply a pull over unpushed local changes - the PUT below
         // merges them server-side and returns the combined state instead.
         if (pulled?.found && pulled.blob && !syncDirty) {
           applySyncedState(pulled.blob);
@@ -5601,7 +5603,7 @@
     } catch (error) {
       setSyncStatus(
         error?.syncStatus === 429
-          ? "Sync is busy right now — changes stay saved on this device."
+          ? "Sync is busy right now - changes stay saved on this device."
           : "Sync is unavailable right now; changes stay saved on this device.",
       );
     } finally {
@@ -6296,7 +6298,7 @@
         // the focused field, which the input listener already validates.
         syncKeyInput?.focus();
         syncKeyInput?.select();
-        showToast("Your browser blocked clipboard access — paste the key into the field instead");
+        showToast("Your browser blocked clipboard access - paste the key into the field instead");
         return;
       }
       if (!isValidSyncKey(pasted)) {
@@ -6307,7 +6309,7 @@
         syncKeyInput.value = pasted;
         refreshSyncApplyState();
       }
-      showToast("Key pasted — press Start syncing");
+      showToast("Key pasted - press Start syncing");
     });
   }
 
@@ -6500,6 +6502,18 @@
       if (event.target === installDialog) {
         closeInstallDialog();
       }
+    });
+  }
+
+  if (desktopBannerClose) {
+    desktopBannerClose.addEventListener("click", () => {
+      try {
+        localStorage.setItem(desktopBannerDismissedStorageKey, "true");
+      } catch {
+        // A full or unavailable localStorage only brings the banner back on
+        // the next visit; this page view still hides it.
+      }
+      root.dataset.desktopBannerDismissed = "true";
     });
   }
 
@@ -6729,7 +6743,7 @@
       currentPreviewItem
     ) {
       if (!bookmarksEnabled) {
-        showToast("Bookmarks are off — enable them in Settings", "error");
+        showToast("Bookmarks are off - enable them in Settings", "error");
         return;
       }
       toggleCurrentPreviewBookmark();
@@ -6738,7 +6752,7 @@
     const card = focused || visibleCards()[activeCardIndex];
     if (!card) return;
     if (!bookmarksEnabled) {
-      showToast("Bookmarks are off — enable them in Settings", "error");
+      showToast("Bookmarks are off - enable them in Settings", "error");
       return;
     }
     const index = visibleCards().indexOf(card);
@@ -6950,7 +6964,7 @@
     if (isIOSDevice()) {
       installSteps?.classList.remove("is-hidden");
       // No native install prompt on iOS, so there's nothing for the primary
-      // button to confirm — keep "Don't show again" as the only footer action.
+      // button to confirm - keep "Don't show again" as the only footer action.
       installConfirmButton?.classList.add("is-hidden");
       showInstallButton();
     }

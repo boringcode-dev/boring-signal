@@ -109,6 +109,10 @@ brew install --cask boringcode-dev/tap/boring-signal-desktop
 ```
 
 The desktop app loads this site live, so the feed and behavior stay in sync.
+The feed header shows a dismissible banner introducing the app; a dismissal is
+remembered in `localStorage` under `signal.desktopBannerDismissed`, and the
+banner hides itself inside the desktop shell. Every site footer links to the
+desktop repository.
 
 ---
 
@@ -310,7 +314,7 @@ Returns service health and per-source refresh status for the built-in sources. T
 
 ### `GET /status`
 
-Server-rendered source health dashboard, linked from the feed footer. It covers the built-in sources and every enabled user feed (labeled with the feed's title and site favicon; feeds use the default 2-hour SLO). For each source it shows the derived state (`ok`/`degraded`/`stalled`), last successful refresh, freshness SLO and how far past it the source is, last attempt, consecutive failed refreshes, and the classified last error (`rate_limited`, `http_error`, `parse_error`, `unreachable`). Hacker News and GitHub have a 2-hour freshness SLO; Hugging Face daily papers have 26 hours. A source that is quiet but fresh stays `ok`; a failed or zero-item refresh is never shown as healthy. The feed's source-filter buttons also show a stale badge for sources past their SLO. `/healthz` keeps its JSON shape.
+Server-rendered source health dashboard, linked from Settings → Sources. It covers the built-in sources and every enabled user feed (labeled with the feed's title and site favicon; feeds use the default 2-hour SLO). For each source it shows the derived state (`ok`/`degraded`/`stalled`), last successful refresh, freshness SLO and how far past it the source is, last attempt, consecutive failed refreshes, and the classified last error (`rate_limited`, `http_error`, `parse_error`, `unreachable`). Hacker News and GitHub have a 2-hour freshness SLO; Hugging Face daily papers have 26 hours. A source that is quiet but fresh stays `ok`; a failed or zero-item refresh is never shown as healthy. The feed's source-filter buttons also show a stale badge for sources past their SLO. `/healthz` keeps its JSON shape.
 
 ### `GET /api/items`
 
@@ -484,7 +488,7 @@ Presentation-layer note:
 - settings are grouped into tabs:
   - `Appearance` — Theme, UI density, and layout
   - `Reading` — Article preview (including Mermaid diagrams), feed sorting (momentum), bookmarks, and AI personalization
-  - `Sources` — visible built-in and custom sources
+  - `Sources` — visible built-in and custom sources, plus the link to the source status page
 - custom feeds are managed in the companion [`boring-signal-admin`](https://github.com/boringcode-dev/boring-signal-admin) app; a feed added there appears here as a source filter, hidden until it is enabled in Settings → Sources
 - tabs support click, arrow keys, Home, and End; validation jumps to `Sources` or `Reading` when that tab needs attention
 - themes are shown as a 2-column swatch grid; density and layout options sit below in 2-column rows

@@ -123,7 +123,7 @@ describe("renderItemPage", () => {
       '<meta property="og:title" content="Example story" />',
     );
     expect(html).toContain(
-      '<link rel="alternate" type="application/rss+xml" title="signal. — RSS" href="https://signal.example/feed.xml" />',
+      '<link rel="alternate" type="application/rss+xml" title="signal. - RSS" href="https://signal.example/feed.xml" />',
     );
     const jsonLd = extractJsonLd(html);
     expect(jsonLd["@type"]).toBe("DiscussionForumPosting");

@@ -1,4 +1,4 @@
-// Thin wrapper around node-html-parser — the one HTML-parsing dependency in
+// Thin wrapper around node-html-parser - the one HTML-parsing dependency in
 // this codebase, used by github.ts and the article-view extractor. Isolated
 // here so swapping parsers later only touches this file.
 //

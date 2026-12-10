@@ -32,7 +32,7 @@ const options: FeedOptions = {
   updatedAt: "2026-12-01T01:00:00.000Z",
 };
 
-/** Every `&` in the document must start a character reference — otherwise
+/** Every `&` in the document must start a character reference - otherwise
  * the XML is not well-formed. */
 function hasBareAmpersand(xml: string): boolean {
   return /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(xml);
@@ -157,7 +157,7 @@ describe("RSS 2.0", () => {
       { ...options, source: "hackernews", sourceLabel: "Hacker News" },
       [item()],
     );
-    expect(rss).toContain("<title>signal. — Hacker News</title>");
+    expect(rss).toContain("<title>signal. - Hacker News</title>");
     expect(rss).toContain(
       '<atom:link href="https://signal.example/feed/hackernews.xml" rel="self"',
     );
@@ -277,7 +277,7 @@ describe("JSON Feed 1.1", () => {
       ),
     ) as { feed_url: string; title: string };
     expect(json.feed_url).toBe("https://signal.example/feed/hackernews.json");
-    expect(json.title).toBe("signal. — Hacker News");
+    expect(json.title).toBe("signal. - Hacker News");
   });
 });
 

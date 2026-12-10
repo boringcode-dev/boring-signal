@@ -1,4 +1,4 @@
-// Port of internal/service/service.go. No in-process scheduler here —
+// Port of internal/service/service.go. No in-process scheduler here -
 // Cloudflare Cron Triggers (and, in a later Deno adapter, Deno.cron) own
 // scheduling entirely; see platforms/cloudflare/src/index.ts.
 
@@ -227,7 +227,7 @@ async function assignSnapshotClusters(
         embedding: storedEmbeddings.get(itemKey(item)) ?? null,
       })),
       // Not shortlisted means no title can reach the overlap threshold, so
-      // its embedding would never be used — keep it as an anchor only.
+      // its embedding would never be used - keep it as an anchor only.
       ...poolItems
         .filter((item) => !shortlistKeys.has(itemKey(item)))
         .map((item) => ({ item, embedding: null })),
@@ -265,11 +265,11 @@ async function assignSnapshotClusters(
 
 /**
  * Embeds only the items in this batch that don't already have a stored
- * embedding (per repo.listEmbeddedKeys), in one batched call — so a
+ * embedding (per repo.listEmbeddedKeys), in one batched call - so a
  * source's ~20 mostly-unchanged trending items don't get re-embedded every
  * hourly refresh. Embedding is best-effort: any failure here (transport,
  * or the embedder returning fewer vectors than requested) yields an empty
- * map rather than throwing, so it never blocks saveSnapshot — unembedded
+ * map rather than throwing, so it never blocks saveSnapshot - unembedded
  * items simply sink to the end of similarity-ranked results until a later
  * refresh succeeds.
  */
@@ -419,7 +419,7 @@ const SKIPPED_RETRIEVER: RetrieverOutcome = { items: [], status: "skipped" };
  * Hybrid search over the stored feed (issue #44). Hybrid mode fuses the
  * FTS5 BM25 ranking with embedding similarity over the stored pool;
  * semantic mode uses only the embeddings; lexical mode is the original
- * LIKE search. Each non-lexical mode degrades path by path — a failed
+ * LIKE search. Each non-lexical mode degrades path by path - a failed
  * embedder leaves the FTS ranking, a failed FTS index leaves the semantic
  * ranking, and when nothing is retrieved the caller gets the LIKE scan,
  * which needs neither.

@@ -323,7 +323,7 @@ describe("mergeSyncBlobs", () => {
     expect(merged.preferences.momentumSortEnabled).toBe(true);
     expect(merged.preferencesUpdatedAt).toBe(T3);
 
-    // The reverse order — a newer local edit — wins instead.
+    // The reverse order - a newer local edit - wins instead.
     const mergedAgain = mergeSyncBlobs(incoming, stored);
     expect(mergedAgain.preferences.theme).toBe("sepia");
     const newerLocal = mergeSyncBlobs(stored, {

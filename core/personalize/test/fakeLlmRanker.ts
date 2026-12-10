@@ -1,7 +1,7 @@
 import type { FeedItem } from "../../domain.ts";
 import type { LlmRanker } from "../../ports.ts";
 
-/** In-memory LlmRanker for tests — no network calls. `script` decides the
+/** In-memory LlmRanker for tests - no network calls. `script` decides the
  * returned ranking (or throws, to simulate a transport/availability failure). */
 export class FakeLlmRanker implements LlmRanker {
   constructor(

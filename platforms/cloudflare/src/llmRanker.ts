@@ -1,5 +1,5 @@
-// Workers AI-backed LlmRanker. Tries each model in MODEL_CHAIN in order —
-// falling through on error or unparseable output — before giving up. Workers
+// Workers AI-backed LlmRanker. Tries each model in MODEL_CHAIN in order -
+// falling through on error or unparseable output - before giving up. Workers
 // AI (env.AI) is a first-party binding (no API key/secret to manage) with a
 // 10,000 Neurons/day free allocation, so it's the provider used here instead
 // of a third-party gateway like OpenRouter. Model ids below are verified
@@ -42,7 +42,7 @@ function responseText(result: unknown): string {
 // Primary, then one fallback of a different size, so a single model outage
 // doesn't take down personalization. The 70B model leads because the ranking
 // is user-facing and the result is cached per (interests, source filter,
-// source freshness), so the model runs only on personalize cache misses —
+// source freshness), so the model runs only on personalize cache misses -
 // quality wins over the per-call neuron difference. The 3B model covers
 // outages and throttling.
 const MODEL_CHAIN: ModelCall[] = [
@@ -80,7 +80,7 @@ export class CloudflareLlmRanker implements LlmRanker {
       }
     }
     // Every model either errored or returned unparseable output. Throw only
-    // if at least one was a genuine error — a clean run of parse failures
+    // if at least one was a genuine error - a clean run of parse failures
     // alone resolves to [] (caller treats that as "no ranking available",
     // not a hard failure).
     if (lastError) {

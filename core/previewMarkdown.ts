@@ -36,7 +36,7 @@ const HTML_ENTITIES: Record<string, string> = {
   ldquo: "“",
   lsquo: "‘",
   lt: "<",
-  mdash: "—",
+  mdash: "-",
   middot: "·",
   nbsp: " ",
   ndash: "–",
