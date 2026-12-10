@@ -1,6 +1,6 @@
 // Pure "related reading" retrieval for the article preview's footer strip.
 // Items are embedded once at ingestion time (see core/service.ts's
-// refreshOne), so this module only compares stored vectors — the request
+// refreshOne), so this module only compares stored vectors - the request
 // path makes no Workers AI call. Mirrors the split in similarity.ts and
 // cluster.ts: core stays I/O-free while the platform adapter loads a
 // bounded candidate pool and its embeddings.
@@ -49,7 +49,7 @@ export interface RelatedOptions {
  * keeps the diversity rule from injecting obviously unrelated results.
  *
  * Degrades to [] rather than throwing when the pivot has no embedding, no
- * candidate clears the threshold, or the pool is empty — callers render no
+ * candidate clears the threshold, or the pool is empty - callers render no
  * strip at all in that case.
  */
 export function relatedItems(

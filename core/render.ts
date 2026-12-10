@@ -1,6 +1,6 @@
 // Port of web/templates/index.html (Go html/template) to a template-literal
 // function. html/template auto-escapes every {{.Field}} interpolation into
-// its HTML/attribute context — escapeHtml() below reproduces that for every
+// its HTML/attribute context - escapeHtml() below reproduces that for every
 // interpolated value. All other markup (head, header SVGs, settings dialog)
 // has zero template directives in the original and is copied verbatim.
 
@@ -95,9 +95,9 @@ export function renderAlternateFeedLinks(canonicalUrl: string): string {
   } catch {
     origin = "";
   }
-  return `<link rel="alternate" type="application/rss+xml" title="signal. — RSS" href="${escapeHtml(`${origin}/feed.xml`)}" />
-    <link rel="alternate" type="application/atom+xml" title="signal. — Atom" href="${escapeHtml(`${origin}/feed.atom`)}" />
-    <link rel="alternate" type="application/feed+json" title="signal. — JSON Feed" href="${escapeHtml(`${origin}/feed.json`)}" />`;
+  return `<link rel="alternate" type="application/rss+xml" title="signal. - RSS" href="${escapeHtml(`${origin}/feed.xml`)}" />
+    <link rel="alternate" type="application/atom+xml" title="signal. - Atom" href="${escapeHtml(`${origin}/feed.atom`)}" />
+    <link rel="alternate" type="application/feed+json" title="signal. - JSON Feed" href="${escapeHtml(`${origin}/feed.json`)}" />`;
 }
 
 /** Bell glyph for the notifications affordances: the header button and the
@@ -165,7 +165,7 @@ function renderFilterButton(filter: SourceFilterView): string {
   // The dot alone is not announced; the label carries the same information
   // for screen readers and the hover tooltip.
   const label = filter.stale
-    ? `${filter.label} — update overdue`
+    ? `${filter.label} - update overdue`
     : filter.label;
   if (filter.key === "all") {
     return `<button class="filter-button${activeClass}${staleClass}" type="button" data-filter="${escapeHtml(filter.key)}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"><span class="filter-label">${escapeHtml(filter.label)}</span>${staleBadge}</button>`;
@@ -247,12 +247,7 @@ export function renderSidebarFooter(year: number): string {
 function renderDesktopBanner(): string {
   return `<div class="desktop-banner" data-desktop-banner role="region" aria-label="signal. desktop app">
         <div class="shell desktop-banner-inner">
-          <p class="desktop-banner-copy">
-            <svg class="theme-icon desktop-banner-icon" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M18 11v2h4v-2h-4zm-2 6.61c.96.71 2.21 1.65 3.2 2.39.4-.53.8-1.07 1.2-1.6-.99-.74-2.24-1.68-3.2-2.4-.4.54-.8 1.08-1.2 1.61zM20.4 5.6c-.4-.53-.8-1.07-1.2-1.6-.99.74-2.24 1.68-3.2 2.4.4.53.8 1.07 1.2 1.6.96-.72 2.21-1.65 3.2-2.4zM4 9c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v4h2v-4h1l5 3V6L8 9H4zm11.5 3c0-1.33-.58-2.53-1.5-3.35v6.69c.92-.81 1.5-2.01 1.5-3.34z" fill="currentColor"/>
-            </svg>
-            <span class="desktop-banner-text"><span class="desktop-banner-title">signal. desktop</span> — now in your menu bar.</span>
-          </p>
+          <p class="desktop-banner-copy"><svg class="theme-icon desktop-banner-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11v2h4v-2h-4zm-2 6.61c.96.71 2.21 1.65 3.2 2.39.4-.53.8-1.07 1.2-1.6-.99-.74-2.24-1.68-3.2-2.4-.4.54-.8 1.08-1.2 1.61zM20.4 5.6c-.4-.53-.8-1.07-1.2-1.6-.99.74-2.24 1.68-3.2 2.4.4.53.8 1.07 1.2 1.6.96-.72 2.21-1.65 3.2-2.4zM4 9c-1.1 0-2 .9-2 2v2c0 1.1.9 2 2 2h1v4h2v-4h1l5 3V6L8 9H4zm11.5 3c0-1.33-.58-2.53-1.5-3.35v6.69c.92-.81 1.5-2.01 1.5-3.34z" fill="currentColor"/></svg><span class="desktop-banner-title">signal. desktop</span> - now in your menu bar.</p>
           <a class="pill-button desktop-banner-link" href="https://github.com/boringcode-dev/boring-signal-desktop" target="_blank" rel="noreferrer">
             <svg class="theme-icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" fill="currentColor"/>
@@ -437,7 +432,7 @@ export function renderHeaderActions({
             </svg>
             <span class="action-label">Offline</span>
           </span>
-          <button class="pill-button update-button is-hidden" type="button" data-update-button aria-label="A new version is available — tap to refresh" title="A new version is available — tap to refresh">
+          <button class="pill-button update-button is-hidden" type="button" data-update-button aria-label="A new version is available - tap to refresh" title="A new version is available - tap to refresh">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 2.5c2.6 2 4 5.3 4 9.3 0 2.4-.5 4.4-1.3 6l-2.7 3-2.7-3c-.8-1.6-1.3-3.6-1.3-6 0-4 1.4-7.3 4-9.3Z" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
               <circle cx="12" cy="10.5" r="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
@@ -771,7 +766,7 @@ export function renderAppDialogs({
         <section class="config-section" aria-labelledby="config-sync-title">
           <div class="config-section-header">
             <h3 id="config-sync-title" class="config-section-title">Sync across devices</h3>
-            <p class="config-section-copy">Keep bookmarks, visited links, interests, and settings aligned between this device and your others. There is no account — the key is the only credential. Anyone who has it can read and change the synced copy; if you lose it, the synced copy is unreachable.</p>
+            <p class="config-section-copy">Keep bookmarks, visited links, interests, and settings aligned between this device and your others. There is no account - the key is the only credential. Anyone who has it can read and change the synced copy; if you lose it, the synced copy is unreachable.</p>
           </div>
           <input class="interests-input" type="text" data-sync-key-input aria-label="Sync key" placeholder="Paste a key from another device" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
           <div class="config-dialog-actions" data-sync-actions-off>
@@ -983,14 +978,14 @@ export function renderIndexPage(data: PageData): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>signal. — engineering and research signals</title>
+    <title>signal. - engineering and research signals</title>
     <meta name="application-name" content="signal." />
     <meta name="description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
     <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />
     ${renderAlternateFeedLinks(data.canonicalUrl)}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="signal." />
-    <meta property="og:title" content="signal. — engineering and research signals" />
+    <meta property="og:title" content="signal. - engineering and research signals" />
     <meta property="og:description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
     <meta property="og:url" content="${escapeHtml(data.canonicalUrl)}" />
     <meta property="og:image" content="${escapeHtml(data.socialImageUrl)}" />
@@ -998,7 +993,7 @@ export function renderIndexPage(data: PageData): string {
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="signal. — engineering and research signals" />
+    <meta name="twitter:title" content="signal. - engineering and research signals" />
     <meta name="twitter:description" content="Tiny feed reader for Hacker News, GitHub Trending, and Hugging Face Trending Papers." />
     <meta name="twitter:image" content="${escapeHtml(data.socialImageUrl)}" />
     <meta name="twitter:image:alt" content="signal social preview showing branded feed cards for engineering and research sources" />
@@ -1355,7 +1350,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>signal. — notifications</title>
+    <title>signal. - notifications</title>
     <meta name="application-name" content="signal." />
     <meta name="description" content="Daily briefings and updates from signal." />
     <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />

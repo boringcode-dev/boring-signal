@@ -108,13 +108,13 @@ describe("renderIndexPage", () => {
   it("advertises the published feeds as alternate links", () => {
     const html = renderPage();
     expect(html).toContain(
-      '<link rel="alternate" type="application/rss+xml" title="signal. — RSS" href="https://example.com/feed.xml" />',
+      '<link rel="alternate" type="application/rss+xml" title="signal. - RSS" href="https://example.com/feed.xml" />',
     );
     expect(html).toContain(
-      '<link rel="alternate" type="application/atom+xml" title="signal. — Atom" href="https://example.com/feed.atom" />',
+      '<link rel="alternate" type="application/atom+xml" title="signal. - Atom" href="https://example.com/feed.atom" />',
     );
     expect(html).toContain(
-      '<link rel="alternate" type="application/feed+json" title="signal. — JSON Feed" href="https://example.com/feed.json" />',
+      '<link rel="alternate" type="application/feed+json" title="signal. - JSON Feed" href="https://example.com/feed.json" />',
     );
   });
 
@@ -177,8 +177,8 @@ describe("renderIndexPage", () => {
     ]);
     expect(html).toContain("filter-button is-stale");
     expect(html).toContain("filter-stale-dot");
-    expect(html).toContain("Hacker News — update overdue");
-    expect(html).not.toContain("GitHub Trending — update overdue");
+    expect(html).toContain("Hacker News - update overdue");
+    expect(html).not.toContain("GitHub Trending - update overdue");
     expect(html).toContain('class="config-link" href="/status"');
   });
 
@@ -368,7 +368,7 @@ describe("renderIndexPage", () => {
   it("uses the signal brand in browser and installed-app metadata", () => {
     const html = renderPage();
     expect(html).toContain(
-      "<title>signal. — engineering and research signals</title>",
+      "<title>signal. - engineering and research signals</title>",
     );
     expect(html).toContain(
       '<meta name="application-name" content="signal." />',
@@ -380,10 +380,10 @@ describe("renderIndexPage", () => {
       '<meta property="og:site_name" content="signal." />',
     );
     expect(html).toContain(
-      '<meta property="og:title" content="signal. — engineering and research signals" />',
+      '<meta property="og:title" content="signal. - engineering and research signals" />',
     );
     expect(html).toContain(
-      '<meta name="twitter:title" content="signal. — engineering and research signals" />',
+      '<meta name="twitter:title" content="signal. - engineering and research signals" />',
     );
     expect(html).toContain(
       '<meta property="og:image:alt" content="signal social preview showing branded feed cards for engineering and research sources" />',

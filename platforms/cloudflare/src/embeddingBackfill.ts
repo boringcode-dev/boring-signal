@@ -1,6 +1,6 @@
 // Embedding backfill for the maintenance Workflow. Ingestion-time embedding
 // (core/service.ts's refreshOne) is best-effort, so rows can be stored with
-// embedding_json NULL — for example when Workers AI was unavailable during
+// embedding_json NULL - for example when Workers AI was unavailable during
 // their first refresh. This step embeds a bounded batch of those rows on
 // every maintenance run so similarity ranking ("For You") eventually covers
 // them without re-embedding rows that already have a vector.

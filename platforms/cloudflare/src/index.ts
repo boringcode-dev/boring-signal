@@ -1,7 +1,7 @@
 // Worker entrypoint. Route surface mirrors internal/web/web.go exactly.
 // Static assets (/static/*, /favicon.svg, /site.webmanifest, ...) are
 // served by the [assets] binding before any request reaches fetch() below
-// — see wrangler.toml and docs/RUNBOOK.md.
+// - see wrangler.toml and docs/RUNBOOK.md.
 
 import type { FeedSort, RefreshOutcome } from "../../../core/domain.ts";
 import {
@@ -158,7 +158,7 @@ const SITEMAP_MAX_ENTRIES = 2000;
 // Cloudflare's schedules API rejected the multi-cron deploy ("Some triggers
 // failed to deploy ... a request to the Cloudflare API
 // (/accounts/.../workers/scripts/<worker-name>/schedules) failed", no further
-// detail surfaced — Wrangler doesn't expose the underlying error, see
+// detail surfaced - Wrangler doesn't expose the underlying error, see
 // cloudflare/workers-sdk#14288). Instead, the existing hourly trigger does
 // double duty: every invocation checks whether it landed in the weekly prune
 // window and marks its refresh messages accordingly; the maintenance Workflow
@@ -176,22 +176,22 @@ const PERSONALIZE_FULL_POOL_LIMIT = 500;
 // The LLM candidate pool always reserves one page's worth of slots for the
 // newest items: similarity retrieval alone effectively never selects an item
 // ingested minutes ago (older pool entries dominate the top of the ranking),
-// which used to leave every fresh story below the polished block — i.e.
+// which used to leave every fresh story below the polished block - i.e.
 // never on the first page of "For You". See selectCandidates in
 // core/personalize/similarity.ts.
 const PERSONALIZE_FRESH_CANDIDATES = PAGE_SIZE;
-// Backstop only — the cache key already changes whenever the underlying
+// Backstop only - the cache key already changes whenever the underlying
 // source data refreshes (see latestSuccessAt below), so this just bounds
 // staleness if a source somehow stops refreshing.
 const PERSONALIZE_CACHE_TTL_SECONDS = 21600;
 // The /api/items cache key and TTL rules live in searchCache.ts so they are
 // testable without this entrypoint's `cloudflare:workers` dependencies.
 // Related reading is a pure cosine query over embeddings stored at
-// ingestion time — the endpoint never calls Workers AI. The candidate pool
+// ingestion time - the endpoint never calls Workers AI. The candidate pool
 // is deliberately small because reading embedding_json is rows-read heavy,
 // and the response is cached until the underlying sources next refresh.
 const RELATED_POOL_SIZE = DEFAULT_RELATED_POOL_SIZE;
-// Backstop only — the cache key already changes whenever the underlying
+// Backstop only - the cache key already changes whenever the underlying
 // source data refreshes (see latestSuccessAt), so this just bounds
 // staleness if a source somehow stops refreshing.
 const RELATED_CACHE_TTL_SECONDS = 21600;
@@ -848,7 +848,7 @@ function feedHeaders(
   return headers;
 }
 
-/** Synthetic GET request used purely as a Cache API key — never fetched.
+/** Synthetic GET request used purely as a Cache API key - never fetched.
  * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
  * use. The origin is part of the key so preview/workers.dev hostnames never
  * share a copy whose absolute links point elsewhere. */
@@ -866,7 +866,7 @@ function feedCacheRequest(
 }
 
 /** Server-rendered permalink for one stored item. Only rows present in D1
- * are renderable — the route never fetches the external URL. */
+ * are renderable - the route never fetches the external URL. */
 async function handleItemPage(
   url: URL,
   env: Env,
@@ -917,7 +917,7 @@ async function handleHealthz(
 
 /** Lets the client (notably an installed PWA resuming from the background,
  * which never re-runs index.html's inline bootstrap) detect that a new
- * version has been deployed and prompt for a refresh — see
+ * version has been deployed and prompt for a refresh - see
  * web-static/static/app.js's checkForUpdate(). Deliberately uncached: it
  * must always reflect the currently-deployed APP_VERSION. */
 function handleVersion(env: Env): Response {
@@ -1009,7 +1009,7 @@ function sitemapCacheRequest(origin: string, appVersion: string): Request {
 
 /**
  * Anonymous multi-device sync (issue #46). The sync key travels in the
- * X-Sync-Key header — never in a URL, which Cloudflare logs — and D1 stores
+ * X-Sync-Key header - never in a URL, which Cloudflare logs - and D1 stores
  * only its SHA-256 hash, so an unknown key returns no data and there is no
  * way to enumerate stored blobs. PUT normalizes the incoming blob, merges it
  * with the stored copy (core/sync.ts: bookmarks union by URL with removal
@@ -1379,7 +1379,7 @@ function savedTooLarge(maxBytes: number): Response {
 
 /**
  * Article preview for the side panel. The client sends the card's href, but
- * this only fetches URLs that exactly match a stored feed item — otherwise
+ * this only fetches URLs that exactly match a stored feed item - otherwise
  * the endpoint would be an open proxy. Extraction returns plain-text blocks;
  * see core/preview.ts for the SSRF checks and byte cap.
  */
@@ -1535,7 +1535,7 @@ async function handlePreview(
 
 /**
  * Related reading for the article preview strip. Like /api/preview, the
- * requested URL must exactly match a stored item — this endpoint is a
+ * requested URL must exactly match a stored item - this endpoint is a
  * cosine query over rows already in D1, never an open proxy or a fetcher.
  * Items are embedded once at ingestion time, so this path makes no Workers
  * AI call; the response is edge-cached per item URL + source freshness and
@@ -1605,7 +1605,7 @@ async function handleRelated(url: URL, repo: D1Repository): Promise<Response> {
   });
 }
 
-/** Synthetic GET request used purely as a Cache API key — never fetched.
+/** Synthetic GET request used purely as a Cache API key - never fetched.
  * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
  * use, so it's guaranteed not to collide with a real host. */
 function previewCacheRequest(target: string): Request {
@@ -1618,7 +1618,7 @@ function previewCacheRequest(target: string): Request {
   return new Request(url, { method: "GET" });
 }
 
-/** Synthetic GET request used purely as a Cache API key — never fetched.
+/** Synthetic GET request used purely as a Cache API key - never fetched.
  * The item URL keys the strip and the freshness stamp invalidates it on the
  * next successful source refresh, so embedding rows are re-read only on a
  * cache miss. */
@@ -1631,12 +1631,12 @@ function relatedCacheRequest(itemUrl: string, freshness: string): Request {
 /**
  * The data backing a given (source filter, search query, page) is fixed
  * until the next source refresh, so the full JSON response can be cached
- * as-is — unlike /api/personalize there's no per-request LLM step to avoid,
+ * as-is - unlike /api/personalize there's no per-request LLM step to avoid,
  * caching here is just sparing D1 the same paginated read on every poll.
  *
  * The cache key includes latestSuccessAt so it naturally invalidates
  * whenever the underlying sources next refresh (see personalize's same
- * pattern) — no manual purge needed, and `generated_at` in the cached body
+ * pattern) - no manual purge needed, and `generated_at` in the cached body
  * reflects when that snapshot was actually produced.
  */
 async function handleItemsApi(
@@ -1762,7 +1762,7 @@ async function handleItemsApi(
  * The notifications dropdown's data: the latest notifications, newest first.
  * Every notification is currently a daily briefing derived from the digests
  * table; a future notification type only needs a producer added here. The
- * response is edge-cached like the notifications page — the key includes the
+ * response is edge-cached like the notifications page - the key includes the
  * digest row count, so a briefing written by cron invalidates it without an
  * explicit purge.
  */
@@ -1821,7 +1821,7 @@ async function handleNotificationsApi(
   return new Response(body, { headers: clientHeaders });
 }
 
-/** Synthetic GET request used purely as a Cache API key — never fetched. */
+/** Synthetic GET request used purely as a Cache API key - never fetched. */
 function notificationsApiCacheRequest(
   limit: number,
   stamp: number,
@@ -1917,7 +1917,7 @@ async function handleNotifications(
   return new Response(html, { headers: clientHeaders });
 }
 
-/** Synthetic GET request used purely as a Cache API key — never fetched. */
+/** Synthetic GET request used purely as a Cache API key - never fetched. */
 function notificationsCacheRequest(
   typeFilter: string,
   offset: number,
@@ -1985,7 +1985,7 @@ async function handleNotificationsList(
   return new Response(body, { headers: clientHeaders });
 }
 
-/** Synthetic GET request used purely as a Cache API key — never fetched. */
+/** Synthetic GET request used purely as a Cache API key - never fetched. */
 function notificationsListCacheRequest(
   typeFilter: string,
   offset: number,
@@ -2131,7 +2131,7 @@ async function loadInlineAsset(env: Env, path: string): Promise<string> {
   return pending;
 }
 
-/** Synthetic GET request used purely as a Cache API key — never fetched.
+/** Synthetic GET request used purely as a Cache API key - never fetched.
  * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
  * use, so it's guaranteed not to collide with a real host. The raw query
  * string is part of the key because it drives source/search filters and the
@@ -2161,7 +2161,7 @@ async function readEdgeCache(cacheRequest: Request): Promise<Response | null> {
   try {
     return (await defaultEdgeCache().match(cacheRequest)) ?? null;
   } catch {
-    // Cache API is best-effort — any failure here is just a cache miss,
+    // Cache API is best-effort - any failure here is just a cache miss,
     // never an error.
     return null;
   }
@@ -2180,19 +2180,19 @@ async function writeEdgeCache(
       await cache.put(cacheRequest, response);
     }
   } catch {
-    // Same as above — a failed write just means the next request re-queries D1.
+    // Same as above - a failed write just means the next request re-queries D1.
   }
 }
 
 /**
  * Client sends only interests (plus the currently-active source filter and
  * normal limit/offset paging); the candidate pool and final ordering are
- * entirely server-decided — the client never supplies item ids.
+ * entirely server-decided - the client never supplies item ids.
  *
  * Retrieve-then-rerank: items are embedded once at ingestion time (see
  * core/service.ts's refreshOne), so the request-time path only embeds the
  * interests string and sorts the pool by cosine similarity
- * (core/personalize/similarity.ts) — no LLM call needed for this step, and
+ * (core/personalize/similarity.ts) - no LLM call needed for this step, and
  * it's robust to paraphrased interests in a way a literal cache-key string
  * match isn't. The LLM ranker then runs only as an optional "polish" pass
  * over the SIGNAL_PERSONALIZE_POLISH_POOL_SIZE candidates (default 30,
@@ -2202,20 +2202,20 @@ async function writeEdgeCache(
  * always being appended after the polished block.
  *
  * The polish step is only ever consulted for the *first* page request for a
- * given (interests, source filter, source-data freshness) combination — the
+ * given (interests, source filter, source-data freshness) combination - the
  * resulting ranked order is cached via the platform Cache API, keyed so it
  * naturally invalidates whenever the underlying sources next refresh (see
- * latestSuccessAt). Every page request — including the first — re-fetches
+ * latestSuccessAt). Every page request - including the first - re-fetches
  * fresh item rows from D1 and reorders them according to that ranking, so
  * pagination never re-invokes the model and item content (title/score/etc.)
  * is never served stale from the cache, only the ordering is.
  *
  * `personalization` in the response tells the client which tier was
  * actually served: "llm" (similarity + LLM polish both succeeded),
- * "similarity" (similarity ranking served on its own — polish disabled, or
+ * "similarity" (similarity ranking served on its own - polish disabled, or
  * it failed but similarity is still a real personalized order, unlike
  * yesterday's flat chronological fallback), or "none" (interests embedding
- * itself failed, or the pool was empty — chronological order, same as
+ * itself failed, or the pool was empty - chronological order, same as
  * before). Only "none" is cached as a non-result (not cached at all), so
  * the next request retries rather than being stuck there.
  */
@@ -2437,7 +2437,7 @@ async function hashInterests(interests: string): Promise<string> {
     .join("");
 }
 
-/** Synthetic GET request used purely as a Cache API key — never fetched.
+/** Synthetic GET request used purely as a Cache API key - never fetched.
  * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
  * use, so it's guaranteed not to collide with a real host. */
 function personalizeCacheRequest(
@@ -2501,7 +2501,7 @@ async function readRankedKeysCache(
     };
   } catch {
     // Cache API is best-effort (and a documented no-op in local `wrangler
-    // dev`) — any failure here is just a cache miss, never an error.
+    // dev`) - any failure here is just a cache miss, never an error.
     return null;
   }
 }
@@ -2521,7 +2521,7 @@ async function writeRankedKeysCache(
       }),
     );
   } catch {
-    // Same as above — a failed write just means the next request re-ranks.
+    // Same as above - a failed write just means the next request re-ranks.
   }
 }
 
@@ -2632,8 +2632,8 @@ async function handleInternalRefresh(
 
 /**
  * Manual refresh path: issues one fresh Worker invocation per source via the
- * SELF service binding, so each source's fetch+parse — especially GitHub's
- * DOM parse — gets its own 10ms CPU budget instead of sharing one
+ * SELF service binding, so each source's fetch+parse - especially GitHub's
+ * DOM parse - gets its own 10ms CPU budget instead of sharing one
  * invocation's budget across all sources. The internal route takes the same
  * per-source lock as the Queue consumer, so this path and a cron run can
  * never refresh the same source concurrently. See docs/RUNBOOK.md.

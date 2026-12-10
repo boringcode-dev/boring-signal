@@ -2,7 +2,7 @@
 // client sends the preview blocks it already has (or fetches them first) to
 // PUT /api/saved; this module validates that payload so the stored copy can
 // only ever contain the same safe block shapes `/api/preview` emits. Plain
-// text plus validated public http(s) links/images — never upstream HTML.
+// text plus validated public http(s) links/images - never upstream HTML.
 //
 // The archive is personal: rows are scoped to the SHA-256 hash of the
 // client's sync key (or its on-device archive key), and the storage caps
@@ -253,7 +253,7 @@ export function savedPayloadBytes(payload: SavedArticlePayload): number {
  * Builds the stored payload from the client's PUT body (the /api/preview
  * response it fetched, or the blocks it already had open). `fallbackTitle`
  * is the stored item's title, used when the payload has none. Returns
- * `empty` for a preview with no usable blocks — blocked, empty, and
+ * `empty` for a preview with no usable blocks - blocked, empty, and
  * unsupported previews never reach this with blocks, and anything that does
  * and still has none is not archived.
  */

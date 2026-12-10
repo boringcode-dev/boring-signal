@@ -1,6 +1,6 @@
 // Pure sitemap.xml serializer for the crawlable HTML surface: the home page
 // plus every stored item permalink. Item rows are pruned weekly, so the
-// caller passes only rows that are still stored — a stale <loc> would 404.
+// caller passes only rows that are still stored - a stale <loc> would 404.
 //
 // Like the feed serializers, output is plain string building with untrusted
 // ids escaped, so a render stays well inside the Workers Free CPU budget.

@@ -1,7 +1,7 @@
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
-  /** Service binding to this same Worker — used by the manual refresh path
+  /** Service binding to this same Worker - used by the manual refresh path
    * to fan out per-source refreshes as fresh invocations (fresh 10ms CPU
    * budget each), instead of a public-internet self-fetch that would need a
    * known hostname. */
@@ -9,12 +9,12 @@ export interface Env {
   /** Producer for the cron refresh fan-out; the same Worker consumes it. */
   REFRESH_QUEUE: Queue<unknown>;
   /** Dead-letter queue for malformed or repeatedly failing refresh
-   * messages. No consumer — inspect it from the dashboard/API. */
+   * messages. No consumer - inspect it from the dashboard/API. */
   REFRESH_DLQ: Queue<unknown>;
   /** Post-refresh maintenance Workflow (weekly prune -> embedding backfill
    * -> digest). */
   MAINTENANCE_WORKFLOW: Workflow<{ runId: number; prune: boolean }>;
-  /** Workers AI binding backing the "For You" LlmRanker — see
+  /** Workers AI binding backing the "For You" LlmRanker - see
    * platforms/cloudflare/src/llmRanker.ts. No secret needed. */
   AI: Ai;
   /** Browser Run binding backing the JavaScript-rendered preview fallback. */
@@ -32,7 +32,7 @@ export interface Env {
   SIGNAL_USER_AGENT?: string;
   SIGNAL_MAX_ITEMS_PER_SOURCE?: string;
   /** Size of the top-similarity slice the LLM polishes per /api/personalize
-   * call — 0 disables the LLM polish pass entirely, serving the
+   * call - 0 disables the LLM polish pass entirely, serving the
    * embedding-similarity order on its own. See src/index.ts's
    * handlePersonalize. */
   SIGNAL_PERSONALIZE_POLISH_POOL_SIZE?: string;

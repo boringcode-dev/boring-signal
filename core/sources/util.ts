@@ -183,7 +183,7 @@ export function extractInt(value: string, pattern: RegExp): number | undefined {
   return Number.isNaN(parsed) ? undefined : parsed;
 }
 
-/** Strips every non-digit character, then parses what's left — used for
+/** Strips every non-digit character, then parses what's left - used for
  * "2,142" (stargazers count) style text nodes. */
 export function parseDigits(value: string): number | undefined {
   const cleaned = value.replace(/[^\d]/g, "");
@@ -212,7 +212,7 @@ const NAMED_ENTITIES: Record<string, string> = {
   quot: '"',
   apos: "'",
   nbsp: " ",
-  mdash: "—",
+  mdash: "-",
   ndash: "–",
   hellip: "…",
   rsquo: "’",
@@ -225,7 +225,7 @@ const NAMED_ENTITIES: Record<string, string> = {
 };
 
 /** Decodes the common HTML entities found in upstream feed text. Not a full
- * HTML5 named-character-reference table — covers what real-world titles and
+ * HTML5 named-character-reference table - covers what real-world titles and
  * summaries from these sources actually use. */
 export function unescapeHtmlEntities(value: string): string {
   return value.replace(

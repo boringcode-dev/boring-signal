@@ -1,6 +1,6 @@
 // Server-rendered item permalink page. Every stored (source, externalId)
 // pair gets a stable, crawlable URL at /item/:source/:externalId carrying a
-// canonical link, Open Graph tags, and schema.org JSON-LD — no client
+// canonical link, Open Graph tags, and schema.org JSON-LD - no client
 // JavaScript is needed to read it.
 
 import type { FeedItem } from "./domain.ts";
@@ -93,7 +93,7 @@ function truncate(value: string, maxLength: number): string {
 /**
  * schema.org description of one stored item. Hacker News items are
  * discussions (`DiscussionForumPosting`); GitHub and Hugging Face items are
- * articles. Only stored row data is used — nothing is fetched.
+ * articles. Only stored row data is used - nothing is fetched.
  */
 export function buildItemJsonLd(
   item: FeedItem,
@@ -190,7 +190,7 @@ export function renderItemPage(data: ItemPageData): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>${escapeHtml(title)} — signal.</title>
+    <title>${escapeHtml(title)} - signal.</title>
     <meta name="application-name" content="signal." />
     <meta name="description" content="${escapeHtml(description)}" />
     <link rel="canonical" href="${escapeHtml(permalink)}" />

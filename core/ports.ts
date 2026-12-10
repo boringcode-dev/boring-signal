@@ -1,7 +1,7 @@
 // Platform port for persistence. Maps 1:1 to SQLiteRepository's public
 // methods in internal/repository/sqlite.go. Implemented by:
 //   - platforms/cloudflare/src/repository.ts (D1)
-//   - platforms/deno/src/repository.ts (Deno KV) — phase 2
+//   - platforms/deno/src/repository.ts (Deno KV) - phase 2
 //
 // core/ never imports a concrete implementation of this interface.
 
@@ -21,7 +21,7 @@ export interface FeedRepository {
   /**
    * Upserts `items` for `source`. `embeddings` is keyed by `itemKey()`
    * (see core/personalize/rank.ts) and may be empty or a partial subset of
-   * `items` — a key's absence means "leave that item's stored embedding
+   * `items` - a key's absence means "leave that item's stored embedding
    * untouched" (preserve whatever is already on the row), not "clear it".
    * Embedding generation is best-effort at the call site, so this must
    * accept an empty map without complaint.
@@ -48,7 +48,7 @@ export interface FeedRepository {
   getCurrentItems(source: string, limit: number): Promise<FeedItem[]>;
   /**
    * Returns the stored item whose `url` exactly matches, or null. Used by
-   * /api/preview to confirm the requested article is actually in the feed —
+   * /api/preview to confirm the requested article is actually in the feed -
    * the preview endpoint must not become an open proxy for arbitrary URLs.
    */
   findItemByUrl(url: string): Promise<FeedItem | null>;
@@ -74,7 +74,7 @@ export interface FeedRepository {
   /**
    * Observations for `externalIds` inside the given baseline windows,
    * ascending by time. Missing items are absent from the map, never an
-   * error — the caller treats "no history" as "no delta yet".
+   * error - the caller treats "no history" as "no delta yet".
    */
   listItemStatHistory(
     source: string,
@@ -85,7 +85,7 @@ export interface FeedRepository {
    * Lexical BM25 search over the stored items, best match first, honoring
    * the same source scope as `listFeedItems`. Implemented with a full-text
    * index where the platform provides one (the Cloudflare adapter uses
-   * FTS5). Implementations may throw when the index is unavailable —
+   * FTS5). Implementations may throw when the index is unavailable -
    * callers treat a throw as "lexical search is unavailable" and fall back
    * to `listFeedItems`' LIKE scan.
    */
@@ -104,7 +104,7 @@ export interface FeedRepository {
   pruneOldItems(maxPerSource: number): Promise<number>;
   /**
    * Of the given `externalIds` for `source`, returns the subset that
-   * already have a stored embedding — used at ingestion time to embed only
+   * already have a stored embedding - used at ingestion time to embed only
    * items that don't have one yet, instead of re-embedding the whole batch
    * every refresh cycle.
    */
@@ -117,7 +117,7 @@ export interface FeedRepository {
    * always starts at offset 0, ignores search, and also returns each
    * item's stored embedding (keyed by `itemKey()`) alongside the items
    * themselves in one round trip. An item with no stored embedding yet is
-   * simply absent from the map — callers must treat that as "no vector",
+   * simply absent from the map - callers must treat that as "no vector",
    * not an error.
    */
   listFeedItemsForRanking(
@@ -127,7 +127,7 @@ export interface FeedRepository {
   ): Promise<{ items: FeedItem[]; embeddings: Map<string, number[]> }>;
   /**
    * Most recently seen items across all sources (`last_seen_at` descending),
-   * without embeddings — the clustering pass's candidate pool
+   * without embeddings - the clustering pass's candidate pool
    * (core/personalize/cluster.ts). Callers shortlist it by title overlap
    * before requesting embeddings, so the whole pool is never parsed.
    */
@@ -136,7 +136,7 @@ export interface FeedRepository {
    * Bounded "related reading" candidate pool for GET /api/related: the
    * newest `limit` items that have a stored embedding, with the embeddings
    * keyed by `itemKey()` in one round trip. Implementations must apply the
-   * cap in the query itself — reading `embedding_json` is rows-read heavy,
+   * cap in the query itself - reading `embedding_json` is rows-read heavy,
    * so this must never scan the whole table, and unembedded items are
    * absent from both lists rather than an error.
    */
@@ -153,7 +153,7 @@ export interface FeedRepository {
   ): Promise<Map<string, number[]>>;
   /**
    * Fills in `cluster_id` for existing rows that do not have one yet, and
-   * never overwrites a stored id — this both backfills rows clustered during
+   * never overwrites a stored id - this both backfills rows clustered during
    * a refresh but not upserted by it, and keeps cluster history stable.
    * Implementations must also refresh `cluster_size` for the affected
    * clusters.
@@ -184,7 +184,7 @@ export interface FeedRepository {
   latestDigestId(): Promise<number>;
   /**
    * Resolves digest citations (`itemKey()` values) back to stored items.
-   * Keys that no longer resolve — the item was pruned — are simply absent
+   * Keys that no longer resolve - the item was pruned - are simply absent
    * from the result, never an error.
    */
   findItemsByKeys(keys: string[]): Promise<FeedItem[]>;
@@ -202,7 +202,7 @@ export interface FeedRepository {
    */
   saveFeedRefresh(feedId: number, state: FeedRefreshState): Promise<void>;
   /**
-   * Records a successful refresh that produced no snapshot to write — a
+   * Records a successful refresh that produced no snapshot to write - a
    * conditional-GET 304, or a valid feed document with zero entries:
    * last_success_at advances and consecutive failures reset, but stored
    * items and item_count are left untouched (unlike saveSnapshot, which
@@ -214,7 +214,7 @@ export interface FeedRepository {
 /**
  * Ranks `items` by relevance to a free-text `interests` description.
  * Returns a best-effort ordering of 0-based indices into `items`, most
- * relevant first — FeedItem has no stable numeric id, so position in the
+ * relevant first - FeedItem has no stable numeric id, so position in the
  * input array is the only identifier the ranker needs. The result may be a
  * subset (the caller appends any indices the ranker omitted, in their
  * original order) and may be empty if ranking failed entirely; it must
@@ -229,7 +229,7 @@ export interface LlmRanker {
  * Embeds free-text into vectors for similarity ranking. One vector per
  * input string, same order as `texts`, on success. Must throw only for
  * genuine transport/availability failures (never return a partial or
- * malformed result silently) — callers treat a thrown error as "skip
+ * malformed result silently) - callers treat a thrown error as "skip
  * embedding for this batch/request", the same resilience posture as
  * LlmRanker.
  */

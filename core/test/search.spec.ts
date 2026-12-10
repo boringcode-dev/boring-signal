@@ -1,8 +1,8 @@
 // Hybrid search (issue #44): RRF fusion with a small recency prior, plus
 // the service orchestration that combines FTS5 lexical hits with embedding
 // similarity and degrades to the LIKE scan when either path is unavailable.
-// The fixture query set is deliberately paraphrased so the LIKE baseline —
-// which requires every query term to appear literally — misses, while the
+// The fixture query set is deliberately paraphrased so the LIKE baseline -
+// which requires every query term to appear literally - misses, while the
 // embedding pool ranks the topically related items.
 
 import { describe, expect, it } from "vitest";
@@ -43,7 +43,7 @@ const CORPUS: Fixture[] = [
   {
     id: "actix",
     source: "github",
-    title: "Actix — an actor framework",
+    title: "Actix - an actor framework",
     summary: "Rust web framework built on the actor model.",
     publishedAt: "2026-11-05T00:00:00.000Z",
     vector: [0.1, 0.9, 0, 0],

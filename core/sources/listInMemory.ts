@@ -1,6 +1,6 @@
 // Shared sort/filter/paginate logic used by every FeedRepository
 // implementation (D1, and later Deno KV). Having exactly one implementation
-// of this logic — rather than one per platform — is what keeps the two
+// of this logic - rather than one per platform - is what keeps the two
 // repository adapters behaviorally identical.
 //
 // Ports internal/repository/sqlite.go's ListFeedItems: sorting and
@@ -58,7 +58,7 @@ function compareFeedItems(a: FeedItem, b: FeedItem): number {
 
 /**
  * `date` matches sqlite.go; `momentum` ranks by stored star/point velocity
- * first and then falls back to the date comparator for equal velocities —
+ * first and then falls back to the date comparator for equal velocities -
  * the same expression order as the D1 adapter's momentum ORDER BY.
  */
 export function sortFeedItems(
@@ -104,7 +104,7 @@ function matchesTerm(item: FeedItem, term: string): boolean {
 
 /**
  * Case-insensitive, multi-term substring search: AND across terms, OR
- * across fields per term — same semantics as the Go app's multi-term LIKE
+ * across fields per term - same semantics as the Go app's multi-term LIKE
  * query. Plain `.includes()` needs no `%`/`_`/`\` escaping, unlike SQL LIKE,
  * but produces the same matches since those characters are literal in both.
  */

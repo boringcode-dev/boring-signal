@@ -110,7 +110,7 @@ function overallSummary(health: SourceHealth[]): string {
   const parts: string[] = [];
   if (degraded > 0) parts.push(`${degraded} degraded`);
   if (stalled > 0) parts.push(`${stalled} stalled`);
-  return `${attention} of ${health.length} source${health.length === 1 ? "" : "s"} ${attention === 1 ? "needs" : "need"} attention — ${parts.join(", ")}.`;
+  return `${attention} of ${health.length} source${health.length === 1 ? "" : "s"} ${attention === 1 ? "needs" : "need"} attention - ${parts.join(", ")}.`;
 }
 
 function renderSourceHealth(
@@ -124,13 +124,13 @@ function renderSourceHealth(
       : "Never";
   const freshnessText =
     health.ageMs === null
-      ? `No successful refresh yet — ${slo} SLO.`
+      ? `No successful refresh yet - ${slo} SLO.`
       : health.stale
-        ? `Stale — ${formatHealthDuration(health.staleByMs)} past the ${slo} SLO.`
+        ? `Stale - ${formatHealthDuration(health.staleByMs)} past the ${slo} SLO.`
         : `Within the ${slo} SLO.`;
   const attemptText =
     health.lastAttemptAt && health.attemptAgeMs !== null
-      ? `${formatHealthDuration(health.attemptAgeMs)} ago — ${
+      ? `${formatHealthDuration(health.attemptAgeMs)} ago - ${
           health.latestAttemptFailed ? "failed" : "succeeded"
         }`
       : "Never";
@@ -143,7 +143,7 @@ function renderSourceHealth(
     health.consecutiveFailures > 0
       ? `<p class="status-source-failures">${health.consecutiveFailures} consecutive failed refresh${health.consecutiveFailures === 1 ? "" : "es"}${
           health.consecutiveFailures >= alertFailureThreshold
-            ? " — alert threshold reached"
+            ? " - alert threshold reached"
             : ""
         }</p>`
       : "";
@@ -179,7 +179,7 @@ export function renderStatusPage(data: StatusPageData): string {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>signal. — source status</title>
+    <title>signal. - source status</title>
     <meta name="application-name" content="signal." />
     <meta name="description" content="Per-source refresh health and freshness SLOs for signal." />
     <link rel="canonical" href="${escapeHtml(data.canonicalUrl)}" />

@@ -5,9 +5,9 @@
 // slow or hostile hub cannot fail a refresh.
 //
 // Configuration:
-//   SIGNAL_WEBSUB_HUB   — hub endpoint (https only). Unset = no advertising,
+//   SIGNAL_WEBSUB_HUB   - hub endpoint (https only). Unset = no advertising,
 //                         no pings.
-//   SIGNAL_PUBLIC_URL   — public origin used for the topic URLs in the ping,
+//   SIGNAL_PUBLIC_URL   - public origin used for the topic URLs in the ping,
 //                         e.g. https://signal.boringcode.dev. Required for
 //                         pings; the cron path has no request origin.
 

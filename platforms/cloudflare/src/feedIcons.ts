@@ -2,7 +2,7 @@
 // D1 (feed_icons), and served by the Worker at /feed-icons/<feed id> with a
 // long browser cache. The SSR pages, the client source registry, and the
 // Settings feed list all point at that route, so the browser never loads a
-// favicon from the upstream site directly — after the first visit per feed,
+// favicon from the upstream site directly - after the first visit per feed,
 // icon loads come from the browser cache, then the edge cache, then D1.
 //
 // Upstream SVG icons are rejected on purpose: serving a remote <svg> from
@@ -120,7 +120,7 @@ export function sniffFeedIconType(bytes: Uint8Array): string | null {
  * conventional `/favicon.ico` are retried at `/favicon.png` (Substack-style
  * publications, for example, only serve the PNG), then at the icons their
  * home page declares in `<link rel="icon">` (static-site generators, for
- * example, only publish hashed/PNG icons). Any failure is a null — callers
+ * example, only publish hashed/PNG icons). Any failure is a null - callers
  * serve the bundled fallback instead of the upstream site.
  */
 export async function fetchFeedIcon(

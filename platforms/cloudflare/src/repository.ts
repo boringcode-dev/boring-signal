@@ -195,7 +195,7 @@ const ITEM_COLUMN_LIST = [
   "cluster_size",
 ] as const;
 const ITEM_COLUMNS = ITEM_COLUMN_LIST.join(", ");
-// Only listFeedItemsForRanking needs embedding_json — keeping it off the
+// Only listFeedItemsForRanking needs embedding_json - keeping it off the
 // base ITEM_COLUMNS list means the home page and /api/items don't pay for
 // reading every item's (multi-KB) vector on every request.
 const RANKING_ITEM_COLUMNS = `${ITEM_COLUMNS}, embedding_json`;
@@ -541,7 +541,7 @@ export class D1Repository implements FeedRepository {
     }
 
     // Filtered/momentum fallback: rank members within a cluster (unclustered
-    // rows partition alone), then page the rank-1 survivors — the same order
+    // rows partition alone), then page the rank-1 survivors - the same order
     // as collapsing the full sorted list in memory. The rank scans the
     // filtered set, so only these less-common views give up the index-only
     // page read that explicit source views keep.
@@ -667,7 +667,7 @@ export class D1Repository implements FeedRepository {
 
   /** Monotonic stamp bumped by every items INSERT/UPDATE/DELETE (migration
    * 0018). Cache keys include it so item mutations that do not touch
-   * sync_state — prune, feed removal, embedding backfill — still invalidate. */
+   * sync_state - prune, feed removal, embedding backfill - still invalidate. */
   async itemsVersion(): Promise<number> {
     const row = await this.db
       .prepare(`SELECT value FROM item_counters WHERE name = 'items_version'`)
@@ -1086,7 +1086,7 @@ export class D1Repository implements FeedRepository {
         try {
           embeddings.set(itemKey(item), JSON.parse(row.embedding_json));
         } catch {
-          // Corrupt/legacy row — treat as unembedded rather than throwing.
+          // Corrupt/legacy row - treat as unembedded rather than throwing.
         }
       }
     }
@@ -1137,7 +1137,7 @@ export class D1Repository implements FeedRepository {
           embeddings.set(itemKey(item), vector);
         }
       } catch {
-        // Corrupt/legacy row — treat as unembedded rather than throwing.
+        // Corrupt/legacy row - treat as unembedded rather than throwing.
       }
     }
     return { items, embeddings };
@@ -1192,7 +1192,7 @@ export class D1Repository implements FeedRepository {
             );
           }
         } catch {
-          // Corrupt/legacy row — treat as unembedded rather than throwing.
+          // Corrupt/legacy row - treat as unembedded rather than throwing.
         }
       }
     }

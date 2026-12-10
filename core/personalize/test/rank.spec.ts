@@ -28,7 +28,7 @@ describe("buildRankingPrompt", () => {
       item({ title: "No summary item" }),
     ];
     const prompt = buildRankingPrompt(items, "rust, distributed systems");
-    expect(prompt).toContain("0: Rust async runtime — a new executor");
+    expect(prompt).toContain("0: Rust async runtime - a new executor");
     expect(prompt).toContain("1: No summary item");
     expect(prompt).toContain("Reader interests: rust, distributed systems");
   });

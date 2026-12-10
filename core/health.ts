@@ -149,7 +149,7 @@ function parseTimestamp(value: string | undefined): number | null {
  * - `degraded`: data is still inside the SLO, but the latest attempt failed,
  *   so a partial or failed refresh is never reported as healthy.
  * - `ok`: a success inside the SLO and no failed attempt since it. Item count
- *   and item churn are deliberately ignored — a source that legitimately
+ *   and item churn are deliberately ignored - a source that legitimately
  *   returns no new items is quiet, not stalled.
  */
 export function deriveSourceHealth(

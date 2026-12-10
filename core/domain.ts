@@ -85,13 +85,13 @@ export interface RefreshOutcome {
    * the refresh left it untouched (see RssSource.fetchResult). */
   notModified?: boolean;
   /** True when the source parsed successfully but had no entries. Recorded
-   * as a success with the stored snapshot untouched — a brand-new feed with
+   * as a success with the stored snapshot untouched - a brand-new feed with
    * no posts yet is not a failure. */
   empty?: boolean;
 }
 
 /** One user-managed RSS/Atom feed (feeds table, issue #39). `id` is the
- * stable source identity — the registry exposes it as `feed:<id>`. */
+ * stable source identity - the registry exposes it as `feed:<id>`. */
 export interface FeedRecord {
   id: number;
   url: string;
@@ -202,7 +202,7 @@ export interface DigestRecord {
 }
 
 /** A digest bullet resolved against currently stored items, ready for the
- * notifications page — citations that no longer resolve are gone. */
+ * notifications page - citations that no longer resolve are gone. */
 export interface DigestBulletView {
   text: string;
   items: Array<{ source: string; title: string; url: string }>;

@@ -396,7 +396,7 @@ const FEED_DOCUMENT_PATH = /\.(?:xml|rss|atom|json|opml)$/i;
 
 /**
  * The declared site link is used unless it points at the feed document
- * itself — some generators put their own XML URL in <link> (the community
+ * itself - some generators put their own XML URL in <link> (the community
  * Anthropic engineering mirror does). In that case the site is the origin
  * most item links share, so the "visit site" link and favicon lookups reach
  * the real site instead of the feed host.
@@ -501,7 +501,7 @@ const UTF8 = new TextEncoder();
  * Stable 16-hex-character identity for a feed item, derived from its guid
  * (or link). Hashing keeps the item permalink route's 200-character limit
  * satisfied for arbitrarily long upstream guids while staying identical
- * across refreshes, so upserts update the same row. FNV-1a is enough here —
+ * across refreshes, so upserts update the same row. FNV-1a is enough here -
  * this is an identity, not a security boundary.
  */
 export function stableItemId(identity: string): string {

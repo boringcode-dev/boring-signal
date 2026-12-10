@@ -5,7 +5,7 @@
 //
 // Upstream titles and summaries are untrusted data. buildDigestPrompt
 // labels them as such, and parseDigestResponse only accepts citations that
-// resolve to one of the items actually handed to the model — a bullet that
+// resolve to one of the items actually handed to the model - a bullet that
 // cites anything else is dropped, so the stored digest can never link to an
 // item that does not exist.
 
@@ -136,7 +136,7 @@ export function buildDigestPrompt(
     '{"headline": "a specific, human one-sentence take on the single most interesting thing in the list", "bullets": [{"text": "one sentence on one theme", "citations": [0, 2]}]}',
     "",
     "Headline rules:",
-    "- Lead with the concrete subject — the project, model, technique, or change — so the sentence stands on its own, e.g. \"A Rust build cache that type-checks as it goes\" rather than \"Developments in developer tooling\".",
+    "- Lead with the concrete subject - the project, model, technique, or change - so the sentence stands on its own, e.g. \"A Rust build cache that type-checks as it goes\" rather than \"Developments in developer tooling\".",
     "- Never open with a formula. Ban \"Developments in\", \"Today's\", \"This week's\", \"The latest in\", \"A busy day for\", \"New developments\", and near variations of these.",
     "- Write like a person, not a press release: plain words, specific detail, no hype (\"game-changing\", \"revolutionary\"), no clickbait, no emoji.",
     "- Keep it under 16 words, and start with different words from every recent headline above. If your first idea reuses one, choose a different angle.",
@@ -236,7 +236,7 @@ export function isDigestBody(value: unknown): value is DigestBody {
 
 /**
  * Resolves every bullet of a stored digest for the notifications page. A
- * bullet keeps its text even when none of its citations still resolve — old
+ * bullet keeps its text even when none of its citations still resolve - old
  * briefings must never be blanked just because their items aged out of
  * retention.
  */
@@ -300,7 +300,7 @@ function resolveCitation(
   return allowedKeys.has(key) ? key : null;
 }
 
-/** First `{` through last `}` — tolerates code fences or stray prose the
+/** First `{` through last `}` - tolerates code fences or stray prose the
  * model may wrap around the JSON object. */
 function extractJsonObject(raw: string): string | null {
   const start = raw.indexOf("{");

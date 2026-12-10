@@ -5,7 +5,7 @@
 import type { FeedSort } from "../../../core/domain.ts";
 import type { SearchMode, SearchRanking } from "../../../core/search.ts";
 
-/** Backstop only — the key already changes whenever the underlying source
+/** Backstop only - the key already changes whenever the underlying source
  * data refreshes; this just bounds staleness if a source stops refreshing. */
 export const ITEMS_CACHE_TTL_SECONDS = 21600;
 
@@ -26,7 +26,7 @@ export interface ItemsCacheKeyParams {
 }
 
 /**
- * Synthetic GET request used purely as a Cache API key — never fetched.
+ * Synthetic GET request used purely as a Cache API key - never fetched.
  * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
  * use, so it's guaranteed not to collide with a real host. The query, active
  * source scope, feed sort, search mode, paging, and source-data freshness
@@ -43,7 +43,7 @@ export function itemsCacheRequest(params: ItemsCacheKeyParams): Request {
 /**
  * A semantic/hybrid request that served a different ranking lost a
  * retriever, and an empty result may be waiting on the embedding backfill,
- * which does not advance `last_success_at` — both retry sooner than a
+ * which does not advance `last_success_at` - both retry sooner than a
  * healthy result. Unrequested modes (`lexical`) keep the items TTL.
  */
 export function searchCacheTtl(

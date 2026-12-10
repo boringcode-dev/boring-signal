@@ -1,6 +1,6 @@
 // The /api/items edge-cache key and TTL policy. Kept pure so the rules that
-// matter — modes and source scopes never share a cached body, and a degraded
-// search never inherits the six-hour items TTL — are tested directly.
+// matter - modes and source scopes never share a cached body, and a degraded
+// search never inherits the six-hour items TTL - are tested directly.
 
 import { describe, expect, it } from "vitest";
 import {
