@@ -38,8 +38,7 @@ function openMigratedDb(): DatabaseSync {
 
 function count(db: DatabaseSync, table: string): number {
   const row = db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).all()[0] as
-    | { count: number }
-    | undefined;
+    { count: number } | undefined;
   return Number(row?.count ?? 0);
 }
 
@@ -117,11 +116,35 @@ describe("D1Repository feeds", () => {
     expect(feed!.lastFetchedAt).toBe(attemptedAtIso);
   });
 
+  it("keeps a manual title override across refreshes and falls back when cleared", async () => {
+    insertFeed("https://blog.example.com/rss", "Stored");
+    db.prepare(`UPDATE feeds SET title_override = ? WHERE id = 1`).run(
+      "My name",
+    );
+
+    await repo.saveFeedRefresh(1, {
+      attemptedAtIso: "2026-12-02T00:00:00.000Z",
+      ok: true,
+      title: "Upstream title",
+    });
+
+    let [feed] = await repo.listFeeds();
+    expect(feed!.title).toBe("My name");
+
+    db.prepare(`UPDATE feeds SET title_override = '' WHERE id = 1`).run();
+    [feed] = await repo.listFeeds();
+    expect(feed!.title).toBe("Upstream title");
+  });
+
   it("records an unchanged snapshot without touching items or item_count", async () => {
     db.prepare(
       `INSERT INTO items (source, external_id, title, url, first_seen_at, last_seen_at, updated_at)
        VALUES ('feed:1', 'a', 'A', 'https://example.com/a', ?, ?, ?)`,
-    ).run("2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z", "2026-12-01T00:00:00.000Z");
+    ).run(
+      "2026-12-01T00:00:00.000Z",
+      "2026-12-01T00:00:00.000Z",
+      "2026-12-01T00:00:00.000Z",
+    );
     db.prepare(
       `INSERT INTO sync_state (source, last_attempt_at, last_success_at, item_count)
        VALUES ('feed:1', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z', 1)`,
