@@ -366,31 +366,8 @@ button {
     var(--safe-right)
     0.5rem
     var(--safe-left);
-  border-bottom: 1px solid transparent;
-  border-image: linear-gradient(
-      90deg,
-      transparent,
-      color-mix(in srgb, var(--accent) 60%, transparent) 22%,
-      color-mix(in srgb, var(--accent) 60%, transparent) 78%,
-      transparent
-    )
-    1;
-  background:
-    radial-gradient(
-      110% 220% at 0% 0%,
-      color-mix(in srgb, var(--accent) 20%, transparent),
-      transparent 55%
-    ),
-    radial-gradient(
-      70% 180% at 100% 0%,
-      color-mix(in srgb, var(--accent) 8%, transparent),
-      transparent 60%
-    ),
-    linear-gradient(
-      100deg,
-      color-mix(in srgb, var(--accent) 6%, var(--surface)),
-      var(--surface) 55%
-    );
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
 }
 
 .desktop-banner-inner {
