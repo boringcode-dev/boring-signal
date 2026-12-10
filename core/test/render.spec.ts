@@ -189,7 +189,8 @@ describe("renderIndexPage", () => {
     );
     expect(html).toContain("data-desktop-banner");
     expect(html).toContain('class="shell desktop-banner-inner"');
-    expect(html).toContain('class="theme-icon desktop-banner-icon"');
+    expect(html).toContain('class="desktop-banner-icon"');
+    expect(html).toContain('src="/favicon.svg?v=9"');
     expect(html).toContain("data-desktop-banner-close");
     expect(html.indexOf("data-desktop-banner")).toBeLessThan(
       html.indexOf('class="header-top"'),
