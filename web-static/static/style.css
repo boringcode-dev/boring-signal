@@ -426,7 +426,10 @@ button {
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.06em;
-  text-transform: uppercase;
+}
+
+.desktop-banner-dot {
+  color: var(--accent);
 }
 
 .desktop-banner-link {
