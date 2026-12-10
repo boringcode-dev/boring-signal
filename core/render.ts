@@ -235,15 +235,25 @@ export function renderSidebarControls(sources: SidebarSourceLink[]): string {
       </div>`;
 }
 
-export function renderSidebarFooter(
-  year: number,
-  { includeStatusLink = true }: { includeStatusLink?: boolean } = {},
-): string {
-  const statusLink = includeStatusLink
-    ? ` <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a>`
-    : "";
+export function renderSidebarFooter(year: number): string {
   return `<div class="sidebar-footer">
-        <p><span class="footer-copyright">© ${year}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a>${statusLink}</p>
+        <p><span class="footer-copyright">© ${year}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal-desktop" target="_blank" rel="noreferrer">Desktop app</a></p>
+      </div>`;
+}
+
+/** Dismissible introduction to the desktop app above the feed header. The
+ * pre-paint theme script hides it inside the desktop shell and after a
+ * dismissal, so it never flashes there. */
+function renderDesktopBanner(): string {
+  return `<div class="desktop-banner" data-desktop-banner role="region" aria-label="signal. desktop app">
+        <p class="desktop-banner-copy"><span class="desktop-banner-title">signal. desktop</span> — the same feed in a tiny macOS menu-bar app.</p>
+        <a class="pill-button desktop-banner-link" href="https://github.com/boringcode-dev/boring-signal-desktop" target="_blank" rel="noreferrer">Get the app</a>
+        <button class="icon-button desktop-banner-close" type="button" data-desktop-banner-close aria-label="Dismiss desktop app banner" title="Dismiss">
+          <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+            <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
+          </svg>
+        </button>
       </div>`;
 }
 
@@ -701,6 +711,7 @@ export function renderAppDialogs({
               .map((entry) => renderSourceOption(entry))
               .join("\n            ")}
           </div>
+          <p class="config-section-copy config-source-status">Source refresh health and freshness live on the <a class="config-link" href="/status">status page</a>.</p>
         </section>
         </div>
         <div class="config-tab-panel" id="config-panel-keyboard" role="tabpanel" aria-labelledby="config-tab-keyboard" data-config-panel="keyboard" hidden>
@@ -1004,6 +1015,7 @@ export function renderIndexPage(data: PageData): string {
     </div>
     <header class="shell page-header">
       <div class="toast" data-toast role="status" aria-live="polite" popover="manual"></div>
+      ${renderDesktopBanner()}
       <div class="header-top">
         <h1 class="brand"><img class="brand-mark" src="/favicon.svg?v=9" alt="" aria-hidden="true" /><span>signal</span></h1>
         ${renderHeaderActions({ notificationsHref: data.notificationsHref })}
@@ -1053,7 +1065,7 @@ export function renderIndexPage(data: PageData): string {
         </button>
       </div>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal-desktop" target="_blank" rel="noreferrer">Desktop app</a></p>
       </footer>
       </div>
       <aside class="preview-panel is-hidden" data-preview-panel aria-label="Article preview">
@@ -1390,7 +1402,7 @@ export function renderNotificationsPage(data: NotificationsPageData): string {
         ${moreBlock}
       </section>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="/status">Status</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal-desktop" target="_blank" rel="noreferrer">Desktop app</a></p>
       </footer>
     </main>
   </body>

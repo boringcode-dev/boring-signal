@@ -148,6 +148,7 @@
   const controlsRow = document.querySelector("[data-controls-row]");
   const configOpenButton = document.querySelector("[data-source-config-open]");
   const configDialog = document.querySelector("[data-source-config-dialog]");
+  const desktopBannerClose = document.querySelector("[data-desktop-banner-close]");
   const configCloseButtons = Array.from(
     document.querySelectorAll(
       "[data-source-config-close], [data-source-config-cancel]",
@@ -451,6 +452,7 @@
   const defaultInterests =
     "startups, engineering, open-source, Artificial Intelligence (AI), Machine Learning (ML)";
   const installPromptHiddenStorageKey = `${STORAGE_PREFIX}installPromptHidden`;
+  const desktopBannerDismissedStorageKey = `${STORAGE_PREFIX}desktopBannerDismissed`;
   const syncKeyStorageKey = `${STORAGE_PREFIX}syncKey`;
   const syncLastAtStorageKey = `${STORAGE_PREFIX}syncLastAt`;
   const syncTombstonesStorageKey = `${STORAGE_PREFIX}removedBookmarks`;
@@ -6500,6 +6502,18 @@
       if (event.target === installDialog) {
         closeInstallDialog();
       }
+    });
+  }
+
+  if (desktopBannerClose) {
+    desktopBannerClose.addEventListener("click", () => {
+      try {
+        localStorage.setItem(desktopBannerDismissedStorageKey, "true");
+      } catch {
+        // A full or unavailable localStorage only brings the banner back on
+        // the next visit; this page view still hides it.
+      }
+      root.dataset.desktopBannerDismissed = "true";
     });
   }
 

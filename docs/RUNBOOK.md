@@ -335,7 +335,7 @@ npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wra
 
 ## Source health and freshness SLOs
 
-`GET /status` is the server-rendered health dashboard (linked from the feed footer, `noindex`, `private, no-store`). It lists each source's derived state, last successful refresh, freshness SLO, last attempt, consecutive failed refreshes, and the classified last error. `GET /healthz` is unchanged: same JSON shape as before, for machines.
+`GET /status` is the server-rendered health dashboard (linked from Settings → Sources, `noindex`, `private, no-store`). It lists each source's derived state, last successful refresh, freshness SLO, last attempt, consecutive failed refreshes, and the classified last error. `GET /healthz` is unchanged: same JSON shape as before, for machines.
 
 **States** (`core/health.ts`, pure and unit-tested):
 

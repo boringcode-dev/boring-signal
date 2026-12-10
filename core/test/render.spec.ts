@@ -179,7 +179,20 @@ describe("renderIndexPage", () => {
     expect(html).toContain("filter-stale-dot");
     expect(html).toContain("Hacker News — update overdue");
     expect(html).not.toContain("GitHub Trending — update overdue");
-    expect(html).toContain('class="footer-link" href="/status"');
+    expect(html).toContain('class="config-link" href="/status"');
+  });
+
+  it("links the desktop app from the footer and shows a dismissible banner", () => {
+    const html = renderPage();
+    expect(html).toContain(
+      'href="https://github.com/boringcode-dev/boring-signal-desktop"',
+    );
+    expect(html).toContain("data-desktop-banner");
+    expect(html).toContain("data-desktop-banner-close");
+    expect(html.indexOf("data-desktop-banner")).toBeLessThan(
+      html.indexOf('class="header-top"'),
+    );
+    expect(html).not.toContain('class="footer-link" href="/status"');
   });
 
   it("renders the layout choices and keeps filter labels in the markup", () => {

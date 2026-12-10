@@ -234,7 +234,7 @@ export function renderItemPage(data: ItemPageData): string {
         ${renderHeaderActions({ notificationsHref: data.notificationsHref })}
       </div>
       ${renderSidebarControls(data.sidebarSources)}
-      ${renderSidebarFooter(data.currentYear, { includeStatusLink: false })}
+      ${renderSidebarFooter(data.currentYear)}
     </header>
     ${renderAppDialogs({ sources: data.sidebarSources, categories: data.categoryRegistry, appVersion: data.appVersion })}
     <main class="shell page-body item-page-body">
@@ -252,7 +252,7 @@ export function renderItemPage(data: ItemPageData): string {
         </p>
       </article>
       <footer class="site-footer">
-        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a></p>
+        <p><span class="footer-copyright">© ${data.currentYear}</span> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal" target="_blank" rel="noreferrer">GitHub</a> <span class="footer-sep">·</span> <a class="footer-link" href="https://github.com/boringcode-dev/boring-signal-desktop" target="_blank" rel="noreferrer">Desktop app</a></p>
       </footer>
     </main>
   </body>

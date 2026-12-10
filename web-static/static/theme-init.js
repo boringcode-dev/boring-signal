@@ -40,6 +40,20 @@
     if (localStorage.getItem("signal.sidebarCollapsed") === "true") {
       document.documentElement.dataset.sidebarCollapsed = "true";
     }
+
+    // The desktop shell injects #signal-desktop-chrome into the feed webview.
+    // Hide the desktop app banner there, and after this device dismissed it,
+    // before first paint.
+    if (
+      document.getElementById("signal-desktop-chrome") !== null ||
+      "__TAURI_INTERNALS__" in window
+    ) {
+      document.documentElement.dataset.desktopApp = "true";
+    } else if (
+      localStorage.getItem("signal.desktopBannerDismissed") === "true"
+    ) {
+      document.documentElement.dataset.desktopBannerDismissed = "true";
+    }
   } catch {
     // localStorage can be unavailable in private or restricted contexts.
   }
