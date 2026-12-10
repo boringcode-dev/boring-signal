@@ -13,6 +13,15 @@
     document.documentElement.dataset.standalone = "true";
   }
 
+  // The desktop shell injects #signal-desktop-chrome into the feed webview.
+  // Hide the desktop app banner there, before first paint.
+  const desktopApp =
+    document.getElementById("signal-desktop-chrome") !== null ||
+    "__TAURI_INTERNALS__" in window;
+  if (desktopApp) {
+    document.documentElement.dataset.desktopApp = "true";
+  }
+
   try {
     const stored = localStorage.getItem("signal.theme");
     const preference = stored === null ? "system" : stored;
@@ -41,15 +50,9 @@
       document.documentElement.dataset.sidebarCollapsed = "true";
     }
 
-    // The desktop shell injects #signal-desktop-chrome into the feed webview.
-    // Hide the desktop app banner there, and after this device dismissed it,
-    // before first paint.
+    // Hide the banner after this device dismissed it, before first paint.
     if (
-      document.getElementById("signal-desktop-chrome") !== null ||
-      "__TAURI_INTERNALS__" in window
-    ) {
-      document.documentElement.dataset.desktopApp = "true";
-    } else if (
+      !desktopApp &&
       localStorage.getItem("signal.desktopBannerDismissed") === "true"
     ) {
       document.documentElement.dataset.desktopBannerDismissed = "true";

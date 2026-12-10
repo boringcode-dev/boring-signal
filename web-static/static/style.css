@@ -355,16 +355,21 @@ button {
   padding: max(0.5rem, env(safe-area-inset-top)) 0 0;
 }
 
-/* Dismissible desktop app introduction above the feed header. The pre-paint
-   theme script hides it inside the desktop shell and after a dismissal. */
+/* Full-bleed, dismissible desktop app introduction above the site header.
+   The pre-paint theme script hides it inside the desktop shell and after a
+   dismissal. */
 .desktop-banner {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: flex;
   align-items: center;
   gap: 0.625rem;
-  padding: 0.5rem 0.5rem 0.5rem 0.875rem;
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
-  border-radius: 0.9rem;
+  margin-left: calc(-1 * var(--safe-left));
+  margin-right: calc(-1 * var(--safe-right));
+  padding:
+    max(0.5rem, env(safe-area-inset-top))
+    max(0.75rem, var(--safe-right))
+    0.5rem
+    max(0.75rem, var(--safe-left));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
   background: color-mix(in srgb, var(--accent) 7%, var(--surface));
 }
 
@@ -373,11 +378,22 @@ button {
   display: none;
 }
 
+/* The banner carries the top safe-area inset while it is visible. */
+:root:not([data-ui-layout='sidebar']):not([data-desktop-app='true']):not(
+    [data-desktop-banner-dismissed='true']
+  )
+  body.has-desktop-banner
+  .page-header {
+  padding-top: 0.5rem;
+}
+
 .desktop-banner-copy {
   margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--muted);
   font-size: 0.84rem;
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
 .desktop-banner-title {
@@ -390,6 +406,7 @@ button {
 }
 
 .desktop-banner-link {
+  flex: 0 0 auto;
   border-color: transparent;
   background: var(--accent-soft);
   color: var(--accent);
@@ -397,29 +414,7 @@ button {
   font-size: 0.7rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-}
-
-@media (max-width: 560px) {
-  .desktop-banner {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      'copy close'
-      'link link';
-    row-gap: 0.5rem;
-  }
-
-  .desktop-banner-copy {
-    grid-area: copy;
-  }
-
-  .desktop-banner-close {
-    grid-area: close;
-  }
-
-  .desktop-banner-link {
-    grid-area: link;
-    justify-self: start;
-  }
+  white-space: nowrap;
 }
 
 .header-top {
