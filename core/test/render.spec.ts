@@ -227,6 +227,8 @@ describe("renderIndexPage", () => {
     expect(html).toContain('<span class="action-label">Notifications</span>');
     expect(html).toContain('<span class="action-label">Refresh</span>');
     expect(html).toContain('<span class="action-label">Settings</span>');
+    expect(html).toContain('aria-label="Install PWA"');
+    expect(html).toContain("<span>Install PWA</span>");
   });
 
   it("keeps source error banners inside the feed column", () => {

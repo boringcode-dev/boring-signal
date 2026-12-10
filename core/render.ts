@@ -439,13 +439,13 @@ export function renderHeaderActions({
             </svg>
             <span>New version</span>
           </button>
-          <button class="pill-button install-button is-hidden" type="button" data-install-button aria-label="Install signal." title="Install signal.">
+          <button class="pill-button install-button is-hidden" type="button" data-install-button aria-label="Install PWA" title="Install PWA">
             <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 3.5v10.6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
               <path d="M7.8 10.7l4.2 4.2 4.2-4.2" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/>
               <path d="M4.5 18.2h15" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/>
             </svg>
-            <span>Install</span>
+            <span>Install PWA</span>
           </button>
           ${notificationsBlock}
           <button class="icon-button refresh-button" type="button" data-refresh-button aria-label="Refresh feed" title="Refresh feed">
