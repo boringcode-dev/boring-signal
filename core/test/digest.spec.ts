@@ -8,6 +8,7 @@ import {
   buildDigestPrompt,
   isDigestBody,
   isDigestDue,
+  isHeadlineGrounded,
   parseDigestResponse,
   resolveDigestHistory,
   selectDigestItems,
@@ -87,12 +88,17 @@ describe("buildDigestPrompt", () => {
     expect(prompt).toContain("start with different words");
   });
 
+  it("requires the headline to be grounded in the bullets", () => {
+    const prompt = buildDigestPrompt([item({ externalId: "100" })]);
+    expect(prompt).toContain("Ground the headline in the bullets");
+    expect(prompt).toContain("Never headline an item you left out");
+  });
+
   it("shows recent headlines only so their openings can be avoided", () => {
-    const prompt = buildDigestPrompt([item({ externalId: "100" })], [
-      "Developments in edge runtimes",
-      "   ",
-      "Today's model releases",
-    ]);
+    const prompt = buildDigestPrompt(
+      [item({ externalId: "100" })],
+      ["Developments in edge runtimes", "   ", "Today's model releases"],
+    );
     expect(prompt).toContain("Headlines from earlier briefings");
     expect(prompt).toContain("- Developments in edge runtimes");
     expect(prompt).toContain("- Today's model releases");
@@ -105,8 +111,12 @@ describe("buildDigestPrompt", () => {
       (_, i) => `Earlier headline ${i}`,
     );
     const prompt = buildDigestPrompt([item({ externalId: "100" })], many);
-    expect(prompt).toContain(`- Earlier headline ${DIGEST_RECENT_HEADLINE_LIMIT - 1}`);
-    expect(prompt).not.toContain(`- Earlier headline ${DIGEST_RECENT_HEADLINE_LIMIT}`);
+    expect(prompt).toContain(
+      `- Earlier headline ${DIGEST_RECENT_HEADLINE_LIMIT - 1}`,
+    );
+    expect(prompt).not.toContain(
+      `- Earlier headline ${DIGEST_RECENT_HEADLINE_LIMIT}`,
+    );
     expect(buildDigestPrompt([item({ externalId: "100" })])).not.toContain(
       "Headlines from earlier briefings",
     );
@@ -134,14 +144,42 @@ describe("selectDigestItems", () => {
   it("normalizes scores per source so one loud source cannot crowd out the rest", () => {
     const items = [
       // hackernews max is 1000: hn-top → 1.0, hn-mid → 0.5.
-      item({ externalId: "hn-top", score: 1000, publishedAt: "2026-01-01T00:00:00Z" }),
-      item({ externalId: "hn-mid", score: 500, publishedAt: "2026-01-01T00:00:00Z" }),
+      item({
+        externalId: "hn-top",
+        score: 1000,
+        publishedAt: "2026-01-01T00:00:00Z",
+      }),
+      item({
+        externalId: "hn-mid",
+        score: 500,
+        publishedAt: "2026-01-01T00:00:00Z",
+      }),
       // github max is 100: gh-max → 1.0, gh-mid → 0.5.
-      item({ source: "github", externalId: "gh-max", score: 100, publishedAt: "2026-01-04T00:00:00Z" }),
-      item({ source: "github", externalId: "gh-mid", score: 50, publishedAt: "2026-01-02T00:00:00Z" }),
+      item({
+        source: "github",
+        externalId: "gh-max",
+        score: 100,
+        publishedAt: "2026-01-04T00:00:00Z",
+      }),
+      item({
+        source: "github",
+        externalId: "gh-mid",
+        score: 50,
+        publishedAt: "2026-01-02T00:00:00Z",
+      }),
       // huggingface max is 100: hf-top → 1.0, hf-low → 0.1.
-      item({ source: "huggingface", externalId: "hf-top", score: 100, publishedAt: "2026-01-02T00:00:00Z" }),
-      item({ source: "huggingface", externalId: "hf-low", score: 10, publishedAt: "2026-01-03T00:00:00Z" }),
+      item({
+        source: "huggingface",
+        externalId: "hf-top",
+        score: 100,
+        publishedAt: "2026-01-02T00:00:00Z",
+      }),
+      item({
+        source: "huggingface",
+        externalId: "hf-low",
+        score: 10,
+        publishedAt: "2026-01-03T00:00:00Z",
+      }),
     ];
     // hf-top (raw 100) outranks hn-mid (raw 500) because normalization is
     // per source; ties on 1.0 are broken by recency.
@@ -291,7 +329,10 @@ describe("parseDigestResponse", () => {
       headline: "Headline",
       bullets: Array.from({ length: DIGEST_MAX_BULLETS + 1 }, (_, i) => {
         const it = items[i % items.length]!;
-        return { text: `About ${it.externalId} #${i}`, itemKeys: [itemKey(it)] };
+        return {
+          text: `About ${it.externalId} #${i}`,
+          itemKeys: [itemKey(it)],
+        };
       }),
     });
     expect(parseDigestResponse(raw, items)!.bullets).toHaveLength(
@@ -302,7 +343,9 @@ describe("parseDigestResponse", () => {
 
   it("returns null for malformed, empty, or structurally invalid responses", () => {
     expect(parseDigestResponse("not json", items)).toBeNull();
-    expect(parseDigestResponse(JSON.stringify({ bullets: [] }), items)).toBeNull();
+    expect(
+      parseDigestResponse(JSON.stringify({ bullets: [] }), items),
+    ).toBeNull();
     expect(
       parseDigestResponse(
         JSON.stringify({ headline: "  ", bullets: [] }),
@@ -318,6 +361,53 @@ describe("parseDigestResponse", () => {
         items,
       ),
     ).toBeNull();
+  });
+});
+
+describe("isHeadlineGrounded", () => {
+  const bullets = [
+    {
+      text: "Node.js and Elasticsearch updates land.",
+      itemKeys: ["hackernews 1"],
+    },
+    { text: "Ask HN: burnout in open source.", itemKeys: ["hackernews 2"] },
+    {
+      text: "MetroMesh generates city meshes from photos.",
+      itemKeys: ["github a/b"],
+    },
+  ];
+
+  it("accepts a headline that shares a subject word with a bullet", () => {
+    expect(
+      isHeadlineGrounded({
+        headline: "MetroMesh turns photos into city meshes",
+        bullets,
+      }),
+    ).toBe(true);
+  });
+
+  it("rejects a headline whose subject every bullet omits", () => {
+    expect(
+      isHeadlineGrounded({
+        headline: "DejaVuBench tests agentic memory",
+        bullets,
+      }),
+    ).toBe(false);
+  });
+
+  it("accepts a generic headline that has no subject words to check", () => {
+    expect(isHeadlineGrounded({ headline: "The latest in AI", bullets })).toBe(
+      true,
+    );
+    expect(isHeadlineGrounded({ headline: "Latest roundup", bullets })).toBe(
+      true,
+    );
+  });
+
+  it("does not let generic words ground a headline", () => {
+    expect(
+      isHeadlineGrounded({ headline: "Latest DejaVuBench roundup", bullets }),
+    ).toBe(false);
   });
 });
 

@@ -133,12 +133,13 @@ export function buildDigestPrompt(
     ...recentBlock,
     "",
     "Respond with ONLY a JSON object in exactly this shape:",
-    '{"headline": "a specific, human one-sentence take on the single most interesting thing in the list", "bullets": [{"text": "one sentence on one theme", "citations": [0, 2]}]}',
+    '{"headline": "a specific, human one-sentence take on the theme your bullets cover most", "bullets": [{"text": "one sentence on one theme", "citations": [0, 2]}]}',
     "",
     "Headline rules:",
-    "- Lead with the concrete subject - the project, model, technique, or change - so the sentence stands on its own, e.g. \"A Rust build cache that type-checks as it goes\" rather than \"Developments in developer tooling\".",
-    "- Never open with a formula. Ban \"Developments in\", \"Today's\", \"This week's\", \"The latest in\", \"A busy day for\", \"New developments\", and near variations of these.",
-    "- Write like a person, not a press release: plain words, specific detail, no hype (\"game-changing\", \"revolutionary\"), no clickbait, no emoji.",
+    '- Lead with the concrete subject - the project, model, technique, or change - so the sentence stands on its own, e.g. "A Rust build cache that type-checks as it goes" rather than "Developments in developer tooling".',
+    "- Ground the headline in the bullets: it must summarise a theme that at least one bullet covers, and every project, model, paper, or company it names must appear in a bullet. Never headline an item you left out of the bullets.",
+    '- Never open with a formula. Ban "Developments in", "Today\'s", "This week\'s", "The latest in", "A busy day for", "New developments", and near variations of these.',
+    '- Write like a person, not a press release: plain words, specific detail, no hype ("game-changing", "revolutionary"), no clickbait, no emoji.',
     "- Keep it under 16 words, and start with different words from every recent headline above. If your first idea reuses one, choose a different angle.",
     "",
     "Bullet rules:",
@@ -214,6 +215,128 @@ export function parseDigestResponse(
 }
 
 /**
+ * Words that describe the briefing itself rather than its subject, so sharing
+ * one with a bullet proves nothing about what the headline is about.
+ */
+const HEADLINE_STOPWORDS = new Set([
+  "about",
+  "after",
+  "again",
+  "against",
+  "also",
+  "another",
+  "around",
+  "because",
+  "been",
+  "before",
+  "being",
+  "best",
+  "between",
+  "both",
+  "briefing",
+  "busy",
+  "could",
+  "daily",
+  "days",
+  "does",
+  "each",
+  "even",
+  "every",
+  "from",
+  "gets",
+  "gives",
+  "goes",
+  "have",
+  "into",
+  "just",
+  "latest",
+  "less",
+  "like",
+  "made",
+  "make",
+  "makes",
+  "many",
+  "more",
+  "most",
+  "much",
+  "must",
+  "near",
+  "need",
+  "never",
+  "news",
+  "next",
+  "only",
+  "other",
+  "over",
+  "roundup",
+  "same",
+  "should",
+  "some",
+  "such",
+  "take",
+  "takes",
+  "than",
+  "that",
+  "their",
+  "them",
+  "then",
+  "there",
+  "these",
+  "they",
+  "this",
+  "those",
+  "through",
+  "today",
+  "turns",
+  "under",
+  "until",
+  "using",
+  "very",
+  "week",
+  "week's",
+  "were",
+  "what",
+  "when",
+  "which",
+  "while",
+  "will",
+  "with",
+  "work",
+  "works",
+  "would",
+  "your",
+]);
+
+/** Lowercased alphanumeric words of at least four characters, minus the
+ * generic words that say nothing about the briefing's subject. */
+function contentTokens(text: string): Set<string> {
+  const tokens = new Set<string>();
+  for (const raw of text.toLowerCase().split(/[^a-z0-9]+/)) {
+    if (raw.length >= 4 && !HEADLINE_STOPWORDS.has(raw)) tokens.add(raw);
+  }
+  return tokens;
+}
+
+/**
+ * True when the headline shares at least one subject word with the bullets.
+ * A headline naming an item the bullets left out (or invented outright) reads
+ * as non sequitur next to the briefing; the generator drops such a response
+ * instead of storing it. A headline made only of generic words has nothing to
+ * prove and is accepted.
+ */
+export function isHeadlineGrounded(body: DigestBody): boolean {
+  const headlineTerms = contentTokens(body.headline);
+  if (headlineTerms.size === 0) return true;
+  const bulletTerms = contentTokens(
+    body.bullets.map((bullet) => bullet.text).join(" "),
+  );
+  for (const term of headlineTerms) {
+    if (bulletTerms.has(term)) return true;
+  }
+  return false;
+}
+
+/**
  * Structural check for a digest body read back from storage. Citation
  * resolution is re-checked later by resolveDigestHistory, since items can be
  * pruned between generation and read.
@@ -278,7 +401,9 @@ function resolveCitation(
 ): string | null {
   let key: string;
   if (typeof citation === "number") {
-    const item = Number.isInteger(citation) ? allowedItems[citation] : undefined;
+    const item = Number.isInteger(citation)
+      ? allowedItems[citation]
+      : undefined;
     if (!item) return null;
     key = itemKey(item);
   } else if (typeof citation === "string") {
