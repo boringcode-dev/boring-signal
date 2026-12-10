@@ -94,6 +94,7 @@ interface FeedRow {
   id: number;
   url: string;
   title: string;
+  title_override: string;
   site_url: string;
   etag: string | null;
   last_modified: string | null;
@@ -103,7 +104,7 @@ interface FeedRow {
 }
 
 const FEED_COLUMNS =
-  "id, url, title, site_url, etag, last_modified, enabled, last_fetched_at, last_error";
+  "id, url, title, title_override, site_url, etag, last_modified, enabled, last_fetched_at, last_error";
 
 interface CategoryRow {
   id: number;
@@ -781,7 +782,9 @@ export class D1Repository implements FeedRepository {
    * owner. */
   async releaseRefreshLock(source: string, token: string): Promise<void> {
     await this.db
-      .prepare(`DELETE FROM refresh_locks WHERE source = ? AND locked_until = ?`)
+      .prepare(
+        `DELETE FROM refresh_locks WHERE source = ? AND locked_until = ?`,
+      )
       .bind(source, token)
       .run();
   }
@@ -939,7 +942,13 @@ export class D1Repository implements FeedRepository {
         )
     `,
       )
-      .bind(write.keyHash, write.url, write.keyHash, limits.maxItems, limits.maxBytes);
+      .bind(
+        write.keyHash,
+        write.url,
+        write.keyHash,
+        limits.maxItems,
+        limits.maxBytes,
+      );
     await this.db.batch([upsert, evictOverflow]);
   }
 
@@ -1258,11 +1267,7 @@ export class D1Repository implements FeedRepository {
         WHERE source = ? AND external_id = ?
       `,
           )
-          .bind(
-            assignment.clusterId,
-            assignment.source,
-            assignment.externalId,
-          ),
+          .bind(assignment.clusterId, assignment.source, assignment.externalId),
       );
       const clusterIds = [...new Set(chunk.map((entry) => entry.clusterId))];
       statements.push(this.clusterSizeStatement(clusterIds));
@@ -1538,7 +1543,8 @@ function rowToFeedRecord(row: FeedRow): FeedRecord {
   return {
     id: row.id,
     url: row.url,
-    title: row.title,
+    // An admin-edited name wins; otherwise the feed document's own title.
+    title: row.title_override.trim() || row.title,
     siteUrl: row.site_url,
     etag: row.etag ?? undefined,
     lastModified: row.last_modified ?? undefined,

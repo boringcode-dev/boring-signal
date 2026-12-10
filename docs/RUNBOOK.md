@@ -240,11 +240,11 @@ With real Workers AI credentials, exercise `/api/personalize` with two paraphras
 
 ## Daily AI briefing
 
-The maintenance Workflow generates one digest per 12-hour window after the queue-backed per-source fan-out completes — never per visitor. `platforms/cloudflare/src/digestGenerator.ts` reads the healthy sources' current items, ranks them by within-source normalized score and recency (`core/digest.ts`'s `selectDigestItems`), and makes one batched Workers AI call (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, falling back to `@cf/meta/llama-3.2-3b-instruct`). The prompt also carries the previous three headlines and forbids formulaic openers, so successive briefings don't start the same way. The result is stored in the `digests` table (`body_json` holds the headline, 3–5 bullets, and `itemKey` citations) and surfaced as notifications: `GET /api/notifications` feeds the header dropdown, `GET /notifications` is the server-rendered list, and `GET /notifications/list` is the paging fragment. Both the API and the page are edge-cached on the digest row count, so a new briefing invalidates them; the TTL is a one-hour backstop. A digest whose `window_end` already covers the latest success stamp, or that is younger than 12 hours, is reused, so the other hourly cron firings cost nothing.
+The maintenance Workflow generates one digest per 12-hour window after the queue-backed per-source fan-out completes — never per visitor. `platforms/cloudflare/src/digestGenerator.ts` reads the healthy sources' current items, ranks them by within-source normalized score and recency (`core/digest.ts`'s `selectDigestItems`), and makes one batched Workers AI call (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`, falling back to `@cf/meta/llama-3.2-3b-instruct`). The prompt also carries the previous three headlines and forbids formulaic openers, so successive briefings don't start the same way. The headline must stay grounded in the bullets: a response whose headline shares no subject word with any bullet is treated as invalid, and the fallback model is tried, so a briefing never opens with a subject its bullets don't cover. The result is stored in the `digests` table (`body_json` holds the headline, 3–5 bullets, and `itemKey` citations) and surfaced as notifications: `GET /api/notifications` feeds the header dropdown, `GET /notifications` is the server-rendered list, and `GET /notifications/list` is the paging fragment. Both the API and the page are edge-cached on the digest row count, so a new briefing invalidates them; the TTL is a one-hour backstop. A digest whose `window_end` already covers the latest success stamp, or that is younger than 12 hours, is reused, so the other hourly cron firings cost nothing.
 
 **Trust boundary**: upstream titles and summaries are untrusted data. `buildDigestPrompt` labels them as such, and `parseDigestResponse` drops any citation that does not resolve to an item that was actually in the prompt, then rejects the response entirely if fewer than 3 bullets survive. The notifications page re-resolves citations against stored rows, so a digest never links to a pruned or fabricated item. Sources whose latest attempt failed (`sync_state.last_error` set) or that returned no items are excluded from the prompt.
 
-**Cost**: one call per 12-hour window (plus one retry on the fallback model if the primary errors or returns invalid JSON). The prompt carries at most 20 items; output is capped at 1,200 tokens. Set `SIGNAL_AI_DIGEST=false` to disable generation and make `GET /api/notifications`, `GET /notifications`, and `GET /notifications/list` return `404` (the client then does not render the header bell). Troubleshoot via the `digest_generated`, `digest_generation_invalid`, `digest_generation_failed`, and `digest_save_failed` log events.
+**Cost**: one call per 12-hour window (plus one retry on the fallback model if the primary errors or returns invalid JSON). The prompt carries at most 20 items; output is capped at 1,200 tokens. Set `SIGNAL_AI_DIGEST=false` to disable generation and make `GET /api/notifications`, `GET /notifications`, and `GET /notifications/list` return `404` (the client then does not render the header bell). Troubleshoot via the `digest_generated`, `digest_generation_invalid`, `digest_headline_ungrounded`, `digest_generation_failed`, and `digest_save_failed` log events.
 
 **Notifications**: the header bell shows a dot while the newest stored notification is newer than the device's `signal.notificationsSeenAt` timestamp. Opening the dropdown marks the displayed set read locally, and that timestamp rides in the sync blob as a top-level `notificationsSeenAt` field — the merge keeps the later timestamp, so reading on one device clears the dot on every synced device and an older device cannot roll it back. The bell's dropdown lists the three newest notifications; View more opens `/notifications`. `GET /notifications` renders the stored briefings newest first, 30 per page, behind the same flag, with a "Daily briefings" filter chip as the extension point for more notification types. Rows are never pruned. Entries expand with native `<details>` (the newest is open on page one) and bullets keep their text even when their cited items have aged out of retention, so old briefings are never blanked. The homepage-style View more button appends the next page in place through the `GET /notifications/list` JSON fragment (`notifications.js`), so paging never navigates. The page is server-rendered; both the page and the fragment are edge-cached on the digest row count plus `APP_VERSION` with a one-hour backstop. `/briefings` and `/briefings/list` now redirect to their `/notifications` equivalents.
 
@@ -414,13 +414,13 @@ The preview panel's related-reading strip is served by `GET /api/related?url=…
 
 SSR HTML and API responses are produced by the Worker, so `web-static/_headers` only covers static assets. Both layers are kept in sync:
 
-| Header | Value | Applies to |
-| --- | --- | --- |
-| `Content-Security-Policy` (or `-Report-Only`) | see below | SSR HTML (`/`, `/notifications`) |
-| `X-Content-Type-Options` | `nosniff` | every Worker response and static asset |
-| `Referrer-Policy` | `strict-origin-when-cross-origin` | every Worker response and static asset |
-| `Permissions-Policy` | camera, microphone, geolocation, payment, USB, etc. disabled | every Worker response and static asset |
-| `Cross-Origin-Opener-Policy` | `same-origin` | every Worker response and static asset |
+| Header                                        | Value                                                        | Applies to                             |
+| --------------------------------------------- | ------------------------------------------------------------ | -------------------------------------- |
+| `Content-Security-Policy` (or `-Report-Only`) | see below                                                    | SSR HTML (`/`, `/notifications`)       |
+| `X-Content-Type-Options`                      | `nosniff`                                                    | every Worker response and static asset |
+| `Referrer-Policy`                             | `strict-origin-when-cross-origin`                            | every Worker response and static asset |
+| `Permissions-Policy`                          | camera, microphone, geolocation, payment, USB, etc. disabled | every Worker response and static asset |
+| `Cross-Origin-Opener-Policy`                  | `same-origin`                                                | every Worker response and static asset |
 
 The policy is built by `platforms/cloudflare/src/securityHeaders.ts`:
 
@@ -457,11 +457,11 @@ First-party DOM sinks route every `innerHTML`/`insertAdjacentHTML`/script-URL as
 
 Three Cloudflare Rate Limiting bindings in `wrangler.toml` protect the routes that can spend Workers AI / Browser Run quota on a cache miss:
 
-| Binding | Limit | Used by |
-| --- | --- | --- |
-| `PREVIEW_RATE_LIMITER` (`namespace_id` 1001) | 20 requests / 60s per key | `/api/preview` cache misses |
-| `PERSONALIZE_RATE_LIMITER` (`namespace_id` 1002) | 10 requests / 60s per key | `/api/personalize` cache misses |
-| `SEARCH_RATE_LIMITER` (`namespace_id` 1003) | 30 requests / 60s per key | semantic/hybrid `/api/items` search cache misses |
+| Binding                                          | Limit                     | Used by                                          |
+| ------------------------------------------------ | ------------------------- | ------------------------------------------------ |
+| `PREVIEW_RATE_LIMITER` (`namespace_id` 1001)     | 20 requests / 60s per key | `/api/preview` cache misses                      |
+| `PERSONALIZE_RATE_LIMITER` (`namespace_id` 1002) | 10 requests / 60s per key | `/api/personalize` cache misses                  |
+| `SEARCH_RATE_LIMITER` (`namespace_id` 1003)      | 30 requests / 60s per key | semantic/hybrid `/api/items` search cache misses |
 
 The key is `<route>:<cf-connecting-ip>`; local requests without the header share `unknown`. Cache hits bypass the limiter. A rejected preview or personalize request returns `429` with `reason: "rate_limited"` and `Retry-After: 60`, and logs `preview_rate_limited` or `personalize_rate_limited`; a rejected search request instead skips the embedding call and serves the FTS/LIKE ranking, logging `search_rate_limited`, so search never fails because of the limiter. The adapter fails open if the binding throws or is absent, matching the previous Cache API limiter. `/api/state` (sync) and `/mcp` still use the Cache API limiter in `platforms/cloudflare/src/rateLimit.ts` because they only touch D1.
 

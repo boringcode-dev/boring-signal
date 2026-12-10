@@ -16,6 +16,7 @@ import {
   DIGEST_RECENT_HEADLINE_LIMIT,
   buildDigestPrompt,
   isDigestDue,
+  isHeadlineGrounded,
   parseDigestResponse,
   selectDigestItems,
 } from "../../../core/digest.ts";
@@ -76,18 +77,15 @@ function responseText(result: unknown): string {
       message?: { content?: unknown };
       text?: unknown;
     };
-    if (typeof choice.message?.content === "string") return choice.message.content;
+    if (typeof choice.message?.content === "string")
+      return choice.message.content;
     if (typeof choice.text === "string") return choice.text;
   }
   return "";
 }
 
 export type DigestGenerationStatus =
-  | "disabled"
-  | "up_to_date"
-  | "no_candidates"
-  | "generated"
-  | "failed";
+  "disabled" | "up_to_date" | "no_candidates" | "generated" | "failed";
 
 /**
  * Generates and stores a digest when `freshness` (the latest successful
@@ -116,8 +114,9 @@ export async function generateDigestIfStale(
   const selected = selectDigestItems(candidates, DIGEST_PROMPT_ITEM_LIMIT);
   if (selected.length === 0) return "no_candidates";
 
-  const recentHeadlines = (await repo.listDigests(DIGEST_RECENT_HEADLINE_LIMIT, 0))
-    .map((digest) => digest.body.headline);
+  const recentHeadlines = (
+    await repo.listDigests(DIGEST_RECENT_HEADLINE_LIMIT, 0)
+  ).map((digest) => digest.body.headline);
   const prompt = buildDigestPrompt(selected, recentHeadlines);
   for (const model of MODEL_CHAIN) {
     let raw: string;
@@ -140,6 +139,18 @@ export async function generateDigestIfStale(
           event: "digest_generation_invalid",
           model: model.id,
           raw_preview: raw.slice(0, 300),
+        }),
+      );
+      continue;
+    }
+    // A headline that names a subject absent from every bullet reads as a
+    // non sequitur next to the briefing; try the fallback model instead.
+    if (!isHeadlineGrounded(body)) {
+      console.warn(
+        JSON.stringify({
+          event: "digest_headline_ungrounded",
+          model: model.id,
+          headline: body.headline,
         }),
       );
       continue;
