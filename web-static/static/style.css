@@ -359,18 +359,21 @@ button {
    The pre-paint theme script hides it inside the desktop shell and after a
    dismissal. */
 .desktop-banner {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
   margin-left: calc(-1 * var(--safe-left));
   margin-right: calc(-1 * var(--safe-right));
   padding:
     max(0.5rem, env(safe-area-inset-top))
-    max(0.75rem, var(--safe-right))
+    var(--safe-right)
     0.5rem
-    max(0.75rem, var(--safe-left));
+    var(--safe-left);
   border-bottom: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
   background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.desktop-banner-inner {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
 }
 
 :root[data-desktop-app='true'] .desktop-banner,
@@ -4245,8 +4248,32 @@ body.is-dialog-open {
     display: none;
   }
 
+  /* The banner joins the content column as its first row, aligned with the
+     feed's own gutters, instead of spanning above the sidebar. */
+  :root[data-ui-layout='sidebar'] body.has-desktop-banner {
+    grid-template-rows: auto 1fr;
+  }
+
+  :root[data-ui-layout='sidebar']
+    body.has-desktop-banner
+    .page-header {
+    grid-row: 1 / span 2;
+  }
+
   :root[data-ui-layout='sidebar'] .desktop-banner {
-    display: none;
+    grid-column: 2;
+    grid-row: 1;
+    margin-left: 0;
+    margin-right: 0;
+    padding: 0.5rem 0 0;
+  }
+
+  :root[data-ui-layout='sidebar'] .desktop-banner-inner {
+    width: min(1060px, calc(100% - 2rem));
+  }
+
+  :root[data-ui-layout='sidebar'] body.has-desktop-banner .page-body {
+    grid-row: 2;
   }
 
   /* The header already separates the sidebar from the content, so the feed

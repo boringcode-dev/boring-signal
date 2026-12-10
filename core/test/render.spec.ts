@@ -188,6 +188,7 @@ describe("renderIndexPage", () => {
       'href="https://github.com/boringcode-dev/boring-signal-desktop"',
     );
     expect(html).toContain("data-desktop-banner");
+    expect(html).toContain('class="shell desktop-banner-inner"');
     expect(html).toContain("data-desktop-banner-close");
     expect(html.indexOf("data-desktop-banner")).toBeLessThan(
       html.indexOf('class="header-top"'),
