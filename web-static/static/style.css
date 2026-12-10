@@ -408,20 +408,6 @@ button {
   margin-right: 0.375rem;
 }
 
-@media (max-width: 560px) {
-  .desktop-banner-sep {
-    display: none;
-  }
-
-  .desktop-banner-tail {
-    display: block;
-  }
-
-  .desktop-banner-tail::first-letter {
-    text-transform: uppercase;
-  }
-}
-
 .desktop-banner-title {
   color: var(--text);
   font-family: var(--font-mono);
