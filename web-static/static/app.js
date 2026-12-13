@@ -3524,8 +3524,11 @@
   function loadPreviewDiagrams() {
     if (previewDiagrams) return Promise.resolve(previewDiagrams);
     if (previewDiagramsPromise) return previewDiagramsPromise;
+    // Bump ?v= whenever this module's exported shape changes. It is not
+    // content-hashed, so browsers and the service worker can retain an older
+    // copy that does not accept the summary container.
     previewDiagramsPromise = import(
-      trustedScriptUrl("/static/preview-diagrams.js?v=1")
+      trustedScriptUrl("/static/preview-diagrams.js?v=2")
     )
       .then((module) => {
         previewDiagrams = module.createPreviewDiagrams({

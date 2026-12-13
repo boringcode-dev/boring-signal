@@ -580,4 +580,4 @@ The launch veil and skeleton styles are part of the server-rendered HTML/CSS she
 - bump `SAVED_CACHE` in `web-static/service-worker.js` when the archived payload shape served by `GET /api/saved` changes, so old cached payloads are dropped
 - when replacing `web-static/static/preview-diagrams.js`, `web-static/static/mermaid-esm/entry.js`, or its chunks, bump the matching `?v=` value in `web-static/static/app.js` or `preview-diagrams.js`
 
-The service worker navigation handler is network-first, but the version bump ensures installed clients install the new shell atomically.
+The service worker static-asset handler keys `/static/` requests by their full URL (query included), so a `?v=` bump misses the previous module's cache entry; non-`/static/` shell assets still match with the query ignored. The navigation handler is network-first, but the version bump ensures installed clients install the new shell atomically.
