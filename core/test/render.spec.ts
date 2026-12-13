@@ -14,6 +14,7 @@ function renderPage(
   sourceFilters: SourceFilterView[] = [],
   hasNext = false,
   errors: ErrorView[] = [],
+  summarizeEnabled?: boolean,
 ): string {
   return renderIndexPage({
     cards,
@@ -36,6 +37,7 @@ function renderPage(
     appScriptUrl: "/static/app.js",
     nonce: "test-nonce",
     ...(notificationsHref ? { notificationsHref } : {}),
+    ...(summarizeEnabled ? { summarizeEnabled } : {}),
   });
 }
 
@@ -53,6 +55,19 @@ describe("renderIndexPage", () => {
     expect(html).toContain('class="preview-related is-hidden"');
     expect(html).toContain("data-preview-related");
     expect(html).toContain("data-preview-related-list");
+  });
+
+  it("renders the summarize button and summary section when enabled", () => {
+    const html = renderPage([], undefined, [], false, [], true);
+    expect(html).toContain("data-preview-summarize");
+    expect(html).toContain("data-preview-summary");
+    expect(html).toContain("data-preview-summary-content");
+  });
+
+  it("omits the summarize controls when the feature is disabled", () => {
+    const html = renderPage();
+    expect(html).not.toContain("data-preview-summarize");
+    expect(html).not.toContain("data-preview-summary");
   });
 
   it("renders an in-app keyboard shortcuts dialog", () => {
@@ -294,7 +309,7 @@ describe("renderIndexPage", () => {
     );
   });
 
-  it("renders offline badges and download actions hidden by default", () => {
+  it("omits offline availability badges but keeps download actions", () => {
     const card: CardView = {
       source: "github",
       index: 1,
@@ -306,14 +321,9 @@ describe("renderIndexPage", () => {
       duplicates: [],
     };
     const html = renderPage([card]);
-    expect(html).toContain(
-      '<button class="item-action item-offline-badge is-hidden" type="button" data-offline-badge aria-label="Available offline"',
-    );
-    expect(html).toContain(
-      '<button class="icon-button preview-offline-badge is-hidden" type="button" data-preview-offline-badge aria-label="Available offline"',
-    );
-    expect(html).toContain('id="offline-available-tooltip"');
-    expect(html).toContain('role="tooltip"');
+    expect(html).not.toContain("data-offline-badge");
+    expect(html).not.toContain("data-preview-offline-badge");
+    expect(html).not.toContain("offline-available-tooltip");
     expect(html).toContain("data-card-menu-download");
     expect(html).toContain("data-preview-menu-download");
   });

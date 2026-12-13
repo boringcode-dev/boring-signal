@@ -380,6 +380,42 @@ If the AI conversion returns nothing for an HTML page, the chain calls Browser R
 
 The Worker logs `preview_unavailable` and `preview_empty` events with the URL, reason, and upstream status; `preview_empty` also records `cache_ttl_seconds`. It logs a `preview_ai_fallback` event for each AI attempt (`kind`, `outcome` = `ok`/`empty`/`error`, `ms`, `blocks`, `tokens`, and a capped `error`), a `preview_browser_fallback` event for each Browser Run attempt (`outcome`, `status`, `page_status`, `browser_ms`, `blocks`, and a capped `error`), and `preview_rate_limited` when the `PREVIEW_RATE_LIMITER` binding rejects a cache miss. Successful previews, including AI- and Browser Run-converted ones, are edge-cached for 30 minutes; empty `no_content` results use a 5-minute TTL so a transient fallback failure can retry. Cache-miss previews pass the Cloudflare Rate Limiting binding (20 per 60s per IP key; see "Edge rate limiting and WAF" below); cache hits bypass it. The client retries a preview `503` once after 500 ms; `429`s are not retried because `Retry-After` is 60 seconds. Browser-facing responses are `private, no-store`. Transient upstream `429`/`5xx` responses are retried once with jitter. If bursts produce transient `503`s, check Workers Logs/CPU: the extractor runs in the request invocation, and sequential retries succeeding usually points at the Workers Free 10 ms CPU limit rather than a lasting upstream block. Hugging Face paper pages are parsed as `<head>`+`<main>` with one combined noise selector to keep them closer to that budget; if `exceededCpu` 503s recur for HF URLs, the next lever is the paper Markdown-content endpoint or a stored-summary fallback. Lowering `DEFAULT_MAX_BYTES` in `core/preview.ts` (400 KB today) reduces the parse cost.
 
+## AI article summaries (item_summaries)
+
+`GET /api/summary?url=…` backs the preview panel's **Summarize** button. It only accepts a URL that exactly matches a stored `items.url` (the same guard as `/api/preview`), so it is not an open proxy. The handler is `platforms/cloudflare/src/summarizer.ts`; the pure prompt builder and response validator are `core/summarize.ts`.
+
+Flow on each click:
+
+1. `findItemByUrl` → `404` when the URL is not stored; `normalizePreviewUrl` → `422 invalid_url` when it is not public http(s).
+2. Read `item_summaries`. A row younger than seven days returns immediately, before any preview work; cached summaries bypass the rate limiter, like every other cached route.
+3. Read `preview:v11:<url>` from the Cache API — the entry `/api/preview` already wrote while the panel was loading.
+4. On a cache miss, consume `SUMMARY_RATE_LIMITER` **before** calling `fetchArticlePreview`. The cold-edge path runs the same extractor and AI/Browser Run fallback chain as `/api/preview`, but this handler does not write the preview cache; without this check an attacker could force unlimited fallback work by requesting summaries for stored articles whose previews were never opened. A rejection logs `summary_rate_limited` and returns `429` with `Retry-After: 60`.
+5. No text blocks → `422 no_content` without an AI call.
+6. If the preview came from the cache, consume `SUMMARY_RATE_LIMITER` before generation. A cold-edge fetch already consumed this request's token, so a request spends at most one.
+7. Build a bounded prompt (text blocks only, ~12k characters) and call `@cf/google/gemma-4-26b-a4b-it` with `chat_template_kwargs.enable_thinking=false` (reasoning otherwise consumes the output budget and can return empty content), falling back to `@cf/meta/llama-3.2-3b-instruct`. The output must be 40–2,000 characters after code fences are stripped; an empty, short, overlong, or malformed response tries the fallback model. If both fail, return `502` and write no row.
+8. Upsert `item_summaries` (`url`, `summary_markdown`, `model`, `created_at`) and return `{ url, blocks, model, generated_at }` with `Cache-Control: no-store`.
+
+Failure modes:
+
+- `422 no_content` — the article has no readable text. The button hides itself for that article; there is no retry.
+- `429 rate_limited` — the per-IP summary limiter, consumed by a cold-edge preview fetch or by generation. Fresh D1 rows are unaffected; the client offers **Retry summary**.
+- `502` (`reason: "generation_failed"`) — both models errored, returned invalid output, or the chain otherwise exhausted. No row is written. Check Workers Logs for `summary_failed` (with `model` and `error`) and `summary_invalid` (with `raw_preview`).
+- `503` (`reason: "unavailable"`, `Retry-After: 3600`) — Workers AI answered with HTTP `429` / error code `3036`: the daily neuron budget is spent. No row is written, so the next click retries. See the dashboard's Workers AI usage; `SIGNAL_AI_SUMMARIZE=false` disables the feature without a code change.
+- `504`/`502` on a cold edge — the preview fetch itself failed or timed out; see "Article preview failures" above.
+
+**Model deprecation (error 5028)**: the design's `@cf/qwen/qwen3-30b-a3b-fp8` primary was exercised against the live binding on 2026-12-13 and returned HTTP 410 / error 5028: deprecated 2026-11-20. `@cf/google/gemma-4-26b-a4b-it` (reasoning disabled) is now primary and `@cf/meta/llama-3.2-3b-instruct` is the fallback; both were verified in the same run. The catalog page can lag the runtime, so exercise any replacement id against the binding before use; error 5028 means the id must be removed or replaced. Log events identify the failing model.
+
+Useful checks:
+
+```bash
+npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
+  --command "SELECT COUNT(*) AS rows, COUNT(DISTINCT url) AS urls, MAX(created_at) AS newest FROM item_summaries"
+npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
+  --command "SELECT model, COUNT(*) AS n FROM item_summaries GROUP BY model"
+```
+
+Rows are ~1 KB and keyed by article URL, so there is no prune step. A stale row is regenerated and updated in place; deleting a row forces the next click to regenerate it.
+
 ## Read-later archive (saved_articles)
 
 While Article preview is enabled, saving a bookmark archives the extracted preview payload in the D1 `saved_articles` table (migration `0012_saved_articles.sql`). The table is deliberately not related to `items`: the weekly prune only deletes feed rows, so an archived article survives after its source row ages out. Rows are keyed by `(key_hash, url)`, where `key_hash` is the SHA-256 of the client's `X-Sync-Key` (the sync key when sync is on, otherwise a locally generated archive key). An unknown key returns `404`/an empty list, and no public route renders archived bodies.
@@ -393,7 +429,7 @@ Caps and eviction:
 
 Deleting a bookmark deletes its archive (`DELETE /api/saved?url=…`, idempotent) and only that article's cached payload (`saved-forget` with the URL). An offline removal is queued in `localStorage` under `signal.pendingArchiveDeletes` and retried on reconnect or the next page load; the queue is persisted after each success, so a crash mid-flush retries the rest. A sync-key change clears the whole saved cache (`saved-forget-all`) because those payloads belong to the old key.
 
-Client-side archive failures are not silent: transient failures (offline, `429`, `5xx`) stay queued in `signal.pendingArchiveSaves` and retry on reconnect/launch, and the failure toast offers **Retry**; permanent failures (blocked/empty/unsupported, `404`, `413`, `422`) say the article cannot be archived. The client keeps the archived URLs from `GET /api/saved` in memory (the service-worker cache serves that list offline) so both `…` dialogs hide **Download for offline** once an archive exists and the card and preview header show the **Available offline** badge button (click it for a tooltip); with Article preview disabled no archive is created and neither indicator appears. The Worker logs `saved_request_failed` for an unexpected endpoint error and `saved_payload_corrupt` when a stored `blocks_json` row no longer validates (an ordinary cache miss is not logged). Saved full-text search failures show a "showing title matches only" toast.
+Client-side archive failures are not silent: transient failures (offline, `429`, `5xx`) stay queued in `signal.pendingArchiveSaves` and retry on reconnect/launch, and the failure toast offers **Retry**; permanent failures (blocked/empty/unsupported, `404`, `413`, `422`) say the article cannot be archived. The client keeps the archived URLs from `GET /api/saved` in memory (the service-worker cache serves that list offline) so both `…` dialogs hide **Download for offline** once an archive exists; with Article preview disabled no archive is created and the action stays hidden. The Worker logs `saved_request_failed` for an unexpected endpoint error and `saved_payload_corrupt` when a stored `blocks_json` row no longer validates (an ordinary cache miss is not logged). Saved full-text search failures show a "showing title matches only" toast.
 
 Useful checks:
 
@@ -455,15 +491,16 @@ First-party DOM sinks route every `innerHTML`/`insertAdjacentHTML`/script-URL as
 
 ## Edge rate limiting and WAF
 
-Three Cloudflare Rate Limiting bindings in `wrangler.toml` protect the routes that can spend Workers AI / Browser Run quota on a cache miss:
+Four Cloudflare Rate Limiting bindings in `wrangler.toml` protect the routes that can spend Workers AI / Browser Run quota on a cache miss:
 
 | Binding                                          | Limit                     | Used by                                          |
 | ------------------------------------------------ | ------------------------- | ------------------------------------------------ |
 | `PREVIEW_RATE_LIMITER` (`namespace_id` 1001)     | 20 requests / 60s per key | `/api/preview` cache misses                      |
 | `PERSONALIZE_RATE_LIMITER` (`namespace_id` 1002) | 10 requests / 60s per key | `/api/personalize` cache misses                  |
 | `SEARCH_RATE_LIMITER` (`namespace_id` 1003)      | 30 requests / 60s per key | semantic/hybrid `/api/items` search cache misses |
+| `SUMMARY_RATE_LIMITER` (`namespace_id` 1004)     | 10 requests / 60s per key | `/api/summary` cold-edge preview fetches and generation (fresh D1 rows bypass) |
 
-The key is `<route>:<cf-connecting-ip>`; local requests without the header share `unknown`. Cache hits bypass the limiter. A rejected preview or personalize request returns `429` with `reason: "rate_limited"` and `Retry-After: 60`, and logs `preview_rate_limited` or `personalize_rate_limited`; a rejected search request instead skips the embedding call and serves the FTS/LIKE ranking, logging `search_rate_limited`, so search never fails because of the limiter. The adapter fails open if the binding throws or is absent, matching the previous Cache API limiter. `/api/state` (sync) and `/mcp` still use the Cache API limiter in `platforms/cloudflare/src/rateLimit.ts` because they only touch D1.
+The key is `<route>:<cf-connecting-ip>`; local requests without the header share `unknown`. Cache hits bypass the limiter. A rejected preview, personalize, or summary request returns `429` with `reason: "rate_limited"` and `Retry-After: 60`, and logs `preview_rate_limited`, `personalize_rate_limited`, or `summary_rate_limited`; a rejected search request instead skips the embedding call and serves the FTS/LIKE ranking, logging `search_rate_limited`, so search never fails because of the limiter. The adapter fails open if the binding throws or is absent, matching the previous Cache API limiter. `/api/state` (sync) and `/mcp` still use the Cache API limiter in `platforms/cloudflare/src/rateLimit.ts` because they only touch D1.
 
 The binding's counters are maintained per Cloudflare location and are eventually consistent; they do not add up to one strict global quota (the same caveat as WAF rate limiting). `wrangler dev` emulates the binding locally, so the limits apply in local testing too. `period` only accepts `10` or `60`; keep the wrangler values in sync with the comments in `src/index.ts` and this table.
 
@@ -475,7 +512,7 @@ Add a dashboard rule when a hard, global limit is needed. It cannot be represent
 2. **Create rule**:
    - Name: `signal expensive APIs`
    - If incoming requests match: custom filter expression
-     `(http.request.uri.path eq "/api/preview") or (http.request.uri.path eq "/api/personalize") or (http.request.uri.path eq "/api/refresh") or (starts_with(http.request.uri.path, "/internal/refresh/"))`
+     `(http.request.uri.path eq "/api/preview") or (http.request.uri.path eq "/api/personalize") or (http.request.uri.path eq "/api/summary") or (http.request.uri.path eq "/api/refresh") or (starts_with(http.request.uri.path, "/internal/refresh/"))`
    - Rate: `60` requests per `1 minute`, counting by `IP`.
    - Action: **Block** (or Managed Challenge if you want a softer cutoff).
 3. Deploy, then verify with a `curl -i` burst from one IP; the edge rule returns Cloudflare's `429` before the Worker runs. Use the zone's Security Events view to tune the threshold.

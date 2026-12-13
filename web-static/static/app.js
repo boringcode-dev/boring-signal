@@ -238,6 +238,13 @@
   );
   const previewStatus = document.querySelector("[data-preview-status]");
   const previewContent = document.querySelector("[data-preview-content]");
+  const previewSummary = document.querySelector("[data-preview-summary]");
+  const previewSummaryContent = document.querySelector(
+    "[data-preview-summary-content]",
+  );
+  const previewSummarizeButton = document.querySelector(
+    "[data-preview-summarize]",
+  );
   const previewRelated = document.querySelector("[data-preview-related]");
   const previewRelatedList = document.querySelector(
     "[data-preview-related-list]",
@@ -269,9 +276,6 @@
   const previewMenuOpenLink = document.querySelector("[data-preview-menu-open]");
   const previewMenuDownloadButton = document.querySelector(
     "[data-preview-menu-download]",
-  );
-  const previewOfflineBadge = document.querySelector(
-    "[data-preview-offline-badge]",
   );
   const cardActionsDialog = document.querySelector(
     "[data-card-actions-dialog]",
@@ -308,46 +312,6 @@
   const previewBookmarkButton = document.querySelector(
     "[data-preview-bookmark]",
   );
-  const actionTooltip = document.querySelector("[data-action-tooltip]");
-  let actionTooltipAnchor = null;
-
-  const hideActionTooltip = () => {
-    if (!actionTooltip || actionTooltip.classList.contains("is-hidden")) return;
-    actionTooltip.classList.add("is-hidden");
-    actionTooltipAnchor = null;
-  };
-
-  const showActionTooltip = (anchor) => {
-    if (!actionTooltip || !anchor) return;
-    actionTooltipAnchor = anchor;
-    actionTooltip.classList.remove("is-hidden");
-    const gap = 8;
-    const rect = anchor.getBoundingClientRect();
-    const size = actionTooltip.getBoundingClientRect();
-    const fitsBelow =
-      rect.bottom + gap + size.height <= window.innerHeight - gap;
-    const top = Math.min(
-      Math.max(gap, fitsBelow ? rect.bottom + gap : rect.top - size.height - gap),
-      window.innerHeight - size.height - gap,
-    );
-    const left = Math.min(
-      Math.max(gap, rect.left + rect.width / 2 - size.width / 2),
-      window.innerWidth - size.width - gap,
-    );
-    actionTooltip.style.top = `${top}px`;
-    actionTooltip.style.left = `${left}px`;
-  };
-
-  const toggleActionTooltip = (anchor) => {
-    if (
-      actionTooltipAnchor === anchor &&
-      !actionTooltip?.classList.contains("is-hidden")
-    ) {
-      hideActionTooltip();
-    } else {
-      showActionTooltip(anchor);
-    }
-  };
   const personalizedIndicator = document.querySelector(
     "[data-personalized-indicator]",
   );
@@ -600,9 +564,6 @@
 
   const bookmarkIcons = `<svg class="bookmark-icon bookmark-icon--outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="bookmark-icon bookmark-icon--filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="currentColor"/></svg>`;
   const moreIcon = `<svg class="item-action-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>`;
-  // Mirrors core/render.ts so cards rendered from the API or saved bookmarks
-  // carry the same offline badge as the server-rendered ones.
-  const offlineBadgeIcon = `<svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.2h15" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/><path d="M8.3 11.4l2.6 2.6 4.8-5.1" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>`;
 
   const clusterSourceLabels = {
     hackernews: "Hacker News",
@@ -674,7 +635,7 @@
         <a href="${escapeAttr(item.url || "#")}" target="_blank" rel="noreferrer">${escapeHtml(item.title || "")}</a>
       </h2>
       ${item.brief ? `<p class="item-brief"${item.brief_prefix ? ` data-brief-prefix="${escapeAttr(item.brief_prefix)}"` : ""}${item.brief_suffix ? ` data-brief-suffix="${escapeAttr(item.brief_suffix)}"` : ""}${item.brief_date_iso ? ` data-brief-date-iso="${escapeAttr(item.brief_date_iso)}" data-brief-date-kind="${escapeAttr(item.brief_date_kind || "")}"` : ""}><span class="item-brief-text">${escapeHtml(item.brief)}</span></p>` : ""}
-      <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeAttr(item.source || "")}" src="${escapeAttr(sourceIconPaths[item.source] || "")}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(item.host || hostLabel(item.url || ""))}</span>${momentumBadge}${clusterToggle}<span class="item-actions"><button class="item-action item-offline-badge is-hidden" type="button" data-offline-badge aria-label="Available offline" aria-describedby="offline-available-tooltip" title="Available offline">${offlineBadgeIcon}</button><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false">${bookmarkIcons}</button><button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog">${moreIcon}</button></span></p>${clusterPanel}
+      <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeAttr(item.source || "")}" src="${escapeAttr(sourceIconPaths[item.source] || "")}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(item.host || hostLabel(item.url || ""))}</span>${momentumBadge}${clusterToggle}<span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false">${bookmarkIcons}</button><button class="item-action item-action--more" type="button" data-card-more aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="card-actions-dialog">${moreIcon}</button></span></p>${clusterPanel}
     </article>
   `;
   };
@@ -1142,7 +1103,7 @@
   }
 
   // Which saved articles have a server-side archive. The list endpoint is
-  // cached by the service worker, so the badge survives an offline reload.
+  // cached by the service worker, so the download state survives a reload.
   const archivedUrls = new Set();
   let archivedUrlsRequestId = 0;
 
@@ -1151,52 +1112,21 @@
     return url !== "" && archivedUrls.has(url);
   }
 
-  function applyOfflineState() {
-    if (cardsGrid) {
-      cardsGrid.querySelectorAll(".item-card").forEach((card) => {
-        const link = card.querySelector(".item-title a");
-        const badge = card.querySelector("[data-offline-badge]");
-        if (!link || !badge) return;
-        badge.classList.toggle(
-          "is-hidden",
-          !articlePreviewEnabled ||
-            !bookmarksEnabled ||
-            !isArchivedOffline(link.getAttribute("href") || ""),
-        );
-      });
-    }
-    if (previewOfflineBadge) {
-      previewOfflineBadge.classList.toggle(
-        "is-hidden",
-        !articlePreviewEnabled ||
-          !bookmarksEnabled ||
-          !currentPreviewItem ||
-          !isArchivedOffline(currentPreviewItem.url),
-      );
-    }
-    if (actionTooltipAnchor?.classList.contains("is-hidden")) {
-      hideActionTooltip();
-    }
-  }
-
   function markArchivedOffline(rawUrl) {
     const url = normalizeVisitedHref(rawUrl || "");
     if (url === "") return;
     archivedUrls.add(url);
-    applyOfflineState();
   }
 
   function unmarkArchivedOffline(rawUrl) {
     const url = normalizeVisitedHref(rawUrl || "");
     if (url === "") return;
     archivedUrls.delete(url);
-    applyOfflineState();
   }
 
   async function refreshArchivedUrls() {
     if (!bookmarksEnabled || !articlePreviewEnabled) {
       archivedUrls.clear();
-      applyOfflineState();
       return;
     }
     const requestId = ++archivedUrlsRequestId;
@@ -1214,7 +1144,6 @@
         const url = normalizeVisitedHref(item?.url || "");
         if (url !== "") archivedUrls.add(url);
       });
-      applyOfflineState();
     } catch {
       // Keep the last known set; the download state is best-effort.
     }
@@ -1628,7 +1557,6 @@
       previewBookmarkButton.setAttribute("title", previewBookmarkLabel);
       previewBookmarkButton.disabled = !currentPreviewItem;
     }
-    applyOfflineState();
   }
 
   function previewCardIndex() {
@@ -3618,10 +3546,114 @@
     return previewDiagramsPromise;
   }
 
-  function renderPreviewBlocks(blocks) {
+  function renderPreviewBlocks(blocks, target = previewContent) {
     return loadPreviewDiagrams().then((diagrams) => {
-      diagrams.renderPreviewBlocks(blocks);
+      diagrams.renderPreviewBlocks(blocks, target);
     });
+  }
+
+  // One-click AI summary. The server caches each article's summary in D1 for
+  // seven days, so a repeat click returns without an AI call; the button
+  // simply requests the rendered blocks and reuses the same block renderer
+  // as the article body.
+  let previewSummaryRequestId = 0;
+  let previewSummaryAbortController = null;
+
+  function setPreviewSummaryMessage(message) {
+    if (!previewSummaryContent) return;
+    previewSummaryContent.replaceChildren();
+    if (!message) return;
+    const paragraph = document.createElement("p");
+    paragraph.className = "preview-summary-message";
+    paragraph.textContent = message;
+    previewSummaryContent.appendChild(paragraph);
+  }
+
+  function resetPreviewSummary() {
+    previewSummaryRequestId += 1;
+    previewSummaryAbortController?.abort();
+    previewSummaryAbortController = null;
+    previewSummary?.classList.add("is-hidden");
+    previewSummaryContent?.replaceChildren();
+    if (previewSummarizeButton) {
+      previewSummarizeButton.disabled = false;
+      previewSummarizeButton.classList.remove(
+        "is-hidden",
+        "is-loading",
+        "is-retry",
+      );
+      previewSummarizeButton.setAttribute("aria-label", "Summarize article");
+      previewSummarizeButton.setAttribute("title", "Summarize article");
+    }
+  }
+
+  function setPreviewSummarizeButtonState(state) {
+    if (!previewSummarizeButton) return;
+    previewSummarizeButton.classList.toggle("is-loading", state === "loading");
+    previewSummarizeButton.classList.toggle("is-retry", state === "retry");
+    previewSummarizeButton.disabled = state === "loading";
+    const label =
+      state === "loading"
+        ? "Summarizing…"
+        : state === "retry"
+          ? "Retry summary"
+          : "Summarize article";
+    previewSummarizeButton.setAttribute("aria-label", label);
+    previewSummarizeButton.setAttribute("title", label);
+  }
+
+  async function summarizeCurrentPreview() {
+    if (!currentPreviewItem || !previewSummarizeButton) return;
+    const itemUrl = currentPreviewItem.url;
+    const requestId = ++previewSummaryRequestId;
+    previewSummaryAbortController?.abort();
+    const controller = new AbortController();
+    previewSummaryAbortController = controller;
+    setPreviewSummarizeButtonState("loading");
+    previewSummary?.classList.remove("is-hidden");
+    setPreviewSummaryMessage("Summarizing…");
+
+    try {
+      const response = await fetch(
+        `/api/summary?url=${encodeURIComponent(itemUrl)}`,
+        {
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        },
+      );
+      if (requestId !== previewSummaryRequestId) return;
+      if (response.ok) {
+        const payload = await response.json();
+        const blocks = Array.isArray(payload?.blocks) ? payload.blocks : [];
+        if (blocks.length === 0) throw new Error("summary has no blocks");
+        await renderPreviewBlocks(blocks, previewSummaryContent);
+        if (requestId !== previewSummaryRequestId) return;
+        setPreviewSummarizeButtonState("idle");
+        return;
+      }
+      if (response.status === 404 || response.status === 422) {
+        // Not summarizeable (unknown, non-previewable, or no readable text):
+        // hide the button for this article rather than offering a retry.
+        previewSummaryRequestId += 1;
+        previewSummary?.classList.add("is-hidden");
+        previewSummaryContent?.replaceChildren();
+        previewSummarizeButton.classList.add("is-hidden");
+        previewSummarizeButton.disabled = false;
+        return;
+      }
+      throw new Error(`summary failed: ${response.status}`);
+    } catch (error) {
+      if (
+        error?.name === "AbortError" ||
+        requestId !== previewSummaryRequestId
+      ) {
+        return;
+      }
+      setPreviewSummarizeButtonState("retry");
+      setPreviewSummaryMessage(
+        "Summary is temporarily unavailable. Try again.",
+      );
+    }
   }
 
   function rerenderMermaidDiagrams() {
@@ -4176,6 +4208,7 @@
     currentPreviewPayload = null;
     previewDiagrams?.reset();
     previewContent?.replaceChildren();
+    resetPreviewSummary();
     relatedAbortController?.abort();
     relatedAbortController = null;
     clearPreviewRelated();
@@ -4371,6 +4404,7 @@
     currentPreviewPayload = null;
     previewDiagrams?.reset();
     previewContent?.replaceChildren();
+    resetPreviewSummary();
     setPreviewStatus("Loading preview…", { visuallyHidden: true });
     previewScroll?.scrollTo({ top: 0 });
     resetPreviewChrome();
@@ -4509,6 +4543,12 @@
     );
   }
 
+  if (previewSummarizeButton) {
+    previewSummarizeButton.addEventListener("click", () => {
+      void summarizeCurrentPreview();
+    });
+  }
+
   if (previewMenuShareButton) {
     previewMenuShareButton.addEventListener("click", () => {
       const item = currentPreviewItem;
@@ -4530,30 +4570,6 @@
       openPreviewActionsDialog();
     });
   }
-
-  previewOfflineBadge?.addEventListener("click", () => {
-    toggleActionTooltip(previewOfflineBadge);
-  });
-
-  document.addEventListener("pointerdown", (event) => {
-    if (!actionTooltip || actionTooltip.classList.contains("is-hidden")) return;
-    if (
-      event.target instanceof Element &&
-      event.target.closest("[data-offline-badge]")
-    ) {
-      return;
-    }
-    hideActionTooltip();
-  });
-
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") hideActionTooltip();
-  });
-  window.addEventListener("resize", hideActionTooltip);
-  window.addEventListener("scroll", hideActionTooltip, {
-    passive: true,
-    capture: true,
-  });
 
   previewActionsCloseButton?.addEventListener("click", () => {
     closePreviewActionsDialog({ restoreFocus: true });
@@ -4652,13 +4668,12 @@
       ? previewFooter
       : previewActionsContainer;
     const actionButtons = [
-      previewOfflineBadge,
+      previewSummarizeButton,
       previewBookmarkButton,
       previewOverflowButton,
       previewCloseButton,
     ].filter(Boolean);
     if (actionButtons.some((button) => button.parentElement !== target)) {
-      hideActionTooltip();
       for (const button of actionButtons) {
         target.append(button);
       }
@@ -6898,13 +6913,6 @@
       if (moreButton) {
         event.preventDefault();
         openCardActionsDialog(moreButton.closest(".item-card"), moreButton);
-        return;
-      }
-
-      const offlineBadge = event.target.closest("[data-offline-badge]");
-      if (offlineBadge) {
-        event.preventDefault();
-        toggleActionTooltip(offlineBadge);
         return;
       }
 

@@ -24,6 +24,8 @@ export interface Env {
    * see platforms/cloudflare/src/rateLimitBinding.ts. */
   PREVIEW_RATE_LIMITER: RateLimit;
   PERSONALIZE_RATE_LIMITER: RateLimit;
+  /** Buckets summary generation only (never D1 cache hits). */
+  SUMMARY_RATE_LIMITER: RateLimit;
   /** Buckets cache-miss semantic/hybrid search embedding calls only. */
   SEARCH_RATE_LIMITER: RateLimit;
   REFRESH_SECRET: string;
@@ -52,6 +54,10 @@ export interface Env {
    * generation in the refresh path, and the notification routes return 404
    * so the header bell is not rendered. See src/digestGenerator.ts. */
   SIGNAL_AI_DIGEST?: string;
+  /** "false" disables the preview panel's one-click AI summary: no
+   * Workers AI generation and `GET /api/summary` returns 404, so the button
+   * is not rendered. See src/summarizer.ts. */
+  SIGNAL_AI_SUMMARIZE?: string;
   /** "true" (default) serves the CSP as Content-Security-Policy-Report-Only;
    * "false" enforces it. See docs/RUNBOOK.md. */
   SIGNAL_CSP_REPORT_ONLY?: string;

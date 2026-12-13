@@ -80,6 +80,11 @@ import {
 } from "./securityHeaders.ts";
 import { previewCacheTtlSeconds } from "./previewCachePolicy.ts";
 import {
+  previewCacheRequest,
+  readEdgeCache,
+  writeEdgeCache,
+} from "./edgeCache.ts";
+import {
   itemsCacheRequest,
   searchCacheTtl,
   shouldEmbedQuery,
@@ -105,7 +110,12 @@ import {
   type ItemRoute,
 } from "../../../core/feedRoutes.ts";
 import { buildSourceHealthReport } from "../../../core/health.ts";
-import { digestEnabled, loadConfig } from "./config.ts";
+import {
+  digestEnabled,
+  loadConfig,
+  summarizeEnabled,
+} from "./config.ts";
+import { handleSummary } from "./summarizer.ts";
 import { isKnownSourceKey, latestSuccessAt } from "./freshness.ts";
 import {
   isInternalRefreshAuthorized,
@@ -468,6 +478,12 @@ async function routeRequest(
   if (url.pathname === "/api/preview") {
     return handlePreview(url, env, repo, request);
   }
+  if (url.pathname === "/api/summary") {
+    if (!summarizeEnabled(env)) {
+      return new Response("not found", { status: 404 });
+    }
+    return handleSummary(url, env, repo, request);
+  }
   if (url.pathname === "/api/related") return handleRelated(url, repo);
   if (url.pathname === "/api/version") return handleVersion(env);
   if (url.pathname === "/llms.txt") return handleLlmsTxt(url, env);
@@ -645,6 +661,7 @@ async function handleHome(
     appScriptUrl,
     nonce,
     notificationsHref: digestEnabled(env) ? "/notifications" : undefined,
+    summarizeEnabled: summarizeEnabled(env),
   });
   const clientHeaders = withHeaders(cspHeaders, {
     "Content-Type": "text/html; charset=utf-8",
@@ -1606,19 +1623,6 @@ async function handleRelated(url: URL, repo: D1Repository): Promise<Response> {
 }
 
 /** Synthetic GET request used purely as a Cache API key - never fetched.
- * `.invalid` is reserved by RFC 2606 for exactly this kind of placeholder
- * use, so it's guaranteed not to collide with a real host. */
-function previewCacheRequest(target: string): Request {
-  // v11 adds the Browser Run fallback, so previously cached empty previews
-  // get a JavaScript-rendered attempt; v10 added the Workers AI Markdown
-  // fallback, v9 added paper resource/citation sections, v8 added arXiv
-  // links, and v7 covered author bylines.
-  const raw = `preview:v11:${target}`;
-  const url = `https://signal-internal.invalid/preview-cache?k=${encodeURIComponent(raw)}`;
-  return new Request(url, { method: "GET" });
-}
-
-/** Synthetic GET request used purely as a Cache API key - never fetched.
  * The item URL keys the strip and the freshness stamp invalidates it on the
  * next successful source refresh, so embedding rows are re-read only on a
  * cache miss. */
@@ -2140,48 +2144,6 @@ function homeCacheRequest(url: URL, appVersion: string): Request {
   const raw = `home:v1:${url.origin}${url.pathname}${url.search}|${appVersion}`;
   const cacheUrl = `https://signal-internal.invalid/home-cache?k=${encodeURIComponent(raw)}`;
   return new Request(cacheUrl, { method: "GET" });
-}
-
-// @cloudflare/workers-types omits the runtime's `expirationTtl` put option, so
-// declare the small Cache surface used here.
-interface EdgeCache {
-  match(request: Request): Promise<Response | null | undefined>;
-  put(
-    request: Request,
-    response: Response,
-    options?: { expirationTtl?: number },
-  ): Promise<void>;
-}
-
-function defaultEdgeCache(): EdgeCache {
-  return caches.default;
-}
-
-async function readEdgeCache(cacheRequest: Request): Promise<Response | null> {
-  try {
-    return (await defaultEdgeCache().match(cacheRequest)) ?? null;
-  } catch {
-    // Cache API is best-effort - any failure here is just a cache miss,
-    // never an error.
-    return null;
-  }
-}
-
-async function writeEdgeCache(
-  cacheRequest: Request,
-  response: Response,
-  expirationTtl?: number,
-): Promise<void> {
-  try {
-    const cache = defaultEdgeCache();
-    if (expirationTtl) {
-      await cache.put(cacheRequest, response, { expirationTtl });
-    } else {
-      await cache.put(cacheRequest, response);
-    }
-  } catch {
-    // Same as above - a failed write just means the next request re-queries D1.
-  }
 }
 
 /**

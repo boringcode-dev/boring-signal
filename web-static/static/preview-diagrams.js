@@ -111,7 +111,7 @@ export function createPreviewDiagrams({
     return wrap;
   };
 
-  const appendPreviewListGroup = (items) => {
+  const appendPreviewListGroup = (items, container) => {
     const list = document.createElement("ul");
     list.className = "preview-panel-list-group";
     for (const item of items) {
@@ -125,7 +125,7 @@ export function createPreviewDiagrams({
       }
       list.appendChild(element);
     }
-    if (list.childNodes.length > 0) previewContent.appendChild(list);
+    if (list.childNodes.length > 0) container.appendChild(list);
   };
 
   const createPreviewCodeCopyButton = (source) => {
@@ -434,7 +434,7 @@ export function createPreviewDiagrams({
         )
       : null;
 
-  const renderPreviewMermaidBlock = (block) => {
+  const renderPreviewMermaidBlock = (block, container) => {
     const wrapper = document.createElement("div");
     wrapper.className = "preview-panel-code preview-panel-code--mermaid";
 
@@ -488,7 +488,7 @@ export function createPreviewDiagrams({
     });
 
     wrapper.append(header, diagram, sourceWrap);
-    previewContent.appendChild(wrapper);
+    container.appendChild(wrapper);
 
     trackMermaidContainer(diagram, block.text);
     if (mermaidObserver) {
@@ -498,9 +498,9 @@ export function createPreviewDiagrams({
     }
   };
 
-  const renderPreviewCodeBlock = (block) => {
+  const renderPreviewCodeBlock = (block, container) => {
     if (block.language === "mermaid" && isMermaidEnabled()) {
-      renderPreviewMermaidBlock(block);
+      renderPreviewMermaidBlock(block, container);
       return;
     }
 
@@ -530,13 +530,15 @@ export function createPreviewDiagrams({
     pre.appendChild(code);
 
     wrapper.append(header, pre);
-    previewContent.appendChild(wrapper);
+    container.appendChild(wrapper);
   };
 
-  const renderPreviewBlocks = (blocks) => {
-    if (!previewContent) return;
-    reset();
-    previewContent.replaceChildren();
+  const renderPreviewBlocks = (blocks, container = previewContent) => {
+    if (!container) return;
+    // Only the article body owns the preview's Mermaid lifecycle; the
+    // summary section renders into its own container without clearing it.
+    if (container === previewContent) reset();
+    container.replaceChildren();
     for (let index = 0; index < blocks.length; index += 1) {
       const block = blocks[index];
       if (!block || typeof block !== "object") continue;
@@ -582,12 +584,12 @@ export function createPreviewDiagrams({
           figcaption.textContent = caption;
           figure.appendChild(figcaption);
         }
-        previewContent.appendChild(figure);
+        container.appendChild(figure);
         continue;
       }
       if (block.type === "table") {
         const table = renderPreviewTable(block);
-        if (table) previewContent.appendChild(table);
+        if (table) container.appendChild(table);
         continue;
       }
 
@@ -600,13 +602,13 @@ export function createPreviewDiagrams({
           index += 1;
           items.push(blocks[index]);
         }
-        appendPreviewListGroup(items);
+        appendPreviewListGroup(items, container);
         continue;
       }
 
       if (block.type === "code") {
         if (typeof block.text !== "string" || block.text === "") continue;
-        renderPreviewCodeBlock(block);
+        renderPreviewCodeBlock(block, container);
         continue;
       }
 
@@ -624,7 +626,7 @@ export function createPreviewDiagrams({
         if (typeof block.text !== "string" || block.text === "") continue;
         element.textContent = block.text;
       }
-      previewContent.appendChild(element);
+      container.appendChild(element);
     }
   };
 

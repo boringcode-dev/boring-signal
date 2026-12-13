@@ -86,8 +86,9 @@ npx lighthouse https://signal.boringcode.dev --view
 - **Manual refresh** from the header re-fetches the current feed view from backend stored items only; it does **not** re-fetch upstream sources
 - **Persisted visited-link dimming** for feed card titles across reload/reopen using local storage
 - **Optional article preview** (off by default, toggled in Settings) that opens a article view beside the feed on wide screens (and in phone landscape, where an expanded sidebar collapses to its icon rail for as long as the preview is open) or full-screen elsewhere on phones, with inline links/emphasis, image captions, tables, code blocks with language labels and one-tap copy, optional Mermaid diagram rendering, publication date/reading time, a related-reading strip ranked from stored embeddings, a Workers AI Markdown fallback for PDFs, Office documents, and HTML pages with no readable blocks, a Browser Run fallback for JavaScript-rendered pages, source-specific Hacker News comments, and an **Open original** button
+- **AI article summaries** — the preview panel's **Summarize** button generates a one-line TL;DR plus bullets with Workers AI (`@cf/google/gemma-4-26b-a4b-it` with reasoning disabled, falling back to `@cf/meta/llama-3.2-3b-instruct`; the planned qwen3 primary was deprecated on 2026-11-20), stored in D1 for seven days so repeat clicks on the same article never reach the model; `SIGNAL_AI_SUMMARIZE=false` hides the button and disables `GET /api/summary`
 - **Saved articles** with an optional per-card bookmark toggle, a `Saved` filter, and a preview-panel toggle; bookmark controls are disabled by default and can be enabled in Settings, with saved items stored locally under `signal.bookmarks`
-- **Full-text read-later archive** — while Article preview is enabled, saving a bookmark stores the article's extracted preview blocks in D1, so the saved article opens with full text offline, survives the weekly prune, can be searched by body text, and shows an **Available offline** badge once archived (click it for a tooltip; the **Download for offline** action appears only while that archive is missing); archives are scoped to the sync key (or an on-device archive key) and are never exposed publicly
+- **Full-text read-later archive** — while Article preview is enabled, saving a bookmark stores the article's extracted preview blocks in D1, so the saved article opens with full text offline, survives the weekly prune, can be searched by body text, and hides the **Download for offline** action once archived; archives are scoped to the sync key (or an on-device archive key) and are never exposed publicly
 - **Optional anonymous multi-device sync** — a random sync key generated in Settings keeps bookmarks, visited links, interests, and preferences aligned across the macOS app and phone PWA with no account; the key is sent only in a request header and only its hash is stored. Settings → Sync also exports/imports the same state as JSON
 - **PWA-ready assets and offline caching** including manifest, service worker, touch icons, cached shell assets, cached `/api/items` responses for previously visited views, cached archived payloads for saved articles, a standalone launch veil, and skeleton loading states
 - **Reconnect list refresh** re-fetches the current view from backend stored items only; it does **not** refresh upstream sources
@@ -260,10 +261,11 @@ Bindings configured in `platforms/cloudflare/wrangler.toml`:
 - `REFRESH_QUEUE` — Queue producer for the hourly cron fan-out (the same Worker consumes it)
 - `REFRESH_DLQ` — dead-letter queue for malformed or repeatedly failing refresh messages
 - `MAINTENANCE_WORKFLOW` — Workflow binding for the weekly prune, embedding backfill, and digest
-- `AI` — Workers AI binding for personalization, the daily digest, the embedding backfill, and the Markdown preview fallback
+- `AI` — Workers AI binding for personalization, the daily digest, preview summaries, the embedding backfill, and the Markdown preview fallback
 - `BROWSER` — Browser Run binding for the JavaScript-rendered preview fallback
 - `PREVIEW_RATE_LIMITER` — Cloudflare Rate Limiting binding for preview cache misses (20 per 60s per IP)
 - `PERSONALIZE_RATE_LIMITER` — Cloudflare Rate Limiting binding for personalization cache misses (10 per 60s per IP)
+- `SUMMARY_RATE_LIMITER` — Cloudflare Rate Limiting binding for summary work that can spend AI/Browser Run quota (10 per 60s per IP; covers cold-edge preview fetches and generation, while fresh D1 summaries bypass it)
 
 Runtime configuration:
 
@@ -274,6 +276,7 @@ Runtime configuration:
 | `SIGNAL_AI_PREVIEW_FALLBACK` |           `true` | Workers AI Markdown fallback for PDFs/Office documents and empty previews; `false` disables it |
 | `SIGNAL_BROWSER_PREVIEW_FALLBACK` |      `true` | Browser Run fallback for JavaScript-rendered HTML previews; `false` disables it |
 | `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per 12-hour window, surfaced by the header notifications dropdown, `GET /api/notifications`, and the `/notifications` page; `false` disables generation and those surfaces |
+| `SIGNAL_AI_SUMMARIZE`         |           `true` | Preview panel one-click AI summary: one Workers AI call per article per seven days, stored in D1; `false` makes `GET /api/summary` return `404` and hides the button |
 | `SIGNAL_CSP_REPORT_ONLY`      |           `true` | Serves the Content Security Policy report-only; `false` enforces it (see `docs/RUNBOOK.md`) |
 | `SIGNAL_TRUSTED_TYPES_REPORT_ONLY` |      `true` | Adds the Trusted Types report-only policy while vendored Mermaid still uses string `innerHTML` |
 | `SIGNAL_WEBSUB_HUB`           |          _unset_ | https WebSub hub advertised in every published feed and pinged best-effort after a successful refresh; unset disables advertising and pings |
@@ -347,6 +350,16 @@ Returns a article view for a stored feed item: rich text segments, image blocks 
 - `url` — required; must exactly match the URL of an item currently stored in D1
 
 The Worker fetches the article with a 10-second timeout and a 400 KB HTML cap, rejects non-public hosts, and never returns upstream markup. When the built-in extractor finds no readable blocks or the response is a document (PDF/Office), the Worker can convert it through Workers AI's Markdown conversion with a 5 MB cap; if an HTML page still has no readable content, it can render the page through Browser Run. Set `SIGNAL_AI_PREVIEW_FALLBACK=false` or `SIGNAL_BROWSER_PREVIEW_FALLBACK=false` to disable either fallback. Inline targets and images are restricted to validated public http(s) URLs. Responses are edge-cached for 30 minutes (empty `no_content` results for 5 minutes); cache-miss previews are limited to 20 per minute per IP, while cached previews are unrestricted. The client retries a transient `503` once. Returns `404` for unknown URLs and `502` when the upstream page cannot be previewed.
+
+### `GET /api/summary`
+
+Generates or returns a one-line TL;DR plus bullets for an article already stored in the feed.
+
+- `url` — required; must exactly match the URL of an item currently stored in D1 (same guard as `/api/preview`)
+
+A fresh row in `item_summaries` (younger than seven days) is returned before any preview work. Otherwise the handler reuses the `/api/preview` edge-cache entry for the article text, so an already-open preview costs no upstream fetch; the endpoint never accepts article text from the client. A cold-edge preview fetch (which can run the same AI Markdown/Browser Run fallback chain) and generation each consume the 10-per-minute-per-IP limiter, but one request consumes at most one token. A stale row is regenerated in place. Generation uses `@cf/google/gemma-4-26b-a4b-it` with reasoning disabled, falling back to `@cf/meta/llama-3.2-3b-instruct`; the planned qwen3 primary returned error 5028 on verification (deprecated 2026-11-20). Returns `404` for unknown URLs, `422` when the article is not previewable or has no readable text, `429` with `Retry-After: 60` when the limiter blocks a cold-edge fetch or generation, `502` when both models fail, and `503` with `Retry-After: 3600` when the daily Workers AI budget is exhausted (no row is written, so the next click retries).
+
+The response is `{ url, blocks, model, generated_at }`; `blocks` uses the same `PreviewBlock` shape as `/api/preview`, so the client renders it with the existing block renderer. Responses are `Cache-Control: no-store` — D1 is the cache.
 
 ### `GET /api/saved`, `PUT /api/saved`, `DELETE /api/saved`
 
@@ -435,6 +448,8 @@ MCP `list_sources` lists every configured source.
 The UI/API render items from the full stored set, ordered by article date descending by default. `GET /api/items?sort=momentum` ranks by star/point velocity from stored snapshot deltas and uses the date order as its tiebreak; the home feed opts into that order only after **Settings → Reading → Sort by momentum** is enabled (off by default). The setting also gates the GitHub Δ24h/Δ7d badges, is stored under `signal.momentumSortEnabled`, and travels with the synced preferences and JSON export/import.
 
 Read-later archives live in a separate `saved_articles` table (`key_hash`, `url`, `item_key`, `title`, `source`, `blocks_json`, `archived_at`, `size_bytes`). It has no relation to `items`, so the weekly prune never deletes a saved article. `blocks_json` holds the validated preview payload (`core/saved.ts`); `size_bytes` drives the per-key caps and oldest-first eviction.
+
+Preview summaries live in `item_summaries` (`url` primary key, `summary_markdown`, `model`, `created_at`; migration `0022_create_item_summaries.sql`). A row younger than seven days is served from D1; an older row is regenerated and updated in place. There is no prune step — rows are roughly 1 KB and the table is keyed by the article URL, so at most one row exists per article.
 
 Presentation-layer note:
 
@@ -528,6 +543,7 @@ Presentation-layer note:
 - the panel shows the extracted title, byline, publication date/reading time, rich text with validated inline links/emphasis/inline code, image blocks with captions and intrinsic dimensions, and semantic tables; images load directly from the source with lazy loading and no referrer; `Open original` opens the publisher page
 - consecutive list items render as one list and prose uses the full preview width; figures are capped in height so a single image cannot dominate the panel
 - code blocks keep the page's language hint (for example `ts` or `bash`) in a small header with a **Copy** button, and long lines scroll horizontally instead of wrapping
+- the header's **Summarize** button fetches `GET /api/summary?url=…` and renders a one-line TL;DR plus bullets in a summary card above the article; the button shows **Summarizing…** while waiting, offers **Retry summary** after a `429`/`5xx`, and hides itself when the article has no readable text or the feature is disabled. Summaries are cached server-side for seven days, so re-clicking returns instantly
 - when Mermaid rendering is enabled, Mermaid code blocks render as diagrams with a **Source** toggle and **Copy** button; the renderer is self-hosted, loaded on first use, follows the active theme, and falls back to the source text if a diagram cannot be rendered
 - previews are source-aware: GitHub README previews drop the `GitHub - ` title prefix and decorative SVG/badge images, while Hugging Face paper previews render the abstract, authors, arXiv/PDF/project/GitHub links, and citing model, dataset, space, and collection lists instead of community comment chrome
 - Hacker News items also show a **Comments** action inside the preview and card `…` dialogs; other sources omit it
@@ -553,7 +569,7 @@ Presentation-layer note:
 - when enabled, a `Saved` filter at the end of the filter bar shows saved articles and their count; search matches the local display snapshot and, when online, the full text of the archived articles
 - while Article preview is enabled, saving a bookmark also archives the article's extracted preview blocks; when the preview panel is already open for that article, the blocks already fetched are reused instead of fetching the article again
 - an archive that fails transiently (offline, rate-limited, or a 5xx) is queued under `signal.pendingArchiveSaves` and retried on reconnect or the next launch; the failure toast offers **Retry**, and permanent failures (blocked/empty/unsupported articles) say the article can't be archived instead of failing silently
-- opening a saved article reads its archive before the live preview, so it shows full text while offline; the service worker caches those archived payloads. Both `…` dialogs offer **Download for offline** only while a saved article has no archive, archived articles show an **Available offline** badge button on the card and in the preview header (click for a tooltip), and archiving requires Article preview to be enabled because it creates the archives
+- opening a saved article reads its archive before the live preview, so it shows full text while offline; the service worker caches those archived payloads. Both `…` dialogs offer **Download for offline** only while a saved article has no archive, and archiving requires Article preview to be enabled because it creates the archives
 - removing a bookmark removes its server-side archive and only that article's cached payload (queued locally and retried if the removal happens offline)
 - bookmarks store a display snapshot (title, source, brief, host) in `localStorage` under `signal.bookmarks`, so they survive source pruning and offline use without a server API; the archived body lives in D1, scoped to the sync key or an on-device archive key
 - the list is capped at 500 entries; removing a bookmark updates the count and, while the Saved view is active, removes the card immediately

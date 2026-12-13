@@ -36,6 +36,7 @@ import {
 } from "../../../core/saved.ts";
 import { itemKey } from "../../../core/personalize/rank.ts";
 import { fetchedAtForView } from "../../../core/sources/listInMemory.ts";
+import type { StoredSummary } from "../../../core/summarize.ts";
 import type { SitemapEntry } from "../../../core/sitemap.ts";
 import { MODEL_ID as EMBEDDING_MODEL_ID } from "./embedder.ts";
 import type { StoredFeedIcon } from "./feedIcons.ts";
@@ -1381,6 +1382,54 @@ export class D1Repository implements FeedRepository {
       if (record) out.push(record);
     }
     return out;
+  }
+
+  async getItemSummary(url: string): Promise<StoredSummary | null> {
+    const row = await this.db
+      .prepare(
+        `
+      SELECT url, summary_markdown, model, created_at
+      FROM item_summaries
+      WHERE url = ?
+      LIMIT 1
+    `,
+      )
+      .bind(url)
+      .first<{
+        url: string;
+        summary_markdown: string;
+        model: string;
+        created_at: string;
+      }>();
+    return row
+      ? {
+          url: row.url,
+          summaryMarkdown: row.summary_markdown,
+          model: row.model,
+          createdAt: row.created_at,
+        }
+      : null;
+  }
+
+  async upsertItemSummary(summary: StoredSummary): Promise<void> {
+    await this.db
+      .prepare(
+        `
+      INSERT INTO item_summaries (url, summary_markdown, model, created_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(url) DO UPDATE SET
+        summary_markdown = excluded.summary_markdown,
+        model = excluded.model,
+        created_at = excluded.created_at
+    `,
+      )
+      .bind(
+        summary.url,
+        summary.summaryMarkdown,
+        summary.model,
+        summary.createdAt,
+      )
+      .run();
   }
 
   async latestDigestId(): Promise<number> {
