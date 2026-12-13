@@ -392,7 +392,7 @@ Flow on each click:
 4. On a cache miss, consume `SUMMARY_RATE_LIMITER` **before** calling `fetchArticlePreview`. The cold-edge path runs the same extractor and AI/Browser Run fallback chain as `/api/preview`, but this handler does not write the preview cache; without this check an attacker could force unlimited fallback work by requesting summaries for stored articles whose previews were never opened. A rejection logs `summary_rate_limited` and returns `429` with `Retry-After: 60`.
 5. No text blocks → `422 no_content` without an AI call.
 6. If the preview came from the cache, consume `SUMMARY_RATE_LIMITER` before generation. A cold-edge fetch already consumed this request's token, so a request spends at most one.
-7. Build a bounded prompt (text blocks only, ~12k characters) and call `@cf/meta/llama-3.2-3b-instruct`. The output must be 40–2,000 characters after code fences are stripped; an empty, short, overlong, or malformed response returns `502` and writes no row.
+7. Build a bounded prompt (text blocks only, ~12k characters) and call `@cf/google/gemma-4-26b-a4b-it` with `chat_template_kwargs.enable_thinking=false` (reasoning otherwise consumes the output budget and can return empty content), falling back to `@cf/meta/llama-3.2-3b-instruct`. The output must be 40–2,000 characters after code fences are stripped; an empty, short, overlong, or malformed response tries the fallback model. If both fail, return `502` and write no row.
 8. Upsert `item_summaries` (`url`, `summary_markdown`, `model`, `created_at`) and return `{ url, blocks, model, generated_at }` with `Cache-Control: no-store`.
 
 Failure modes:
@@ -403,7 +403,7 @@ Failure modes:
 - `503` (`reason: "unavailable"`, `Retry-After: 3600`) — Workers AI answered with HTTP `429` / error code `3036`: the daily neuron budget is spent. No row is written, so the next click retries. See the dashboard's Workers AI usage; `SIGNAL_AI_SUMMARIZE=false` disables the feature without a code change.
 - `504`/`502` on a cold edge — the preview fetch itself failed or timed out; see "Article preview failures" above.
 
-**Model deprecation (error 5028)**: the design's `@cf/qwen/qwen3-30b-a3b-fp8` primary was exercised against the live binding on 2026-12-13 and returned HTTP 410 / error 5028: deprecated 2026-11-20. `@cf/meta/llama-3.2-3b-instruct` was verified in the same run and is now primary. The catalog page can lag the runtime, so exercise any replacement id against the binding before use; error 5028 means the id must be removed or replaced. Log events identify the failing model.
+**Model deprecation (error 5028)**: the design's `@cf/qwen/qwen3-30b-a3b-fp8` primary was exercised against the live binding on 2026-12-13 and returned HTTP 410 / error 5028: deprecated 2026-11-20. `@cf/google/gemma-4-26b-a4b-it` (reasoning disabled) is now primary and `@cf/meta/llama-3.2-3b-instruct` is the fallback; both were verified in the same run. The catalog page can lag the runtime, so exercise any replacement id against the binding before use; error 5028 means the id must be removed or replaced. Log events identify the failing model.
 
 Useful checks:
 

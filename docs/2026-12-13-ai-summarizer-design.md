@@ -120,4 +120,4 @@ Staleness is the 7-day window compared against `created_at`; a stale row is rege
 - Prompt wording details — follow `core/digest.ts` conventions (plain user message, no system role, deterministic defaults).
 - Truncation constant naming and log event names (`summary_generated`, `summary_rate_limited`, `summary_invalid`, `summary_failed`) matching existing conventions.
 - Client error copy for the retry state.
-- Model verification outcome (2026-12-13): `@cf/qwen/qwen3-30b-a3b-fp8` returned HTTP 410 / error 5028 (deprecated 2026-11-20); `@cf/meta/llama-3.2-3b-instruct` was verified in the same run and is primary.
+- Model verification outcome (2026-12-13): `@cf/qwen/qwen3-30b-a3b-fp8` returned HTTP 410 / error 5028 (deprecated 2026-11-20). `@cf/google/gemma-4-26b-a4b-it` (reasoning disabled) is primary and `@cf/meta/llama-3.2-3b-instruct` is the fallback; both were verified in the same run.

@@ -283,12 +283,39 @@ describe("GET /api/summary", () => {
 
     expect(response.status).toBe(200);
     const payload = (await response.json()) as { model: string };
-    expect(payload.model).toBe("@cf/meta/llama-3.2-3b-instruct");
+    expect(payload.model).toBe("@cf/google/gemma-4-26b-a4b-it");
     expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(
+      "@cf/google/gemma-4-26b-a4b-it",
+      expect.objectContaining({
+        chat_template_kwargs: { enable_thinking: false },
+      }),
+    );
     const row = summaryRow(db, ARTICLE_URL);
     expect(row?.summary_markdown).toBe(STORED_SUMMARY);
-    expect(row?.model).toBe("@cf/meta/llama-3.2-3b-instruct");
+    expect(row?.model).toBe("@cf/google/gemma-4-26b-a4b-it");
     expect(row?.created_at).not.toBe(stale);
+  });
+
+  it("falls back to llama when Gemma fails", async () => {
+    const run = vi.fn(async (model: string) => {
+      if (model.includes("gemma")) throw new Error("gemma unavailable");
+      return { response: STORED_SUMMARY };
+    });
+
+    const response = await worker.fetch(
+      summaryRequest(ARTICLE_URL),
+      makeEnv(asD1(db), { run }),
+      ctx,
+    );
+
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as { model: string };
+    expect(payload.model).toBe("@cf/meta/llama-3.2-3b-instruct");
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(summaryRow(db, ARTICLE_URL)?.model).toBe(
+      "@cf/meta/llama-3.2-3b-instruct",
+    );
   });
 
   it("returns 429 without generating when the rate limit is exhausted", async () => {
@@ -309,7 +336,7 @@ describe("GET /api/summary", () => {
     expect(summaryRow(db, ARTICLE_URL)).toBeUndefined();
   });
 
-  it("returns 502 when the model fails and writes no row", async () => {
+  it("returns 502 when both models fail and writes no row", async () => {
     const run = vi.fn(async () => {
       throw new Error("model unavailable");
     });
@@ -321,7 +348,7 @@ describe("GET /api/summary", () => {
     );
 
     expect(response.status).toBe(502);
-    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(2);
     expect(summaryRow(db, ARTICLE_URL)).toBeUndefined();
   });
 

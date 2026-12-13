@@ -40,12 +40,25 @@ interface SummaryModel {
   call: (ai: Ai, prompt: string) => Promise<string>;
 }
 
-// The design's qwen3-30b-a3b primary was exercised against the live binding
-// on 2026-12-13 and returned error 5028 (deprecated 2026-11-20), so the
-// proven 3B model this codebase already uses for digests is primary. The
-// catalog page can lag the runtime: exercise any replacement id against the
-// binding before relying on it.
+// Primary: Gemma 4 26B-A4B with reasoning disabled. It is the closest live
+// equivalent to the design's qwen3-30b-a3b and was materially more accurate
+// than the 3B model on a real-article comparison. Reasoning stays off: with
+// it enabled the model spends the whole output budget thinking and can return
+// empty content. Llama 3.2 3B is the cheap, proven fallback. Both ids were
+// exercised against the live binding on 2026-12-13; qwen3-30b-a3b returned
+// error 5028 (deprecated 2026-11-20).
 const MODEL_CHAIN: SummaryModel[] = [
+  {
+    id: "@cf/google/gemma-4-26b-a4b-it",
+    call: (ai, prompt) =>
+      ai
+        .run("@cf/google/gemma-4-26b-a4b-it", {
+          messages: [{ role: "user", content: prompt }],
+          max_tokens: MAX_OUTPUT_TOKENS,
+          chat_template_kwargs: { enable_thinking: false },
+        })
+        .then(responseText),
+  },
   {
     id: "@cf/meta/llama-3.2-3b-instruct",
     call: (ai, prompt) =>
