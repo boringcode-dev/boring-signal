@@ -5,9 +5,11 @@
 // fallback chain /api/preview uses. This handler never writes the preview
 // cache - preview owns its TTL policy.
 //
-// The summary itself is cached in D1 for seven days, so repeat clicks and
-// repeat visitors never reach Workers AI. The rate limiter is consumed only
-// when generation will actually run.
+// The summary itself is cached in D1 for seven days and is checked before any
+// preview work, so repeat clicks and repeat visitors never reach Workers AI
+// or the preview fallback chain. The rate limiter is consumed when this
+// request can spend metered AI/Browser Run work: a cold-edge preview fetch or
+// summary generation.
 
 import {
   PreviewUnavailableError,
@@ -95,32 +97,60 @@ export async function handleSummary(
     );
   }
 
+  // A fresh summary is answered before any preview work: once the preview's
+  // own 30-minute edge TTL expires, a repeat click must still return the
+  // stored summary without re-running AI Markdown or Browser Run.
+  const now = Date.now();
+  const stored = await repo.getItemSummary(item.url);
+  if (stored && isSummaryFresh(stored.createdAt, now)) {
+    return summaryResponse(
+      item.url,
+      stored.summaryMarkdown,
+      stored.model,
+      stored.createdAt,
+    );
+  }
+
   let blocks: PreviewBlock[];
-  try {
-    blocks = await loadPreviewBlocks(target, env, item.title);
-  } catch (error) {
-    const reason =
-      error instanceof PreviewUnavailableError ? error.reason : "unexpected";
-    console.warn(
-      JSON.stringify({
-        event: "summary_failed",
-        url: item.url,
-        phase: "preview",
-        reason,
-      }),
-    );
-    const status =
-      error instanceof PreviewUnavailableError &&
-      error.reason === "invalid_url"
-        ? 422
-        : error instanceof PreviewUnavailableError &&
-            error.reason === "timeout"
-          ? 504
-          : 502;
-    return summaryJson(
-      { error: "summary is not available for this article", reason },
-      status,
-    );
+  let rateLimitConsumed = false;
+  const cachedBlocks = await readCachedPreviewBlocks(target);
+  if (cachedBlocks !== null) {
+    blocks = cachedBlocks;
+  } else {
+    // A cold edge runs the full extractor and AI/Browser Run fallback chain,
+    // exactly like /api/preview's cache-miss path. Meter it here: the panel's
+    // "already open" cache hit is the normal case, not a guarantee, and this
+    // endpoint does not write the preview cache.
+    if (!(await takeSummaryRateLimit(env, request, item.url))) {
+      return summaryRateLimited();
+    }
+    rateLimitConsumed = true;
+    try {
+      blocks = await fetchPreviewBlocks(target, env, item.title);
+    } catch (error) {
+      const reason =
+        error instanceof PreviewUnavailableError ? error.reason : "unexpected";
+      console.warn(
+        JSON.stringify({
+          event: "summary_failed",
+          url: item.url,
+          phase: "preview",
+          reason,
+        }),
+      );
+      const status =
+        error instanceof PreviewUnavailableError &&
+        error.reason === "invalid_url"
+          ? 422
+          : error instanceof PreviewUnavailableError &&
+              error.reason === "timeout"
+            ? 504
+            : 502;
+      return summaryJson(
+        { error: "summary is not available for this article", reason },
+        status,
+      );
+    }
   }
 
   if (blocks.length === 0) {
@@ -140,36 +170,13 @@ export async function handleSummary(
     );
   }
 
-  const now = Date.now();
-  const stored = await repo.getItemSummary(item.url);
-  if (stored && isSummaryFresh(stored.createdAt, now)) {
-    return summaryResponse(
-      item.url,
-      stored.summaryMarkdown,
-      stored.model,
-      stored.createdAt,
-    );
-  }
-
-  // Only the generation path spends metered AI work; cached paths stay
-  // unrestricted like every other cached route.
+  // A cached preview still needs a token for generation; a cold-edge fetch
+  // already consumed this request's token. Cached summaries never reach here.
   if (
-    !(await takeBindingRateLimit(
-      env.SUMMARY_RATE_LIMITER,
-      rateLimitKey("summary", requestClientIp(request)),
-    ))
+    !rateLimitConsumed &&
+    !(await takeSummaryRateLimit(env, request, item.url))
   ) {
-    console.warn(
-      JSON.stringify({
-        event: "summary_rate_limited",
-        url: item.url,
-      }),
-    );
-    return summaryJson(
-      { error: "too many summary requests", reason: "rate_limited" },
-      429,
-      { "Retry-After": "60" },
-    );
+    return summaryRateLimited();
   }
 
   const prompt = buildSummaryPrompt(blocks, item.title);
@@ -270,27 +277,57 @@ export async function handleSummary(
 
 /**
  * The panel already loaded /api/preview for this URL, so its edge-cache
- * entry is normally a guaranteed hit: no upstream fetch and no duplicated
- * extraction work. On a cold edge, reuse the preview fallback chain; do not
- * write the preview cache from here.
+ * entry is normally a hit: no upstream fetch and no duplicated extraction
+ * work. A miss falls through to the same extractor/fallback chain; this
+ * handler never writes the preview cache.
  */
-async function loadPreviewBlocks(
+async function readCachedPreviewBlocks(
+  target: string,
+): Promise<PreviewBlock[] | null> {
+  const cached = await readEdgeCache(previewCacheRequest(target));
+  if (!cached) return null;
+  return cachedPreviewBlocks(cached);
+}
+
+async function fetchPreviewBlocks(
   target: string,
   env: Env,
   title: string,
 ): Promise<PreviewBlock[]> {
-  const cached = await readEdgeCache(previewCacheRequest(target));
-  if (cached) {
-    const blocks = await cachedPreviewBlocks(cached);
-    if (blocks !== null) return blocks;
-  }
-
   const fallback = createPreviewFallback(env, title);
   const preview = await fetchArticlePreview(target, {
     userAgent: loadConfig(env).userAgent,
     ...(fallback ? { fallback } : {}),
   });
   return preview.blocks;
+}
+
+async function takeSummaryRateLimit(
+  env: Env,
+  request: Request,
+  itemUrl: string,
+): Promise<boolean> {
+  const allowed = await takeBindingRateLimit(
+    env.SUMMARY_RATE_LIMITER,
+    rateLimitKey("summary", requestClientIp(request)),
+  );
+  if (!allowed) {
+    console.warn(
+      JSON.stringify({
+        event: "summary_rate_limited",
+        url: itemUrl,
+      }),
+    );
+  }
+  return allowed;
+}
+
+function summaryRateLimited(): Response {
+  return summaryJson(
+    { error: "too many summary requests", reason: "rate_limited" },
+    429,
+    { "Retry-After": "60" },
+  );
 }
 
 async function cachedPreviewBlocks(

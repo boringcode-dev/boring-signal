@@ -387,17 +387,18 @@ The Worker logs `preview_unavailable` and `preview_empty` events with the URL, r
 Flow on each click:
 
 1. `findItemByUrl` → `404` when the URL is not stored; `normalizePreviewUrl` → `422 invalid_url` when it is not public http(s).
-2. Read `preview:v11:<url>` from the Cache API — the entry `/api/preview` already wrote while the panel was loading. On a cold edge, reuse the same extractor and AI/Browser Run fallback chain, but do not write the preview cache.
-3. No text blocks → `422 no_content` without an AI call.
-4. Read `item_summaries`. A row younger than seven days returns immediately (cached paths bypass the rate limiter, like every other cached route).
-5. Consume `SUMMARY_RATE_LIMITER` (10 per 60s per IP); a rejection logs `summary_rate_limited` and returns `429` with `Retry-After: 60`.
-6. Build a bounded prompt (text blocks only, ~12k characters) and try `@cf/qwen/qwen3-30b-a3b-fp8`, then `@cf/meta/llama-3.2-3b-instruct`. The output must be 40–2,000 characters after code fences are stripped; an empty, short, overlong, or malformed response tries the fallback model.
-7. Upsert `item_summaries` (`url`, `summary_markdown`, `model`, `created_at`) and return `{ url, blocks, model, generated_at }` with `Cache-Control: no-store`.
+2. Read `item_summaries`. A row younger than seven days returns immediately, before any preview work; cached summaries bypass the rate limiter, like every other cached route.
+3. Read `preview:v11:<url>` from the Cache API — the entry `/api/preview` already wrote while the panel was loading.
+4. On a cache miss, consume `SUMMARY_RATE_LIMITER` **before** calling `fetchArticlePreview`. The cold-edge path runs the same extractor and AI/Browser Run fallback chain as `/api/preview`, but this handler does not write the preview cache; without this check an attacker could force unlimited fallback work by requesting summaries for stored articles whose previews were never opened. A rejection logs `summary_rate_limited` and returns `429` with `Retry-After: 60`.
+5. No text blocks → `422 no_content` without an AI call.
+6. If the preview came from the cache, consume `SUMMARY_RATE_LIMITER` before generation. A cold-edge fetch already consumed this request's token, so a request spends at most one.
+7. Build a bounded prompt (text blocks only, ~12k characters) and try `@cf/qwen/qwen3-30b-a3b-fp8`, then `@cf/meta/llama-3.2-3b-instruct`. The output must be 40–2,000 characters after code fences are stripped; an empty, short, overlong, or malformed response tries the fallback model.
+8. Upsert `item_summaries` (`url`, `summary_markdown`, `model`, `created_at`) and return `{ url, blocks, model, generated_at }` with `Cache-Control: no-store`.
 
 Failure modes:
 
 - `422 no_content` — the article has no readable text. The button hides itself for that article; there is no retry.
-- `429 rate_limited` — the per-IP generation limiter. Cached rows are unaffected; the client offers **Retry summary**.
+- `429 rate_limited` — the per-IP summary limiter, consumed by a cold-edge preview fetch or by generation. Fresh D1 rows are unaffected; the client offers **Retry summary**.
 - `502` (`reason: "generation_failed"`) — both models errored, returned invalid output, or the chain otherwise exhausted. No row is written. Check Workers Logs for `summary_failed` (with `model` and `error`) and `summary_invalid` (with `raw_preview`).
 - `503` (`reason: "unavailable"`, `Retry-After: 3600`) — Workers AI answered with HTTP `429` / error code `3036`: the daily neuron budget is spent. No row is written, so the next click retries. See the dashboard's Workers AI usage; `SIGNAL_AI_SUMMARIZE=false` disables the feature without a code change.
 - `504`/`502` on a cold edge — the preview fetch itself failed or timed out; see "Article preview failures" above.
@@ -497,7 +498,7 @@ Four Cloudflare Rate Limiting bindings in `wrangler.toml` protect the routes tha
 | `PREVIEW_RATE_LIMITER` (`namespace_id` 1001)     | 20 requests / 60s per key | `/api/preview` cache misses                      |
 | `PERSONALIZE_RATE_LIMITER` (`namespace_id` 1002) | 10 requests / 60s per key | `/api/personalize` cache misses                  |
 | `SEARCH_RATE_LIMITER` (`namespace_id` 1003)      | 30 requests / 60s per key | semantic/hybrid `/api/items` search cache misses |
-| `SUMMARY_RATE_LIMITER` (`namespace_id` 1004)     | 10 requests / 60s per key | `/api/summary` generation (fresh D1 rows bypass) |
+| `SUMMARY_RATE_LIMITER` (`namespace_id` 1004)     | 10 requests / 60s per key | `/api/summary` cold-edge preview fetches and generation (fresh D1 rows bypass) |
 
 The key is `<route>:<cf-connecting-ip>`; local requests without the header share `unknown`. Cache hits bypass the limiter. A rejected preview, personalize, or summary request returns `429` with `reason: "rate_limited"` and `Retry-After: 60`, and logs `preview_rate_limited`, `personalize_rate_limited`, or `summary_rate_limited`; a rejected search request instead skips the embedding call and serves the FTS/LIKE ranking, logging `search_rate_limited`, so search never fails because of the limiter. The adapter fails open if the binding throws or is absent, matching the previous Cache API limiter. `/api/state` (sync) and `/mcp` still use the Cache API limiter in `platforms/cloudflare/src/rateLimit.ts` because they only touch D1.
 

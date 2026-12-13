@@ -265,7 +265,7 @@ Bindings configured in `platforms/cloudflare/wrangler.toml`:
 - `BROWSER` — Browser Run binding for the JavaScript-rendered preview fallback
 - `PREVIEW_RATE_LIMITER` — Cloudflare Rate Limiting binding for preview cache misses (20 per 60s per IP)
 - `PERSONALIZE_RATE_LIMITER` — Cloudflare Rate Limiting binding for personalization cache misses (10 per 60s per IP)
-- `SUMMARY_RATE_LIMITER` — Cloudflare Rate Limiting binding for preview summary generation only (10 per 60s per IP; D1 cache hits bypass it)
+- `SUMMARY_RATE_LIMITER` — Cloudflare Rate Limiting binding for summary work that can spend AI/Browser Run quota (10 per 60s per IP; covers cold-edge preview fetches and generation, while fresh D1 summaries bypass it)
 
 Runtime configuration:
 
@@ -357,7 +357,7 @@ Generates or returns a one-line TL;DR plus bullets for an article already stored
 
 - `url` — required; must exactly match the URL of an item currently stored in D1 (same guard as `/api/preview`)
 
-The handler reuses the `/api/preview` edge-cache entry for the article text, so an already-open preview costs no upstream fetch and the endpoint never accepts article text from the client. A fresh row in `item_summaries` (younger than seven days) is returned without an AI call; a stale row is regenerated in place. Generation uses `@cf/qwen/qwen3-30b-a3b-fp8` with `@cf/meta/llama-3.2-3b-instruct` as fallback and is limited to 10 per minute per IP. Returns `404` for unknown URLs, `422` when the article is not previewable or has no readable text, `429` with `Retry-After: 60` when the limiter blocks generation, `502` when both models fail, and `503` with `Retry-After: 3600` when the daily Workers AI budget is exhausted (no row is written, so the next click retries).
+A fresh row in `item_summaries` (younger than seven days) is returned before any preview work. Otherwise the handler reuses the `/api/preview` edge-cache entry for the article text, so an already-open preview costs no upstream fetch; the endpoint never accepts article text from the client. A cold-edge preview fetch (which can run the same AI Markdown/Browser Run fallback chain) and generation each consume the 10-per-minute-per-IP limiter, but one request consumes at most one token. A stale row is regenerated in place. Generation uses `@cf/qwen/qwen3-30b-a3b-fp8` with `@cf/meta/llama-3.2-3b-instruct` as fallback. Returns `404` for unknown URLs, `422` when the article is not previewable or has no readable text, `429` with `Retry-After: 60` when the limiter blocks a cold-edge fetch or generation, `502` when both models fail, and `503` with `Retry-After: 3600` when the daily Workers AI budget is exhausted (no row is written, so the next click retries).
 
 The response is `{ url, blocks, model, generated_at }`; `blocks` uses the same `PreviewBlock` shape as `/api/preview`, so the client renders it with the existing block renderer. Responses are `Cache-Control: no-store` — D1 is the cache.
 

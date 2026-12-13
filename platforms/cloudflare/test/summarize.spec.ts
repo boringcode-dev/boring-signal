@@ -197,6 +197,79 @@ describe("GET /api/summary", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  it("returns a fresh D1 summary before loading the preview", async () => {
+    const fresh = new Date(Date.now() - 60_000).toISOString();
+    insertSummary(db, ARTICLE_URL, STORED_SUMMARY, "stored-model", fresh);
+    vi.stubGlobal("caches", {
+      default: { match: vi.fn(async () => null), put: vi.fn(async () => {}) },
+    });
+    const upstream = vi.fn(async () => {
+      throw new Error("upstream should not be called");
+    });
+    vi.stubGlobal("fetch", upstream);
+    const run = vi.fn(async () => ({ response: STORED_SUMMARY }));
+
+    const response = await worker.fetch(
+      summaryRequest(ARTICLE_URL),
+      makeEnv(asD1(db), { run }),
+      ctx,
+    );
+
+    expect(response.status).toBe(200);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("rate-limits a cold-edge preview fetch before the upstream request", async () => {
+    vi.stubGlobal("caches", {
+      default: { match: vi.fn(async () => null), put: vi.fn(async () => {}) },
+    });
+    const upstream = vi.fn(async () => {
+      throw new Error("upstream should not be called");
+    });
+    vi.stubGlobal("fetch", upstream);
+    const run = vi.fn(async () => ({ response: STORED_SUMMARY }));
+
+    const response = await worker.fetch(
+      summaryRequest(ARTICLE_URL),
+      makeEnv(asD1(db), {
+        run,
+        limit: async () => ({ success: false }),
+      }),
+      ctx,
+    );
+
+    expect(response.status).toBe(429);
+    expect(upstream).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("consumes one generation token on a cold-edge summary", async () => {
+    vi.stubGlobal("caches", {
+      default: { match: vi.fn(async () => null), put: vi.fn(async () => {}) },
+    });
+    const upstream = vi.fn(
+      async () =>
+        new Response(
+          `<html><body><article><p>${"A long readable article paragraph. ".repeat(10)}</p></article></body></html>`,
+          { headers: { "Content-Type": "text/html" } },
+        ),
+    );
+    vi.stubGlobal("fetch", upstream);
+    const limit = vi.fn(async () => ({ success: true }));
+    const run = vi.fn(async () => ({ response: STORED_SUMMARY }));
+
+    const response = await worker.fetch(
+      summaryRequest(ARTICLE_URL),
+      makeEnv(asD1(db), { run, limit }),
+      ctx,
+    );
+
+    expect(response.status).toBe(200);
+    expect(limit).toHaveBeenCalledTimes(1);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
   it("regenerates and updates a stale row", async () => {
     const stale = new Date("2026-01-01T00:00:00.000Z").toISOString();
     insertSummary(db, ARTICLE_URL, "Old summary.", "stored-model", stale);
