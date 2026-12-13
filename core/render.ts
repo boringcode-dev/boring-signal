@@ -109,6 +109,15 @@ function notificationsIcon(className: string): string {
             </svg>`;
 }
 
+/** Sparkle glyph shared by the preview Summarize button and its section
+ * label. */
+function summarizeIcon(className: string): string {
+  return `<svg class="${className}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">
+                <path d="M11 3.8l1.5 4.1 4.1 1.5-4.1 1.5L11 15l-1.5-4.1L5.4 9.4l4.1-1.5L11 3.8Z"/>
+                <path d="M17.8 13.8l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4Z"/>
+              </svg>`;
+}
+
 export function sourceIconPath(source: string): string {
   switch (source) {
     case "hackernews":
@@ -1096,10 +1105,7 @@ export function renderIndexPage(data: PageData): string {
               </svg>
             </button>
             ${data.summarizeEnabled ? `<button class="icon-button preview-panel-summarize" type="button" data-preview-summarize aria-label="Summarize article" title="Summarize article">
-              <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">
-                <path d="M11 3.8l1.5 4.1 4.1 1.5-4.1 1.5L11 15l-1.5-4.1L5.4 9.4l4.1-1.5L11 3.8Z"/>
-                <path d="M17.8 13.8l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4Z"/>
-              </svg>
+              ${summarizeIcon("theme-icon")}
             </button>` : ""}
             <button class="icon-button preview-panel-overflow" type="button" data-preview-overflow aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="preview-actions-dialog">
               <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -1189,7 +1195,7 @@ export function renderIndexPage(data: PageData): string {
           <p class="preview-panel-reading-meta is-hidden" data-preview-reading-meta></p>
           <p class="preview-panel-status" data-preview-status>Select an article to preview it here.</p>
           ${data.summarizeEnabled ? `<section class="preview-summary is-hidden" data-preview-summary aria-label="AI summary">
-            <p class="preview-summary-label">AI summary</p>
+            <p class="preview-summary-label">${summarizeIcon("preview-summary-icon")}<span>AI summary</span></p>
             <div class="preview-summary-content" data-preview-summary-content></div>
           </section>` : ""}
           <div class="preview-panel-content" data-preview-content></div>

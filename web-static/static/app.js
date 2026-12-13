@@ -678,6 +678,16 @@
       <span class="skeleton-line skeleton-line--preview-body-short"></span>
     </div>`;
 
+  const previewSummarySkeletonMarkup = `
+    <div class="preview-summary-skeleton" data-preview-summary-skeleton aria-hidden="true">
+      <span class="skeleton-line skeleton-line--preview-body"></span>
+      <span class="skeleton-line skeleton-line--preview-body-short"></span>
+      <span class="skeleton-line skeleton-line--preview-body skeleton-line--summary-bullet"></span>
+      <span class="skeleton-line skeleton-line--preview-body skeleton-line--summary-bullet skeleton-line--summary-bullet-short"></span>
+      <span class="skeleton-line skeleton-line--preview-body skeleton-line--summary-bullet"></span>
+      <span class="skeleton-line skeleton-line--preview-body skeleton-line--summary-bullet skeleton-line--summary-bullet-short"></span>
+    </div>`;
+
   const browserLocales =
     Array.isArray(navigator.languages) && navigator.languages.length > 0
       ? navigator.languages
@@ -3572,11 +3582,17 @@
     previewSummaryContent.appendChild(paragraph);
   }
 
+  function showPreviewSummarySkeleton() {
+    if (!previewSummaryContent) return;
+    previewSummaryContent.innerHTML = trustedHtml(previewSummarySkeletonMarkup);
+  }
+
   function resetPreviewSummary() {
     previewSummaryRequestId += 1;
     previewSummaryAbortController?.abort();
     previewSummaryAbortController = null;
     previewSummary?.classList.add("is-hidden");
+    previewSummary?.removeAttribute("aria-busy");
     previewSummaryContent?.replaceChildren();
     if (previewSummarizeButton) {
       previewSummarizeButton.disabled = false;
@@ -3614,7 +3630,8 @@
     previewSummaryAbortController = controller;
     setPreviewSummarizeButtonState("loading");
     previewSummary?.classList.remove("is-hidden");
-    setPreviewSummaryMessage("Summarizing…");
+    previewSummary?.setAttribute("aria-busy", "true");
+    showPreviewSummarySkeleton();
 
     try {
       const response = await fetch(
@@ -3631,6 +3648,7 @@
         if (blocks.length === 0) throw new Error("summary has no blocks");
         await renderPreviewBlocks(blocks, previewSummaryContent);
         if (requestId !== previewSummaryRequestId) return;
+        previewSummary?.removeAttribute("aria-busy");
         setPreviewSummarizeButtonState("idle");
         return;
       }
@@ -3639,6 +3657,7 @@
         // hide the button for this article rather than offering a retry.
         previewSummaryRequestId += 1;
         previewSummary?.classList.add("is-hidden");
+        previewSummary?.removeAttribute("aria-busy");
         previewSummaryContent?.replaceChildren();
         previewSummarizeButton.classList.add("is-hidden");
         previewSummarizeButton.disabled = false;
@@ -3652,6 +3671,7 @@
       ) {
         return;
       }
+      previewSummary?.removeAttribute("aria-busy");
       setPreviewSummarizeButtonState("retry");
       setPreviewSummaryMessage(
         "Summary is temporarily unavailable. Try again.",
