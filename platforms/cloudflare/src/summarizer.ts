@@ -40,22 +40,12 @@ interface SummaryModel {
   call: (ai: Ai, prompt: string) => Promise<string>;
 }
 
-// Primary, then fallback. Both are small instruction-tuned models: a
-// weekly-regenerating per-article summary does not justify the 70B model's
-// ~6x cost. The catalog page can lag the live deprecation state, so a model
-// id is only trustworthy once the binding has answered it - the fallback is
-// also the proven 3B model this codebase already uses for digests.
+// The design's qwen3-30b-a3b primary was exercised against the live binding
+// on 2026-12-13 and returned error 5028 (deprecated 2026-11-20), so the
+// proven 3B model this codebase already uses for digests is primary. The
+// catalog page can lag the runtime: exercise any replacement id against the
+// binding before relying on it.
 const MODEL_CHAIN: SummaryModel[] = [
-  {
-    id: "@cf/qwen/qwen3-30b-a3b-fp8",
-    call: (ai, prompt) =>
-      ai
-        .run("@cf/qwen/qwen3-30b-a3b-fp8", {
-          messages: [{ role: "user", content: prompt }],
-          max_tokens: MAX_OUTPUT_TOKENS,
-        })
-        .then(responseText),
-  },
   {
     id: "@cf/meta/llama-3.2-3b-instruct",
     call: (ai, prompt) =>

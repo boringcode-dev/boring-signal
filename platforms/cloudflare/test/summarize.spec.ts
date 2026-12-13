@@ -283,11 +283,11 @@ describe("GET /api/summary", () => {
 
     expect(response.status).toBe(200);
     const payload = (await response.json()) as { model: string };
-    expect(payload.model).toBe("@cf/qwen/qwen3-30b-a3b-fp8");
+    expect(payload.model).toBe("@cf/meta/llama-3.2-3b-instruct");
     expect(run).toHaveBeenCalledTimes(1);
     const row = summaryRow(db, ARTICLE_URL);
     expect(row?.summary_markdown).toBe(STORED_SUMMARY);
-    expect(row?.model).toBe("@cf/qwen/qwen3-30b-a3b-fp8");
+    expect(row?.model).toBe("@cf/meta/llama-3.2-3b-instruct");
     expect(row?.created_at).not.toBe(stale);
   });
 
@@ -309,7 +309,7 @@ describe("GET /api/summary", () => {
     expect(summaryRow(db, ARTICLE_URL)).toBeUndefined();
   });
 
-  it("returns 502 when both models fail and writes no row", async () => {
+  it("returns 502 when the model fails and writes no row", async () => {
     const run = vi.fn(async () => {
       throw new Error("model unavailable");
     });
@@ -321,7 +321,7 @@ describe("GET /api/summary", () => {
     );
 
     expect(response.status).toBe(502);
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(1);
     expect(summaryRow(db, ARTICLE_URL)).toBeUndefined();
   });
 
