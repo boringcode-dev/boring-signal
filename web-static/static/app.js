@@ -238,6 +238,13 @@
   );
   const previewStatus = document.querySelector("[data-preview-status]");
   const previewContent = document.querySelector("[data-preview-content]");
+  const previewSummary = document.querySelector("[data-preview-summary]");
+  const previewSummaryContent = document.querySelector(
+    "[data-preview-summary-content]",
+  );
+  const previewSummarizeButton = document.querySelector(
+    "[data-preview-summarize]",
+  );
   const previewRelated = document.querySelector("[data-preview-related]");
   const previewRelatedList = document.querySelector(
     "[data-preview-related-list]",
@@ -3618,10 +3625,114 @@
     return previewDiagramsPromise;
   }
 
-  function renderPreviewBlocks(blocks) {
+  function renderPreviewBlocks(blocks, target = previewContent) {
     return loadPreviewDiagrams().then((diagrams) => {
-      diagrams.renderPreviewBlocks(blocks);
+      diagrams.renderPreviewBlocks(blocks, target);
     });
+  }
+
+  // One-click AI summary. The server caches each article's summary in D1 for
+  // seven days, so a repeat click returns without an AI call; the button
+  // simply requests the rendered blocks and reuses the same block renderer
+  // as the article body.
+  let previewSummaryRequestId = 0;
+  let previewSummaryAbortController = null;
+
+  function setPreviewSummaryMessage(message) {
+    if (!previewSummaryContent) return;
+    previewSummaryContent.replaceChildren();
+    if (!message) return;
+    const paragraph = document.createElement("p");
+    paragraph.className = "preview-summary-message";
+    paragraph.textContent = message;
+    previewSummaryContent.appendChild(paragraph);
+  }
+
+  function resetPreviewSummary() {
+    previewSummaryRequestId += 1;
+    previewSummaryAbortController?.abort();
+    previewSummaryAbortController = null;
+    previewSummary?.classList.add("is-hidden");
+    previewSummaryContent?.replaceChildren();
+    if (previewSummarizeButton) {
+      previewSummarizeButton.disabled = false;
+      previewSummarizeButton.classList.remove(
+        "is-hidden",
+        "is-loading",
+        "is-retry",
+      );
+      previewSummarizeButton.setAttribute("aria-label", "Summarize article");
+      previewSummarizeButton.setAttribute("title", "Summarize article");
+    }
+  }
+
+  function setPreviewSummarizeButtonState(state) {
+    if (!previewSummarizeButton) return;
+    previewSummarizeButton.classList.toggle("is-loading", state === "loading");
+    previewSummarizeButton.classList.toggle("is-retry", state === "retry");
+    previewSummarizeButton.disabled = state === "loading";
+    const label =
+      state === "loading"
+        ? "Summarizing…"
+        : state === "retry"
+          ? "Retry summary"
+          : "Summarize article";
+    previewSummarizeButton.setAttribute("aria-label", label);
+    previewSummarizeButton.setAttribute("title", label);
+  }
+
+  async function summarizeCurrentPreview() {
+    if (!currentPreviewItem || !previewSummarizeButton) return;
+    const itemUrl = currentPreviewItem.url;
+    const requestId = ++previewSummaryRequestId;
+    previewSummaryAbortController?.abort();
+    const controller = new AbortController();
+    previewSummaryAbortController = controller;
+    setPreviewSummarizeButtonState("loading");
+    previewSummary?.classList.remove("is-hidden");
+    setPreviewSummaryMessage("Summarizing…");
+
+    try {
+      const response = await fetch(
+        `/api/summary?url=${encodeURIComponent(itemUrl)}`,
+        {
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        },
+      );
+      if (requestId !== previewSummaryRequestId) return;
+      if (response.ok) {
+        const payload = await response.json();
+        const blocks = Array.isArray(payload?.blocks) ? payload.blocks : [];
+        if (blocks.length === 0) throw new Error("summary has no blocks");
+        await renderPreviewBlocks(blocks, previewSummaryContent);
+        if (requestId !== previewSummaryRequestId) return;
+        setPreviewSummarizeButtonState("idle");
+        return;
+      }
+      if (response.status === 404 || response.status === 422) {
+        // Not summarizeable (unknown, non-previewable, or no readable text):
+        // hide the button for this article rather than offering a retry.
+        previewSummaryRequestId += 1;
+        previewSummary?.classList.add("is-hidden");
+        previewSummaryContent?.replaceChildren();
+        previewSummarizeButton.classList.add("is-hidden");
+        previewSummarizeButton.disabled = false;
+        return;
+      }
+      throw new Error(`summary failed: ${response.status}`);
+    } catch (error) {
+      if (
+        error?.name === "AbortError" ||
+        requestId !== previewSummaryRequestId
+      ) {
+        return;
+      }
+      setPreviewSummarizeButtonState("retry");
+      setPreviewSummaryMessage(
+        "Summary is temporarily unavailable. Try again.",
+      );
+    }
   }
 
   function rerenderMermaidDiagrams() {
@@ -4176,6 +4287,7 @@
     currentPreviewPayload = null;
     previewDiagrams?.reset();
     previewContent?.replaceChildren();
+    resetPreviewSummary();
     relatedAbortController?.abort();
     relatedAbortController = null;
     clearPreviewRelated();
@@ -4371,6 +4483,7 @@
     currentPreviewPayload = null;
     previewDiagrams?.reset();
     previewContent?.replaceChildren();
+    resetPreviewSummary();
     setPreviewStatus("Loading preview…", { visuallyHidden: true });
     previewScroll?.scrollTo({ top: 0 });
     resetPreviewChrome();
@@ -4507,6 +4620,12 @@
       "click",
       toggleCurrentPreviewBookmark,
     );
+  }
+
+  if (previewSummarizeButton) {
+    previewSummarizeButton.addEventListener("click", () => {
+      void summarizeCurrentPreview();
+    });
   }
 
   if (previewMenuShareButton) {

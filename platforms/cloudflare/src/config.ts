@@ -98,3 +98,10 @@ export function loadConfig(env: Env): Config {
 export function digestEnabled(env: Env): boolean {
   return (env.SIGNAL_AI_DIGEST ?? "true").trim().toLowerCase() !== "false";
 }
+
+/** `SIGNAL_AI_SUMMARIZE=false` disables the preview panel's one-click
+ * summary: `GET /api/summary` returns 404 and the button is not rendered.
+ * Enabled by default, matching the other SIGNAL_AI_* flags. */
+export function summarizeEnabled(env: Env): boolean {
+  return (env.SIGNAL_AI_SUMMARIZE ?? "true").trim().toLowerCase() !== "false";
+}

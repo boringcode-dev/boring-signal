@@ -74,6 +74,9 @@ export interface PageData {
   /** Present when the notifications feature is enabled; renders the header
    * bell and its dropdown. */
   notificationsHref?: string;
+  /** Present when the AI summarizer is enabled; renders the preview panel's
+   * Summarize button and its output section. */
+  summarizeEnabled?: boolean;
 }
 
 export function escapeHtml(value: unknown): string {
@@ -1096,6 +1099,12 @@ export function renderIndexPage(data: PageData): string {
                 <path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="currentColor"/>
               </svg>
             </button>
+            ${data.summarizeEnabled ? `<button class="icon-button preview-panel-summarize" type="button" data-preview-summarize aria-label="Summarize article" title="Summarize article">
+              <svg class="theme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">
+                <path d="M11 3.8l1.5 4.1 4.1 1.5-4.1 1.5L11 15l-1.5-4.1L5.4 9.4l4.1-1.5L11 3.8Z"/>
+                <path d="M17.8 13.8l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4Z"/>
+              </svg>
+            </button>` : ""}
             <button class="icon-button preview-panel-overflow" type="button" data-preview-overflow aria-label="More article actions" title="More article actions" aria-haspopup="dialog" aria-expanded="false" aria-controls="preview-actions-dialog">
               <svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="5" cy="12" r="1.6" fill="currentColor"/>
@@ -1183,6 +1192,10 @@ export function renderIndexPage(data: PageData): string {
           <p class="preview-panel-byline is-hidden" data-preview-byline></p>
           <p class="preview-panel-reading-meta is-hidden" data-preview-reading-meta></p>
           <p class="preview-panel-status" data-preview-status>Select an article to preview it here.</p>
+          ${data.summarizeEnabled ? `<section class="preview-summary is-hidden" data-preview-summary aria-label="AI summary">
+            <p class="preview-summary-label">AI summary</p>
+            <div class="preview-summary-content" data-preview-summary-content></div>
+          </section>` : ""}
           <div class="preview-panel-content" data-preview-content></div>
           <section class="preview-related is-hidden" data-preview-related aria-labelledby="preview-related-title">
             <h3 class="preview-related-title" id="preview-related-title">Related reading</h3>

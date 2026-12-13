@@ -1,0 +1,379 @@
+// One-click AI summary for the preview side panel. The only accepted input
+// is a URL that exactly matches a stored feed item, so this is never an open
+// proxy. Article text comes from the preview edge cache (a guaranteed hit
+// while the panel is open) or, on a cold edge, the same extractor and
+// fallback chain /api/preview uses. This handler never writes the preview
+// cache - preview owns its TTL policy.
+//
+// The summary itself is cached in D1 for seven days, so repeat clicks and
+// repeat visitors never reach Workers AI. The rate limiter is consumed only
+// when generation will actually run.
+
+import {
+  PreviewUnavailableError,
+  fetchArticlePreview,
+  normalizePreviewUrl,
+  type PreviewBlock,
+} from "../../../core/preview.ts";
+import { markdownToPreviewBlocks } from "../../../core/previewMarkdown.ts";
+import {
+  buildSummaryPrompt,
+  isSummaryFresh,
+  parseSummaryResponse,
+  type StoredSummary,
+} from "../../../core/summarize.ts";
+import { loadConfig } from "./config.ts";
+import { previewCacheRequest, readEdgeCache } from "./edgeCache.ts";
+import type { Env } from "./env.d.ts";
+import { createPreviewFallback } from "./previewFallbackChain.ts";
+import { rateLimitKey, takeBindingRateLimit } from "./rateLimitBinding.ts";
+import { requestClientIp } from "./rateLimit.ts";
+import type { D1Repository } from "./repository.ts";
+
+const MAX_OUTPUT_TOKENS = 512;
+const NO_STORE = "no-store";
+
+interface SummaryModel {
+  id: string;
+  call: (ai: Ai, prompt: string) => Promise<string>;
+}
+
+// Primary, then fallback. Both are small instruction-tuned models: a
+// weekly-regenerating per-article summary does not justify the 70B model's
+// ~6x cost. The catalog page can lag the live deprecation state, so a model
+// id is only trustworthy once the binding has answered it - the fallback is
+// also the proven 3B model this codebase already uses for digests.
+const MODEL_CHAIN: SummaryModel[] = [
+  {
+    id: "@cf/qwen/qwen3-30b-a3b-fp8",
+    call: (ai, prompt) =>
+      ai
+        .run("@cf/qwen/qwen3-30b-a3b-fp8", {
+          messages: [{ role: "user", content: prompt }],
+          max_tokens: MAX_OUTPUT_TOKENS,
+        })
+        .then(responseText),
+  },
+  {
+    id: "@cf/meta/llama-3.2-3b-instruct",
+    call: (ai, prompt) =>
+      ai
+        .run("@cf/meta/llama-3.2-3b-instruct", {
+          messages: [{ role: "user", content: prompt }],
+          max_tokens: MAX_OUTPUT_TOKENS,
+        })
+        .then(responseText),
+  },
+];
+
+export async function handleSummary(
+  url: URL,
+  env: Env,
+  repo: D1Repository,
+  request: Request,
+): Promise<Response> {
+  const requestedUrl = (url.searchParams.get("url") ?? "").trim();
+  if (requestedUrl === "") {
+    return summaryJson({ error: "url is required" }, 400);
+  }
+
+  // Same guard as /api/preview: only URLs that are currently stored feed
+  // items can be summarized. No client-supplied text is ever accepted.
+  const item = await repo.findItemByUrl(requestedUrl);
+  if (!item) {
+    return summaryJson({ error: "unknown article" }, 404);
+  }
+
+  const target = normalizePreviewUrl(item.url);
+  if (!target) {
+    return summaryJson(
+      {
+        error: "summary is not available for this article",
+        reason: "invalid_url",
+      },
+      422,
+    );
+  }
+
+  let blocks: PreviewBlock[];
+  try {
+    blocks = await loadPreviewBlocks(target, env, item.title);
+  } catch (error) {
+    const reason =
+      error instanceof PreviewUnavailableError ? error.reason : "unexpected";
+    console.warn(
+      JSON.stringify({
+        event: "summary_failed",
+        url: item.url,
+        phase: "preview",
+        reason,
+      }),
+    );
+    const status =
+      error instanceof PreviewUnavailableError &&
+      error.reason === "invalid_url"
+        ? 422
+        : error instanceof PreviewUnavailableError &&
+            error.reason === "timeout"
+          ? 504
+          : 502;
+    return summaryJson(
+      { error: "summary is not available for this article", reason },
+      status,
+    );
+  }
+
+  if (blocks.length === 0) {
+    console.warn(
+      JSON.stringify({
+        event: "summary_invalid",
+        url: item.url,
+        reason: "no_content",
+      }),
+    );
+    return summaryJson(
+      {
+        error: "summary is not available for this article",
+        reason: "no_content",
+      },
+      422,
+    );
+  }
+
+  const now = Date.now();
+  const stored = await repo.getItemSummary(item.url);
+  if (stored && isSummaryFresh(stored.createdAt, now)) {
+    return summaryResponse(
+      item.url,
+      stored.summaryMarkdown,
+      stored.model,
+      stored.createdAt,
+    );
+  }
+
+  // Only the generation path spends metered AI work; cached paths stay
+  // unrestricted like every other cached route.
+  if (
+    !(await takeBindingRateLimit(
+      env.SUMMARY_RATE_LIMITER,
+      rateLimitKey("summary", requestClientIp(request)),
+    ))
+  ) {
+    console.warn(
+      JSON.stringify({
+        event: "summary_rate_limited",
+        url: item.url,
+      }),
+    );
+    return summaryJson(
+      { error: "too many summary requests", reason: "rate_limited" },
+      429,
+      { "Retry-After": "60" },
+    );
+  }
+
+  const prompt = buildSummaryPrompt(blocks, item.title);
+  for (const model of MODEL_CHAIN) {
+    let raw: string;
+    try {
+      raw = await model.call(env.AI, prompt);
+    } catch (error) {
+      if (isBudgetExhausted(error)) {
+        console.warn(
+          JSON.stringify({
+            event: "summary_failed",
+            url: item.url,
+            model: model.id,
+            reason: "budget_exhausted",
+          }),
+        );
+        return summaryJson(
+          {
+            error: "AI summary budget exhausted",
+            reason: "unavailable",
+          },
+          503,
+          { "Retry-After": "3600" },
+        );
+      }
+      console.warn(
+        JSON.stringify({
+          event: "summary_failed",
+          url: item.url,
+          model: model.id,
+          error: errorMessage(error),
+        }),
+      );
+      continue;
+    }
+
+    const summaryMarkdown = parseSummaryResponse(raw);
+    if (!summaryMarkdown) {
+      console.warn(
+        JSON.stringify({
+          event: "summary_invalid",
+          url: item.url,
+          model: model.id,
+          raw_preview: raw.slice(0, 300),
+        }),
+      );
+      continue;
+    }
+
+    const generatedAt = new Date().toISOString();
+    const record: StoredSummary = {
+      url: item.url,
+      summaryMarkdown,
+      model: model.id,
+      createdAt: generatedAt,
+    };
+    try {
+      await repo.upsertItemSummary(record);
+    } catch (error) {
+      // The reader still gets the summary; the next click regenerates it.
+      console.warn(
+        JSON.stringify({
+          event: "summary_failed",
+          url: item.url,
+          model: model.id,
+          reason: "save_failed",
+          error: errorMessage(error),
+        }),
+      );
+    }
+    console.log(
+      JSON.stringify({
+        event: "summary_generated",
+        url: item.url,
+        model: model.id,
+        chars: summaryMarkdown.length,
+      }),
+    );
+    return summaryResponse(item.url, summaryMarkdown, model.id, generatedAt);
+  }
+
+  console.warn(
+    JSON.stringify({
+      event: "summary_failed",
+      url: item.url,
+      reason: "chain_exhausted",
+    }),
+  );
+  return summaryJson(
+    {
+      error: "summary is not available for this article",
+      reason: "generation_failed",
+    },
+    502,
+  );
+}
+
+/**
+ * The panel already loaded /api/preview for this URL, so its edge-cache
+ * entry is normally a guaranteed hit: no upstream fetch and no duplicated
+ * extraction work. On a cold edge, reuse the preview fallback chain; do not
+ * write the preview cache from here.
+ */
+async function loadPreviewBlocks(
+  target: string,
+  env: Env,
+  title: string,
+): Promise<PreviewBlock[]> {
+  const cached = await readEdgeCache(previewCacheRequest(target));
+  if (cached) {
+    const blocks = await cachedPreviewBlocks(cached);
+    if (blocks !== null) return blocks;
+  }
+
+  const fallback = createPreviewFallback(env, title);
+  const preview = await fetchArticlePreview(target, {
+    userAgent: loadConfig(env).userAgent,
+    ...(fallback ? { fallback } : {}),
+  });
+  return preview.blocks;
+}
+
+async function cachedPreviewBlocks(
+  response: Response,
+): Promise<PreviewBlock[] | null> {
+  try {
+    const payload = (await response.json()) as { blocks?: unknown };
+    if (!Array.isArray(payload.blocks)) return null;
+    return payload.blocks as PreviewBlock[];
+  } catch {
+    return null;
+  }
+}
+
+function summaryResponse(
+  itemUrl: string,
+  summaryMarkdown: string,
+  model: string,
+  generatedAt: string,
+): Response {
+  return Response.json(
+    {
+      url: itemUrl,
+      blocks: markdownToPreviewBlocks(summaryMarkdown, { pageUrl: itemUrl }),
+      model,
+      generated_at: generatedAt,
+    },
+    { headers: { "Cache-Control": NO_STORE } },
+  );
+}
+
+function summaryJson(
+  payload: unknown,
+  status: number,
+  headers: Record<string, string> = {},
+): Response {
+  return Response.json(payload, {
+    status,
+    headers: { "Cache-Control": NO_STORE, ...headers },
+  });
+}
+
+/** Workers AI reports a depleted daily neuron budget as HTTP 429 with error
+ * code 3036. That is distinct from a model being unavailable (502): the next
+ * click should retry, and no D1 row is written. */
+function isBudgetExhausted(error: unknown): boolean {
+  if (error && typeof error === "object") {
+    const record = error as Record<string, unknown>;
+    if (
+      record.status === 429 ||
+      record.code === 3036 ||
+      record.code === "3036"
+    ) {
+      return true;
+    }
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /\b3036\b/.test(message) || /neuron/i.test(message);
+}
+
+function responseText(result: unknown): string {
+  if (typeof result === "string") return result;
+  if (!result || typeof result !== "object") return "";
+  // Chat-completion shape used by most Workers AI text-generation models.
+  if ("response" in result) {
+    const response = (result as { response?: unknown }).response;
+    if (typeof response === "string") return response;
+  }
+  // OpenAI-compatible shape some models return instead.
+  const choices = (result as { choices?: unknown }).choices;
+  if (Array.isArray(choices) && choices.length > 0) {
+    const choice = choices[0] as {
+      message?: { content?: unknown };
+      text?: unknown;
+    };
+    if (typeof choice.message?.content === "string") {
+      return choice.message.content;
+    }
+    if (typeof choice.text === "string") return choice.text;
+  }
+  return "";
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

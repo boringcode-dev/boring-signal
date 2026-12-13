@@ -14,6 +14,7 @@ function renderPage(
   sourceFilters: SourceFilterView[] = [],
   hasNext = false,
   errors: ErrorView[] = [],
+  summarizeEnabled?: boolean,
 ): string {
   return renderIndexPage({
     cards,
@@ -36,6 +37,7 @@ function renderPage(
     appScriptUrl: "/static/app.js",
     nonce: "test-nonce",
     ...(notificationsHref ? { notificationsHref } : {}),
+    ...(summarizeEnabled ? { summarizeEnabled } : {}),
   });
 }
 
@@ -53,6 +55,19 @@ describe("renderIndexPage", () => {
     expect(html).toContain('class="preview-related is-hidden"');
     expect(html).toContain("data-preview-related");
     expect(html).toContain("data-preview-related-list");
+  });
+
+  it("renders the summarize button and summary section when enabled", () => {
+    const html = renderPage([], undefined, [], false, [], true);
+    expect(html).toContain("data-preview-summarize");
+    expect(html).toContain("data-preview-summary");
+    expect(html).toContain("data-preview-summary-content");
+  });
+
+  it("omits the summarize controls when the feature is disabled", () => {
+    const html = renderPage();
+    expect(html).not.toContain("data-preview-summarize");
+    expect(html).not.toContain("data-preview-summary");
   });
 
   it("renders an in-app keyboard shortcuts dialog", () => {

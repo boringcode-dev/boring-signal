@@ -10,6 +10,7 @@ describe("buildLlmsTxt", () => {
   it("documents endpoints on the serving origin", () => {
     expect(text).toContain("https://signal.example/api/items");
     expect(text).toContain("https://signal.example/api/notifications");
+    expect(text).toContain("https://signal.example/api/summary");
     expect(text).toContain("https://signal.example/feed.xml");
     expect(text).toContain("https://signal.example/feed.atom");
     expect(text).toContain("https://signal.example/feed.json");
@@ -27,6 +28,7 @@ describe("buildLlmsTxt", () => {
     expect(text).toContain("get_item");
     expect(text).toContain("list_sources");
     expect(text).toContain("60 requests per minute");
+    expect(text).toContain("10 generation requests per minute");
     expect(text).toContain("2026-07-28");
   });
 
