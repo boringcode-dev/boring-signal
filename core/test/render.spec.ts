@@ -309,7 +309,7 @@ describe("renderIndexPage", () => {
     );
   });
 
-  it("renders offline badges and download actions hidden by default", () => {
+  it("omits offline availability badges but keeps download actions", () => {
     const card: CardView = {
       source: "github",
       index: 1,
@@ -321,14 +321,9 @@ describe("renderIndexPage", () => {
       duplicates: [],
     };
     const html = renderPage([card]);
-    expect(html).toContain(
-      '<button class="item-action item-offline-badge is-hidden" type="button" data-offline-badge aria-label="Available offline"',
-    );
-    expect(html).toContain(
-      '<button class="icon-button preview-offline-badge is-hidden" type="button" data-preview-offline-badge aria-label="Available offline"',
-    );
-    expect(html).toContain('id="offline-available-tooltip"');
-    expect(html).toContain('role="tooltip"');
+    expect(html).not.toContain("data-offline-badge");
+    expect(html).not.toContain("data-preview-offline-badge");
+    expect(html).not.toContain("offline-available-tooltip");
     expect(html).toContain("data-card-menu-download");
     expect(html).toContain("data-preview-menu-download");
   });

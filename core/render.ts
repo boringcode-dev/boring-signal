@@ -11,9 +11,6 @@ import type {
   ErrorView,
 } from "./domain.ts";
 
-// Download tray plus a check: the article is saved and archived for offline.
-const offlineBadgeIcon = `<svg class="theme-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 18.2h15" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8"/><path d="M8.3 11.4l2.6 2.6 4.8-5.1" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></svg>`;
-
 export interface SourceFilterView {
   key: string;
   label: string;
@@ -395,7 +392,7 @@ function renderCard(card: CardView): string {
             <span class="item-index">${card.index}.</span>
             <a href="${escapeHtml(card.url)}" target="_blank" rel="noreferrer">${escapeHtml(card.title)}</a>
           </h2>${briefBlock}
-          <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeHtml(card.source)}" src="${escapeHtml(sourceIconPath(card.source))}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(card.host)}</span>${momentumBadge}${clusterToggle}<span class="item-actions"><button class="item-action item-offline-badge is-hidden" type="button" data-offline-badge aria-label="Available offline" aria-describedby="offline-available-tooltip" title="Available offline">${offlineBadgeIcon}</button><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false"><svg class="bookmark-icon bookmark-icon--outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="bookmark-icon bookmark-icon--filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="currentColor"/></svg></button>${moreAction}</span></p>${clusterPanel}
+          <p class="item-host"><img class="source-icon-image source-icon-image--host source-icon-image--${escapeHtml(card.source)}" src="${escapeHtml(sourceIconPath(card.source))}" alt="" aria-hidden="true" /><span class="item-host-text">${escapeHtml(card.host)}</span>${momentumBadge}${clusterToggle}<span class="item-actions"><button class="item-bookmark" type="button" data-bookmark-toggle aria-label="Save for later" title="Save for later" aria-pressed="false"><svg class="bookmark-icon bookmark-icon--outline" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/></svg><svg class="bookmark-icon bookmark-icon--filled" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="currentColor"/></svg></button>${moreAction}</span></p>${clusterPanel}
         </article>`;
 }
 
@@ -1090,7 +1087,6 @@ export function renderIndexPage(data: PageData): string {
             <p class="preview-panel-card-meta is-hidden" data-preview-meta></p>
           </div>
           <div class="preview-panel-actions">
-            <button class="icon-button preview-offline-badge is-hidden" type="button" data-preview-offline-badge aria-label="Available offline" aria-describedby="offline-available-tooltip" title="Available offline">${offlineBadgeIcon}</button>
             <button class="icon-button preview-panel-bookmark" type="button" data-preview-bookmark aria-label="Save for later" title="Save for later" aria-pressed="false">
               <svg class="bookmark-icon bookmark-icon--outline" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M7 4.5h10A1.5 1.5 0 0 1 18.5 6v14l-6.5-4-6.5 4V6A1.5 1.5 0 0 1 7 4.5Z" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.8"/>
@@ -1284,7 +1280,6 @@ export function renderIndexPage(data: PageData): string {
           </div>
         </div>
       </dialog>
-      <div class="action-tooltip is-hidden" id="offline-available-tooltip" data-action-tooltip role="tooltip">Available offline</div>
     </main>
   </body>
 </html>
