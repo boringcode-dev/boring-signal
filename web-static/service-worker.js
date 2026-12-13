@@ -1,12 +1,12 @@
-const SHELL_CACHE = "signal-shell-v176";
+const SHELL_CACHE = "signal-shell-v177";
 const ITEMS_CACHE = "signal-items-v25";
 // Saved read-later payloads (GET /api/saved) are cached here so a saved
 // article opens with full text while offline. Deletions clear this cache
 // through the "saved-forget" message below.
 const SAVED_CACHE = "signal-saved-v1";
 // Static shell entries that never change name. No ?v= stamps: the app script
-// is content-hashed and appended from the manifest, and the icon URLs the
-// HTML uses carry stamps that the cache lookup ignores (ignoreSearch).
+// is content-hashed and appended from the manifest. Non-/static/ icon URLs
+// keep their HTML stamps, which the cache lookup ignores (ignoreSearch).
 const SHELL_ASSETS = [
   "/",
   "/static/source-icons/hackernews.svg",
@@ -241,9 +241,14 @@ self.addEventListener("message", (event) => {
 
 async function handleStaticAssetRequest(request) {
   const cache = await caches.open(SHELL_CACHE);
-  // Precache entries drop the ?v= stamps the HTML uses for non-hashed files
-  // (favicon, icons), so match the path regardless of the query string.
-  const cached = await cache.match(request, { ignoreSearch: true });
+  // /static/ files are content-hashed or carry an explicit ?v= version, so
+  // the query is part of the cache key: a version bump must miss the old
+  // entry. Precache entries for the remaining shell assets drop the ?v=
+  // stamps the HTML uses (favicon, icons), so those still match by path.
+  const isStatic = new URL(request.url).pathname.startsWith("/static/");
+  const cached = isStatic
+    ? await cache.match(request)
+    : await cache.match(request, { ignoreSearch: true });
   if (cached) {
     return cached;
   }
