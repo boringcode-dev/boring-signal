@@ -1195,8 +1195,15 @@ export function renderIndexPage(data: PageData): string {
           <p class="preview-panel-reading-meta is-hidden" data-preview-reading-meta></p>
           <p class="preview-panel-status" data-preview-status>Select an article to preview it here.</p>
           ${data.summarizeEnabled ? `<section class="preview-summary is-hidden" data-preview-summary aria-label="AI summary">
-            <p class="preview-summary-label">${summarizeIcon("preview-summary-icon")}<span>AI summary</span></p>
-            <div class="preview-summary-content" data-preview-summary-content></div>
+            <div class="preview-summary-header">
+              <p class="preview-summary-label">${summarizeIcon("preview-summary-icon")}<span>AI summary</span></p>
+              <button class="preview-summary-toggle" type="button" data-preview-summary-toggle aria-expanded="true" aria-controls="preview-summary-content" aria-label="Collapse AI summary" title="Collapse AI summary">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" aria-hidden="true">
+                  <path d="M6 15l6-6 6 6"/>
+                </svg>
+              </button>
+            </div>
+            <div class="preview-summary-content" id="preview-summary-content" data-preview-summary-content></div>
           </section>` : ""}
           <div class="preview-panel-content" data-preview-content></div>
           <section class="preview-related is-hidden" data-preview-related aria-labelledby="preview-related-title">

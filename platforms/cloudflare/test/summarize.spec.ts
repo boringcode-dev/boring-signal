@@ -106,9 +106,9 @@ function makeEnv(db: D1Database, options: EnvOptions = {}): Env {
   } as unknown as Env;
 }
 
-function summaryRequest(itemUrl: string): Request {
+function summaryRequest(itemUrl: string, extra = ""): Request {
   return new Request(
-    `https://signal.test/api/summary?url=${encodeURIComponent(itemUrl)}`,
+    `https://signal.test/api/summary?url=${encodeURIComponent(itemUrl)}${extra}`,
   );
 }
 
@@ -195,6 +195,88 @@ describe("GET /api/summary", () => {
     expect(payload.blocks.length).toBeGreaterThan(0);
     expect(run).not.toHaveBeenCalled();
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("serves a fresh D1 summary for cached=1 without preview or AI", async () => {
+    const fresh = new Date(Date.now() - 60_000).toISOString();
+    insertSummary(db, ARTICLE_URL, STORED_SUMMARY, "stored-model", fresh);
+    vi.stubGlobal("caches", {
+      default: { match: vi.fn(async () => null), put: vi.fn(async () => {}) },
+    });
+    const upstream = vi.fn(async () => {
+      throw new Error("upstream should not be called");
+    });
+    vi.stubGlobal("fetch", upstream);
+    const run = vi.fn(async () => ({ response: STORED_SUMMARY }));
+    const limit = vi.fn(async () => ({ success: true }));
+
+    const response = await worker.fetch(
+      summaryRequest(ARTICLE_URL, "&cached=1"),
+      makeEnv(asD1(db), { run, limit }),
+      ctx,
+    );
+
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as { model: string };
+    expect(payload.model).toBe("stored-model");
+    expect(run).not.toHaveBeenCalled();
+    expect(limit).not.toHaveBeenCalled();
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 for cached=1 when no fresh summary exists", async () => {
+    vi.stubGlobal("caches", {
+      default: { match: vi.fn(async () => null), put: vi.fn(async () => {}) },
+    });
+    const upstream = vi.fn(async () => {
+      throw new Error("upstream should not be called");
+    });
+    vi.stubGlobal("fetch", upstream);
+    const run = vi.fn(async () => ({ response: STORED_SUMMARY }));
+    const limit = vi.fn(async () => ({ success: true }));
+
+    const response = await worker.fetch(
+      summaryRequest(ARTICLE_URL, "&cached=1"),
+      makeEnv(asD1(db), { run, limit }),
+      ctx,
+    );
+
+    expect(response.status).toBe(404);
+    const payload = (await response.json()) as { reason: string };
+    expect(payload.reason).toBe("not_cached");
+    expect(run).not.toHaveBeenCalled();
+    expect(limit).not.toHaveBeenCalled();
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("does not serve a stale summary for cached=1", async () => {
+    insertSummary(
+      db,
+      ARTICLE_URL,
+      "Old summary.",
+      "stored-model",
+      "2026-01-01T00:00:00.000Z",
+    );
+    vi.stubGlobal("caches", {
+      default: { match: vi.fn(async () => null), put: vi.fn(async () => {}) },
+    });
+    const upstream = vi.fn(async () => {
+      throw new Error("upstream should not be called");
+    });
+    vi.stubGlobal("fetch", upstream);
+    const run = vi.fn(async () => ({ response: STORED_SUMMARY }));
+    const limit = vi.fn(async () => ({ success: true }));
+
+    const response = await worker.fetch(
+      summaryRequest(ARTICLE_URL, "&cached=1"),
+      makeEnv(asD1(db), { run, limit }),
+      ctx,
+    );
+
+    expect(response.status).toBe(404);
+    expect(run).not.toHaveBeenCalled();
+    expect(limit).not.toHaveBeenCalled();
+    expect(upstream).not.toHaveBeenCalled();
   });
 
   it("returns a fresh D1 summary before loading the preview", async () => {

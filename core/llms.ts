@@ -114,9 +114,11 @@ proxy.
 A one-line TL;DR plus 3-5 Markdown bullets for an article that is already
 stored in the feed, generated on demand with Workers AI and cached in D1 for
 seven days. URLs that are not stored return 404; this is not an open proxy.
-Returns 422 when the article has no readable text, 429 when the per-IP
-generation limit is exhausted, 502 when the model chain fails, and 503 while
-the daily Workers AI budget is spent.
+Pass cached=1 to return only a fresh stored summary; that probe never fetches
+or generates and returns 404 when no fresh summary exists. Returns 422 when
+the article has no readable text, 429 when the per-IP generation limit is
+exhausted, 502 when the model chain fails, and 503 while the daily Workers AI
+budget is spent.
 
 ### GET ${origin}/api/related?url={url-encoded-item-url}
 Up to three related stored articles for an item, ranked by cosine similarity
@@ -185,7 +187,7 @@ This document.
 
 - /mcp: 60 requests per minute per IP.
 - /api/preview: 20 cache-miss requests per minute per IP.
-- /api/summary: 10 generation requests per minute per IP.
+- /api/summary: 10 generation requests per minute per IP (cached=1 probes are not counted).
 - /api/personalize: 10 ranking-miss requests per minute per IP.
 
 Blocked requests return 429 with Retry-After: 60. Limits are enforced per

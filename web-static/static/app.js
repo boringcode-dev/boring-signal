@@ -245,6 +245,9 @@
   const previewSummarizeButton = document.querySelector(
     "[data-preview-summarize]",
   );
+  const previewSummaryToggle = document.querySelector(
+    "[data-preview-summary-toggle]",
+  );
   const previewRelated = document.querySelector("[data-preview-related]");
   const previewRelatedList = document.querySelector(
     "[data-preview-related-list]",
@@ -3587,6 +3590,22 @@
     previewSummaryContent.innerHTML = trustedHtml(previewSummarySkeletonMarkup);
   }
 
+  function setPreviewSummaryExpanded(expanded) {
+    if (!previewSummary || !previewSummaryToggle) return;
+    previewSummary.classList.toggle("is-collapsed", !expanded);
+    previewSummaryToggle.setAttribute("aria-expanded", String(expanded));
+    const label = expanded ? "Collapse AI summary" : "Expand AI summary";
+    previewSummaryToggle.setAttribute("aria-label", label);
+    previewSummaryToggle.setAttribute("title", label);
+  }
+
+  function togglePreviewSummary() {
+    if (!previewSummaryToggle) return;
+    setPreviewSummaryExpanded(
+      previewSummaryToggle.getAttribute("aria-expanded") !== "true",
+    );
+  }
+
   function resetPreviewSummary() {
     previewSummaryRequestId += 1;
     previewSummaryAbortController?.abort();
@@ -3594,6 +3613,7 @@
     previewSummary?.classList.add("is-hidden");
     previewSummary?.removeAttribute("aria-busy");
     previewSummaryContent?.replaceChildren();
+    setPreviewSummaryExpanded(true);
     if (previewSummarizeButton) {
       previewSummarizeButton.disabled = false;
       previewSummarizeButton.classList.remove(
@@ -3631,6 +3651,7 @@
     setPreviewSummarizeButtonState("loading");
     previewSummary?.classList.remove("is-hidden");
     previewSummary?.setAttribute("aria-busy", "true");
+    setPreviewSummaryExpanded(true);
     showPreviewSummarySkeleton();
 
     try {
@@ -3676,6 +3697,39 @@
       setPreviewSummaryMessage(
         "Summary is temporarily unavailable. Try again.",
       );
+    }
+  }
+
+  async function loadCachedPreviewSummary(itemUrl, previewRequestId) {
+    if (!previewSummarizeButton || !previewSummaryContent) return;
+    const summaryRequestId = ++previewSummaryRequestId;
+    previewSummaryAbortController?.abort();
+    const controller = new AbortController();
+    previewSummaryAbortController = controller;
+    try {
+      const response = await fetch(
+        `/api/summary?url=${encodeURIComponent(itemUrl)}&cached=1`,
+        {
+          headers: { Accept: "application/json" },
+          signal: controller.signal,
+        },
+      );
+      if (
+        previewRequestId !== previewRequestSequence ||
+        summaryRequestId !== previewSummaryRequestId ||
+        !response.ok
+      ) {
+        return;
+      }
+      const payload = await response.json();
+      const blocks = Array.isArray(payload?.blocks) ? payload.blocks : [];
+      if (blocks.length === 0) return;
+      previewSummary?.classList.remove("is-hidden");
+      setPreviewSummaryExpanded(true);
+      await renderPreviewBlocks(blocks, previewSummaryContent);
+    } catch {
+      // Auto-load is an enhancement: no cached summary or a network error
+      // leaves the Summarize button available.
     }
   }
 
@@ -4435,6 +4489,10 @@
     // Related reading loads independently of the article itself, so a
     // preview failure never hides an otherwise valid strip.
     loadPreviewRelated(url);
+    // Show a fresh cached summary immediately. cached=1 never generates.
+    if (previewSummarizeButton) {
+      void loadCachedPreviewSummary(currentPreviewItem.url, requestId);
+    }
 
     fetchPreviewPayloadWithArchive(url, controller.signal)
       .then(async (response) => {
@@ -4570,6 +4628,10 @@
     previewSummarizeButton.addEventListener("click", () => {
       void summarizeCurrentPreview();
     });
+  }
+
+  if (previewSummaryToggle) {
+    previewSummaryToggle.addEventListener("click", togglePreviewSummary);
   }
 
   if (previewMenuShareButton) {

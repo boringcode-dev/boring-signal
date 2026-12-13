@@ -100,6 +100,12 @@ export async function handleSummary(
     );
   }
 
+  // `cached=1` is the preview-open probe: it returns a fresh stored summary
+  // or 404 without reading the preview cache, fetching upstream, generating,
+  // or consuming the rate limiter. It lets the panel show an existing summary
+  // immediately without turning every preview open into an AI request.
+  const cachedOnly = url.searchParams.get("cached") === "1";
+
   // A fresh summary is answered before any preview work: once the preview's
   // own 30-minute edge TTL expires, a repeat click must still return the
   // stored summary without re-running AI Markdown or Browser Run.
@@ -111,6 +117,12 @@ export async function handleSummary(
       stored.summaryMarkdown,
       stored.model,
       stored.createdAt,
+    );
+  }
+  if (cachedOnly) {
+    return summaryJson(
+      { error: "no cached summary", reason: "not_cached" },
+      404,
     );
   }
 
