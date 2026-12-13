@@ -2379,6 +2379,9 @@ body.is-dialog-open {
 }
 
 .preview-summary-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   margin: 0;
   color: var(--muted);
   font-size: 0.72rem;
@@ -2387,11 +2390,34 @@ body.is-dialog-open {
   text-transform: uppercase;
 }
 
+.preview-summary-icon {
+  width: 0.9rem;
+  height: 0.9rem;
+  color: var(--accent);
+}
+
 .preview-summary-content {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
   overflow-wrap: anywhere;
+}
+
+.preview-summary-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+/* The summary opens with a paragraph, then a bullet list. Indent the
+   placeholder lines that stand in for bullets. */
+.skeleton-line--summary-bullet {
+  width: calc(100% - 1.125rem);
+  margin-left: 1.125rem;
+}
+
+.skeleton-line--summary-bullet.skeleton-line--summary-bullet-short {
+  width: calc(72% - 1.125rem);
 }
 
 .preview-summary-content > * {

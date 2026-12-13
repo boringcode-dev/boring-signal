@@ -62,6 +62,7 @@ describe("renderIndexPage", () => {
     expect(html).toContain("data-preview-summarize");
     expect(html).toContain("data-preview-summary");
     expect(html).toContain("data-preview-summary-content");
+    expect(html).toContain("preview-summary-icon");
   });
 
   it("omits the summarize controls when the feature is disabled", () => {
