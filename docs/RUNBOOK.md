@@ -387,7 +387,7 @@ The Worker logs `preview_unavailable` and `preview_empty` events with the URL, r
 Flow on each click:
 
 1. `findItemByUrl` → `404` when the URL is not stored; `normalizePreviewUrl` → `422 invalid_url` when it is not public http(s).
-2. Read `item_summaries`. A row younger than seven days returns immediately, before any preview work; cached summaries bypass the rate limiter, like every other cached route.
+2. Read `item_summaries`. A row younger than seven days returns immediately, before any preview work; cached summaries bypass the rate limiter, like every other cached route. With `cached=1` a miss returns `404 not_cached` here, so the preview-open probe never reads the preview cache, consumes the limiter, fetches upstream, or generates. The summary header's arrow toggles collapse/expand and resets to expanded for each article.
 3. Read `preview:v11:<url>` from the Cache API — the entry `/api/preview` already wrote while the panel was loading.
 4. On a cache miss, consume `SUMMARY_RATE_LIMITER` **before** calling `fetchArticlePreview`. The cold-edge path runs the same extractor and AI/Browser Run fallback chain as `/api/preview`, but this handler does not write the preview cache; without this check an attacker could force unlimited fallback work by requesting summaries for stored articles whose previews were never opened. A rejection logs `summary_rate_limited` and returns `429` with `Retry-After: 60`.
 5. No text blocks → `422 no_content` without an AI call.

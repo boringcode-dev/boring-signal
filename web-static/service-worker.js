@@ -1,4 +1,4 @@
-const SHELL_CACHE = "signal-shell-v177";
+const SHELL_CACHE = "signal-shell-v178";
 const ITEMS_CACHE = "signal-items-v25";
 // Saved read-later payloads (GET /api/saved) are cached here so a saved
 // article opens with full text while offline. Deletions clear this cache

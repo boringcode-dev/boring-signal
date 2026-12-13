@@ -63,6 +63,9 @@ describe("renderIndexPage", () => {
     expect(html).toContain("data-preview-summary");
     expect(html).toContain("data-preview-summary-content");
     expect(html).toContain("preview-summary-icon");
+    expect(html).toContain("data-preview-summary-toggle");
+    expect(html).toContain('aria-controls="preview-summary-content"');
+    expect(html).toContain('id="preview-summary-content"');
   });
 
   it("omits the summarize controls when the feature is disabled", () => {

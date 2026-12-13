@@ -11,6 +11,7 @@ describe("buildLlmsTxt", () => {
     expect(text).toContain("https://signal.example/api/items");
     expect(text).toContain("https://signal.example/api/notifications");
     expect(text).toContain("https://signal.example/api/summary");
+    expect(text).toContain("cached=1");
     expect(text).toContain("https://signal.example/feed.xml");
     expect(text).toContain("https://signal.example/feed.atom");
     expect(text).toContain("https://signal.example/feed.json");
