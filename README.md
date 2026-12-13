@@ -269,24 +269,24 @@ Bindings configured in `platforms/cloudflare/wrangler.toml`:
 
 Runtime configuration:
 
-| Variable                      |           Default | Description                                                    |
-| ----------------------------- | ----------------: | -------------------------------------------------------------- |
-| `SIGNAL_ITEMS_PER_SOURCE` |              `20` | Per-source item count used in source dashboard/health contexts |
-| `SIGNAL_USER_AGENT`       |  `signal/0.1` | Outbound fetch user agent                                      |
-| `SIGNAL_AI_PREVIEW_FALLBACK` |           `true` | Workers AI Markdown fallback for PDFs/Office documents and empty previews; `false` disables it |
-| `SIGNAL_BROWSER_PREVIEW_FALLBACK` |      `true` | Browser Run fallback for JavaScript-rendered HTML previews; `false` disables it |
-| `SIGNAL_AI_DIGEST`            |           `true` | Workers AI daily briefing: one batched call per 12-hour window, surfaced by the header notifications dropdown, `GET /api/notifications`, and the `/notifications` page; `false` disables generation and those surfaces |
-| `SIGNAL_AI_SUMMARIZE`         |           `true` | Preview panel one-click AI summary: one Workers AI call per article per seven days, stored in D1; `false` makes `GET /api/summary` return `404` and hides the button |
-| `SIGNAL_CSP_REPORT_ONLY`      |           `true` | Serves the Content Security Policy report-only; `false` enforces it (see `docs/RUNBOOK.md`) |
-| `SIGNAL_TRUSTED_TYPES_REPORT_ONLY` |      `true` | Adds the Trusted Types report-only policy while vendored Mermaid still uses string `innerHTML` |
-| `SIGNAL_WEBSUB_HUB`           |          _unset_ | https WebSub hub advertised in every published feed and pinged best-effort after a successful refresh; unset disables advertising and pings |
-| `SIGNAL_PUBLIC_URL`           |          _unset_ | Public origin used to build WebSub ping topic URLs (e.g. `https://signal.boringcode.dev`); required when `SIGNAL_WEBSUB_HUB` is set |
-| `SIGNAL_MAX_STALENESS_HOURS`  | `hackernews=2,github=2,huggingface=26` | Freshness SLO per source (hours) used by `/status` and the feed's stale filter badges; comma-separated `source=hours` overrides |
-| `SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD` | `3` | Consecutive failed refreshes after which a health transition also logs a `source_health_alert` event |
-| `SIGNAL_SAVED_MAX_ARTICLE_BYTES` | `131072` | Largest archived article payload JSON (128 KiB); larger previews are rejected, not truncated |
-| `SIGNAL_SAVED_MAX_ITEMS` | `200` | Archived articles kept per sync key; the oldest archives are evicted on write |
-| `SIGNAL_SAVED_MAX_BYTES` | `16777216` | Total archived bytes kept per sync key (16 MiB); the oldest archives are evicted on write |
-| `REFRESH_SECRET`              | _required secret_ | Shared secret for internal per-source refresh fan-out routes   |
+| Variable                                |                                Default | Description                                                                                                                                                                                                            |
+| --------------------------------------- | -------------------------------------: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SIGNAL_ITEMS_PER_SOURCE`               |                                   `20` | Per-source item count used in source dashboard/health contexts                                                                                                                                                         |
+| `SIGNAL_USER_AGENT`                     |                           `signal/0.1` | Outbound fetch user agent                                                                                                                                                                                              |
+| `SIGNAL_AI_PREVIEW_FALLBACK`            |                                 `true` | Workers AI Markdown fallback for PDFs/Office documents and empty previews; `false` disables it                                                                                                                         |
+| `SIGNAL_BROWSER_PREVIEW_FALLBACK`       |                                 `true` | Browser Run fallback for JavaScript-rendered HTML previews; `false` disables it                                                                                                                                        |
+| `SIGNAL_AI_DIGEST`                      |                                 `true` | Workers AI daily briefing: one batched call per 12-hour window, surfaced by the header notifications dropdown, `GET /api/notifications`, and the `/notifications` page; `false` disables generation and those surfaces |
+| `SIGNAL_AI_SUMMARIZE`                   |                                 `true` | Preview panel one-click AI summary: one Workers AI call per article per seven days, stored in D1; `false` makes `GET /api/summary` return `404` and hides the button                                                   |
+| `SIGNAL_CSP_REPORT_ONLY`                |                                 `true` | Serves the Content Security Policy report-only; `false` enforces it (see `docs/RUNBOOK.md`)                                                                                                                            |
+| `SIGNAL_TRUSTED_TYPES_REPORT_ONLY`      |                                 `true` | Adds the Trusted Types report-only policy while vendored Mermaid still uses string `innerHTML`                                                                                                                         |
+| `SIGNAL_WEBSUB_HUB`                     |                                _unset_ | https WebSub hub advertised in every published feed and pinged best-effort after a successful refresh; unset disables advertising and pings                                                                            |
+| `SIGNAL_PUBLIC_URL`                     |                                _unset_ | Public origin used to build WebSub ping topic URLs (e.g. `https://signal.boringcode.dev`); required when `SIGNAL_WEBSUB_HUB` is set                                                                                    |
+| `SIGNAL_MAX_STALENESS_HOURS`            | `hackernews=2,github=2,huggingface=26` | Freshness SLO per source (hours) used by `/status` and the feed's stale filter badges; comma-separated `source=hours` overrides                                                                                        |
+| `SIGNAL_HEALTH_FAILURE_ALERT_THRESHOLD` |                                    `3` | Consecutive failed refreshes after which a health transition also logs a `source_health_alert` event                                                                                                                   |
+| `SIGNAL_SAVED_MAX_ARTICLE_BYTES`        |                               `131072` | Largest archived article payload JSON (128 KiB); larger previews are rejected, not truncated                                                                                                                           |
+| `SIGNAL_SAVED_MAX_ITEMS`                |                                  `200` | Archived articles kept per sync key; the oldest archives are evicted on write                                                                                                                                          |
+| `SIGNAL_SAVED_MAX_BYTES`                |                             `16777216` | Total archived bytes kept per sync key (16 MiB); the oldest archives are evicted on write                                                                                                                              |
+| `REFRESH_SECRET`                        |                      _required secret_ | Shared secret for internal per-source refresh fan-out routes                                                                                                                                                           |
 
 ---
 
@@ -348,6 +348,7 @@ Server-rendered permalink for one stored item: canonical URL, Open Graph tags, a
 Returns a article view for a stored feed item: rich text segments, image blocks with captions, table blocks, and publication/reading-time metadata.
 
 - `url` — required; must exactly match the URL of an item currently stored in D1
+- `cached` (optional) — `cached=1` returns only an edge-cached preview and never fetches upstream, generates, consumes the limiter, or writes the cache; a miss returns `404` with `reason: "not_cached"`. Companion apps on other entrypoints use this probe because they cannot read this Worker's Cache API entries.
 
 The Worker fetches the article with a 10-second timeout and a 400 KB HTML cap, rejects non-public hosts, and never returns upstream markup. When the built-in extractor finds no readable blocks or the response is a document (PDF/Office), the Worker can convert it through Workers AI's Markdown conversion with a 5 MB cap; if an HTML page still has no readable content, it can render the page through Browser Run. Set `SIGNAL_AI_PREVIEW_FALLBACK=false` or `SIGNAL_BROWSER_PREVIEW_FALLBACK=false` to disable either fallback. Inline targets and images are restricted to validated public http(s) URLs. Responses are edge-cached for 30 minutes (empty `no_content` results for 5 minutes); cache-miss previews are limited to 20 per minute per IP, while cached previews are unrestricted. The client retries a transient `503` once. Returns `404` for unknown URLs and `502` when the upstream page cannot be previewed.
 

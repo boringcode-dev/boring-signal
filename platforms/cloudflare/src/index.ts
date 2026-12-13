@@ -66,10 +66,7 @@ import {
   requestClientIp,
   takeRateLimit,
 } from "./rateLimit.ts";
-import {
-  rateLimitKey,
-  takeBindingRateLimit,
-} from "./rateLimitBinding.ts";
+import { rateLimitKey, takeBindingRateLimit } from "./rateLimitBinding.ts";
 import {
   applyCspHeaders,
   booleanFlag,
@@ -110,11 +107,7 @@ import {
   type ItemRoute,
 } from "../../../core/feedRoutes.ts";
 import { buildSourceHealthReport } from "../../../core/health.ts";
-import {
-  digestEnabled,
-  loadConfig,
-  summarizeEnabled,
-} from "./config.ts";
+import { digestEnabled, loadConfig, summarizeEnabled } from "./config.ts";
 import { handleSummary } from "./summarizer.ts";
 import { isKnownSourceKey, latestSuccessAt } from "./freshness.ts";
 import {
@@ -134,10 +127,7 @@ import {
 } from "./refreshRunner.ts";
 import { buildCategoryRegistry, loadSourceRegistry } from "./registry.ts";
 import { sourceIconPath, toSidebarSources } from "./sourceIcons.ts";
-import {
-  FEED_FALLBACK_ICON,
-  handleFeedIconRequest,
-} from "./feedIcons.ts";
+import { FEED_FALLBACK_ICON, handleFeedIconRequest } from "./feedIcons.ts";
 import {
   recordSourceHealthTransitions,
   recordUnrecordedRefreshFailures,
@@ -257,10 +247,7 @@ export default {
     await handleScheduled(event, env);
   },
 
-  async queue(
-    batch: MessageBatch<unknown>,
-    env: Env,
-  ): Promise<void> {
+  async queue(batch: MessageBatch<unknown>, env: Env): Promise<void> {
     const repo = new D1Repository(env.DB);
     // Strict on purpose: a transient D1 error here must fail the batch so
     // the queue retries. Falling back to the built-ins would make every
@@ -412,7 +399,13 @@ async function routeRequest(
     }));
 
   if (url.pathname === "/") {
-    return handleHome(url, env, repo, await getSources(), await getCategories());
+    return handleHome(
+      url,
+      env,
+      repo,
+      await getSources(),
+      await getCategories(),
+    );
   }
   const feedRoute = parseFeedPath(url.pathname);
   if (feedRoute) {
@@ -779,14 +772,7 @@ async function handleFeed(
   if (isFeedNotModified(request.headers, etag, lastSuccessAt)) {
     return new Response(null, {
       status: 304,
-      headers: feedHeaders(
-        route,
-        origin,
-        etag,
-        lastModified,
-        hubUrl,
-        false,
-      ),
+      headers: feedHeaders(route, origin, etag, lastModified, hubUrl, false),
     });
   }
 
@@ -1431,6 +1417,18 @@ async function handlePreview(
   const cached = await readEdgeCache(cacheRequest);
   if (cached) return clientCacheResponse(cached);
 
+  // `cached=1` is the cache probe: it returns the edge-cached preview or 404
+  // without fetching upstream, generating, consuming the rate limiter, or
+  // writing the cache. Companion apps on other entrypoints (which cannot read
+  // this Worker's Cache API entries) use it to show an already-previewed
+  // article at zero cost.
+  if (url.searchParams.get("cached") === "1") {
+    return Response.json(
+      { error: "no cached preview", reason: "not_cached" },
+      { status: 404, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   // Only cache misses can hit the upstream/AI/Browser Run path; cached
   // previews stay unrestricted. The Cloudflare Rate Limiting binding is
   // configured in wrangler.toml (20 requests per 60s per key) and its
@@ -1708,11 +1706,7 @@ async function handleItemsApi(
   // One structured event per degraded cache miss: `failures` distinguishes
   // FTS/D1 errors from embedder/AI failures, and paths that simply found
   // nothing report "empty". The raw query is not logged.
-  if (
-    searchQuery !== "" &&
-    mode !== "lexical" &&
-    result.ranking !== mode
-  ) {
+  if (searchQuery !== "" && mode !== "lexical" && result.ranking !== mode) {
     console.warn(
       JSON.stringify({
         event: "search_degraded",
@@ -2212,9 +2206,8 @@ async function handlePersonalize(
     freshness,
     itemsVersion,
   );
-  const cachedResponse = await readPersonalizeResponseCache(
-    responseCacheRequest,
-  );
+  const cachedResponse =
+    await readPersonalizeResponseCache(responseCacheRequest);
   if (cachedResponse) return cachedResponse;
 
   const { items: fullPool, embeddings } = await repo.listFeedItemsForRanking(
@@ -2450,7 +2443,8 @@ async function readRankedKeysCache(
     const data = (await hit.json()) as Partial<CachedRanking> | null;
     if (
       !data ||
-      (data.personalization !== "llm" && data.personalization !== "similarity") ||
+      (data.personalization !== "llm" &&
+        data.personalization !== "similarity") ||
       !Array.isArray(data.rankedKeys)
     ) {
       return null;
