@@ -108,7 +108,9 @@ Currently deployed application version.
 ### GET ${origin}/api/preview?url={url-encoded-item-url}
 Extracted text blocks, images, and tables for an article that is already
 stored in the feed. URLs that are not stored return 404; this is not an open
-proxy.
+proxy. Pass cached=1 to return only an edge-cached preview; that probe never
+fetches, generates, or consumes the rate limit, and returns 404 when nothing
+is cached.
 
 ### GET ${origin}/api/summary?url={url-encoded-item-url}
 A one-line TL;DR plus 3-5 Markdown bullets for an article that is already
