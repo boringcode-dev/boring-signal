@@ -7,6 +7,9 @@ export default defineConfig({
   // plugin feeds to the ASSETS binding configured in cloudflare.config.ts.
   plugins: [cloudflare()],
   publicDir: "web-static",
+  build: {
+    minify: true,
+  },
   // Local `cf dev` host/port. 0.0.0.0 exposes the dev server on the LAN so
   // real phones/tablets can load it; restrict with --host 127.0.0.1 when
   // that isn't needed.
