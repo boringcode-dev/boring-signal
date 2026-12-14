@@ -17,7 +17,7 @@ This is the single canonical AI-agent guide for this repository.
 - `core/` — platform-agnostic domain logic, source adapters, refresh orchestration, SSR rendering
 - `platforms/cloudflare/` — Worker entrypoint, D1-backed repository, migrations
 - `cloudflare.config.ts` — Worker bindings, triggers, vars, and rate limits (source of truth)
-- `wrangler.config.ts` — Wrangler bundler and dev-server settings; `platforms/cloudflare/wrangler.toml` is legacy and retained only until the first `cf deploy`
+- `vite.config.ts` — Vite build and dev-server settings for the Cloudflare Vite plugin
 - `web-static/` — browser assets: CSS, JS, icons, manifest, service worker
 - `docs/` — standalone project docs; do not describe this repo as a port or point readers at retired implementations
 

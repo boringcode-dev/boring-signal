@@ -16,7 +16,7 @@
     "core",
     "platforms",
     "cloudflare.config.ts",
-    "wrangler.config.ts",
+    "vite.config.ts",
     ".cloudflare/types"
   ]
 }
