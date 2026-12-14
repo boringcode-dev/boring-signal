@@ -186,8 +186,9 @@ Key properties:
 ```text
 core/                   platform-agnostic domain logic, source adapters,
                         refresh orchestration, SSR rendering
-platforms/cloudflare/   Worker entrypoint, D1 repository, migrations,
-                        wrangler config
+platforms/cloudflare/   Worker entrypoint, D1 repository, migrations
+cloudflare.config.ts    Cloudflare bindings, triggers, vars, rate limits
+wrangler.config.ts      Wrangler bundler dev/build settings
 web-static/             CSS, JS, icons, manifest, service worker
 docs/assets/            README screenshots and supporting images
 ```
@@ -227,16 +228,16 @@ npm test
 
 ```bash
 npm install
-wrangler login
-wrangler d1 create boring-signal
-# copy the returned database_id into platforms/cloudflare/wrangler.toml
-wrangler queues create boring-signal-refresh
-wrangler queues create boring-signal-refresh-dlq
-wrangler secret put REFRESH_SECRET --config platforms/cloudflare/wrangler.toml
+npx cf auth login
+npx cf d1 create --name boring-signal
+# copy the returned database ID into cloudflare.config.ts
+npx cf queues create --queue-name boring-signal-refresh
+npx cf queues create --queue-name boring-signal-refresh-dlq
+npx cf workers secrets update REFRESH_SECRET --worker boring-signal
 npm run db:migrate:remote
 ```
 
-Both queues must exist before `wrangler deploy`; it validates them but does not create them.
+Both queues must exist before `cf deploy`; it validates them but does not create them.
 
 ### Deploy
 
@@ -253,7 +254,7 @@ If you are reproducing this deployment in another Cloudflare account, bind the W
 
 ## Configuration
 
-Bindings configured in `platforms/cloudflare/wrangler.toml`:
+Bindings configured in `cloudflare.config.ts` (with Wrangler bundler and dev-server settings in `wrangler.config.ts`):
 
 - `DB` — D1 database binding
 - `ASSETS` — Workers Static Assets binding for `web-static/`
@@ -643,6 +644,7 @@ Generated runtime artifacts are intentionally ignored:
 ```gitignore
 node_modules/
 .wrangler/
+.cloudflare/
 .dev.vars
 .envrc
 *.log

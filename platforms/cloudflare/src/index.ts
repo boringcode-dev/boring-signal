@@ -1,7 +1,7 @@
 // Worker entrypoint. Route surface mirrors internal/web/web.go exactly.
 // Static assets (/static/*, /favicon.svg, /site.webmanifest, ...) are
 // served by the [assets] binding before any request reaches fetch() below
-// - see wrangler.toml and docs/RUNBOOK.md.
+// - see cloudflare.config.ts and docs/RUNBOOK.md.
 
 import type { FeedSort, RefreshOutcome } from "../../../core/domain.ts";
 import {
@@ -158,7 +158,7 @@ const SITEMAP_MAX_ENTRIES = 2000;
 // Cloudflare's schedules API rejected the multi-cron deploy ("Some triggers
 // failed to deploy ... a request to the Cloudflare API
 // (/accounts/.../workers/scripts/<worker-name>/schedules) failed", no further
-// detail surfaced - Wrangler doesn't expose the underlying error, see
+// detail surfaced - the deploy CLI doesn't expose the underlying error, see
 // cloudflare/workers-sdk#14288). Instead, the existing hourly trigger does
 // double duty: every invocation checks whether it landed in the weekly prune
 // window and marks its refresh messages accordingly; the maintenance Workflow
@@ -509,7 +509,7 @@ async function routeRequest(
         return feed ? (new RssSource(feed).iconUrl() ?? null) : null;
       },
       // Local dev pins APP_VERSION to "dev"; skipping the edge cache there
-      // keeps icon changes visible without clearing wrangler's cache.
+      // keeps icon changes visible without clearing the local cache.
       cache: currentAppVersion(env) === "dev" ? null : caches.default,
       cacheRequest: new Request(`${url.origin}${url.pathname}`, {
         method: "GET",
@@ -594,7 +594,7 @@ async function handleHome(
   const appVersion = currentAppVersion(env);
 
   // APP_VERSION changes on every deploy, so it both keys the cache and
-  // prevents stale HTML in production. Local `wrangler dev` pins it to
+  // prevents stale HTML in production. Local `cf dev` pins it to
   // "dev", which would hide template/CSS edits behind a warm cache.
   const homeCacheEnabled = appVersion !== "dev";
   const cacheRequest = homeCacheRequest(url, appVersion);
@@ -977,7 +977,7 @@ async function handleSitemap(
 ): Promise<Response> {
   const appVersion = currentAppVersion(env);
   const cacheRequest = sitemapCacheRequest(url.origin, appVersion);
-  // Local `wrangler dev` pins APP_VERSION to "dev"; skipping the edge cache
+  // Local `cf dev` pins APP_VERSION to "dev"; skipping the edge cache
   // there keeps newly ingested items visible without clearing it.
   if (appVersion !== "dev") {
     const cached = await readEdgeCache(cacheRequest);
@@ -1431,7 +1431,7 @@ async function handlePreview(
 
   // Only cache misses can hit the upstream/AI/Browser Run path; cached
   // previews stay unrestricted. The Cloudflare Rate Limiting binding is
-  // configured in wrangler.toml (20 requests per 60s per key) and its
+  // configured in cloudflare.config.ts (20 requests per 60s per key) and its
   // counters are managed per location; see docs/RUNBOOK.md.
   if (
     !(await takeBindingRateLimit(
@@ -2240,7 +2240,7 @@ async function handlePersonalize(
     personalization = cached.personalization;
   } else {
     // Cache hits skip the AI work, so only misses consume this bucket. The
-    // Cloudflare Rate Limiting binding is configured in wrangler.toml
+    // Cloudflare Rate Limiting binding is configured in cloudflare.config.ts
     // (10 requests per 60s per key); see docs/RUNBOOK.md.
     if (
       !(await takeBindingRateLimit(
@@ -2456,8 +2456,8 @@ async function readRankedKeysCache(
       ),
     };
   } catch {
-    // Cache API is best-effort (and a documented no-op in local `wrangler
-    // dev`) - any failure here is just a cache miss, never an error.
+    // Cache API is best-effort (and a documented no-op in local `cf dev`) -
+    // any failure here is just a cache miss, never an error.
     return null;
   }
 }

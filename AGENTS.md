@@ -15,7 +15,9 @@ This is the single canonical AI-agent guide for this repository.
 ## Repo layout
 
 - `core/` — platform-agnostic domain logic, source adapters, refresh orchestration, SSR rendering
-- `platforms/cloudflare/` — Worker entrypoint, D1-backed repository, migrations, wrangler config
+- `platforms/cloudflare/` — Worker entrypoint, D1-backed repository, migrations
+- `cloudflare.config.ts` — Worker bindings, triggers, vars, and rate limits (source of truth)
+- `wrangler.config.ts` — Wrangler bundler and dev-server settings; `platforms/cloudflare/wrangler.toml` is legacy and retained only until the first `cf deploy`
 - `web-static/` — browser assets: CSS, JS, icons, manifest, service worker
 - `docs/` — standalone project docs; do not describe this repo as a port or point readers at retired implementations
 

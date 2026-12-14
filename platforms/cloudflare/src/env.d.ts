@@ -20,8 +20,8 @@ export interface Env {
   /** Browser Run binding backing the JavaScript-rendered preview fallback. */
   BROWSER: BrowserRun;
   /** Cloudflare Rate Limiting bindings for the expensive cache-miss routes
-   * ([[ratelimits]] in wrangler.toml). Counters are per Cloudflare location;
-   * see platforms/cloudflare/src/rateLimitBinding.ts. */
+   * (worker.env in cloudflare.config.ts). Counters are per Cloudflare
+   * location; see platforms/cloudflare/src/rateLimitBinding.ts. */
   PREVIEW_RATE_LIMITER: RateLimit;
   PERSONALIZE_RATE_LIMITER: RateLimit;
   /** Buckets summary generation only (never D1 cache hits). */

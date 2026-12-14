@@ -77,18 +77,17 @@ jobs:
         if: steps.pr.outputs.number == ''
         id: upload
         run: |
-          npx wrangler versions upload \
-            --config platforms/cloudflare/wrangler.toml \
+          export APP_VERSION="branch-$(git rev-parse --short HEAD)"
+          npx cf workers versions create \
             --preview-alias "${{ steps.alias.outputs.value }}" \
-            --var "APP_VERSION:branch-$(git rev-parse --short HEAD)" \
             --message "Branch $BRANCH @ $(git rev-parse --short HEAD)" \
-            | tee wrangler-upload.log
-          url=$(sed -n 's/.*Version Preview Alias URL: \(https:[^[:space:]]*\).*/\1/p' wrangler-upload.log | head -1)
+            2>&1 | tee cf-upload.log
+          url=$(grep -oE '(Version Preview Alias URL: *|"versionPreviewAliasUrl": *")https://[^"[:space:]]+' cf-upload.log | head -1 | sed -E 's/^.*(https:\/\/.*)$/\1/')
           if [ -z "$url" ]; then
-            url=$(grep -oE 'https://[^[:space:]]*workers\.dev[^[:space:]]*' wrangler-upload.log | head -1)
+            url=$(grep -oE 'https://[^"[:space:]]*workers\.dev[^"[:space:]]*' cf-upload.log | head -1)
           fi
           if [ -z "$url" ]; then
-            echo "::error::Could not find a preview URL in wrangler output."
+            echo "::error::Could not find a preview URL in cf output."
             exit 1
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"

@@ -16,10 +16,10 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev": "wrangler dev --config platforms/cloudflare/wrangler.toml",
-    "deploy": "wrangler deploy --config platforms/cloudflare/wrangler.toml",
-    "db:migrate:local": "wrangler d1 migrations apply boring-signal --local --config platforms/cloudflare/wrangler.toml",
-    "db:migrate:remote": "wrangler d1 migrations apply boring-signal --remote --config platforms/cloudflare/wrangler.toml",
+    "dev": "cf dev",
+    "deploy": "cf deploy",
+    "db:migrate:local": "cf d1 migrations apply 085fdcd6-5e07-475c-979f-b89c7add0bc1 --dir platforms/cloudflare/migrations --local",
+    "db:migrate:remote": "cf d1 migrations apply 085fdcd6-5e07-475c-979f-b89c7add0bc1 --dir platforms/cloudflare/migrations",
     "build:assets": "node scripts/build-assets.mjs",
     "check:assets": "node scripts/build-assets.mjs && git diff --exit-code -- web-static/ && test -z \"$(git status --porcelain -- web-static/)\"",
     "typecheck": "tsc --noEmit",
@@ -27,11 +27,12 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261113.1",
+    "cf": "1.1.0",
     "esbuild": "0.28.2",
     "jsdom": "31.0.1",
     "typescript": "7.0.2",
     "vitest": "5.1.0",
-    "wrangler": "4.161.0"
+    "wrangler": "4.173.1"
   },
   "dependencies": {
     "fast-xml-parser": "5.12.1",

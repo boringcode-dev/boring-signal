@@ -1,3 +1,5 @@
+# Legacy Wrangler config. Superseded by ../../cloudflare.config.ts; cf ignores
+# this file. Retained for rollback until the first cf deploy succeeds.
 name = "boring-signal"
 main = "src/index.ts"
 compatibility_date = "2025-01-01"

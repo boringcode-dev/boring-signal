@@ -12,5 +12,11 @@
     "types": ["@cloudflare/workers-types"],
     "noEmit": true
   },
-  "include": ["core", "platforms"]
+  "include": [
+    "core",
+    "platforms",
+    "cloudflare.config.ts",
+    "wrangler.config.ts",
+    ".cloudflare/types"
+  ]
 }

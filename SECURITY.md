@@ -38,7 +38,7 @@ We will acknowledge your report within 48 hours and work with you to understand 
 
 - review D1 usage and Worker logs for unexpected spikes
 - monitor upstream source changes that could affect parser behavior
-- keep Wrangler, TypeScript, and runtime dependencies current
+- keep the Cloudflare CLI (`cf`), Wrangler bundler, TypeScript, and runtime dependencies current
 
 ## Supported Versions
 

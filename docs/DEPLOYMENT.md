@@ -14,12 +14,12 @@ If you deploy the project in another Cloudflare account, you can use the generat
 
 ```bash
 npm install
-wrangler login
-wrangler d1 create boring-signal
-# copy the returned database_id into platforms/cloudflare/wrangler.toml
-wrangler queues create boring-signal-refresh
-wrangler queues create boring-signal-refresh-dlq
-wrangler secret put REFRESH_SECRET --config platforms/cloudflare/wrangler.toml
+npx cf auth login
+npx cf d1 create --name boring-signal
+# copy the returned database ID into cloudflare.config.ts
+npx cf queues create --queue-name boring-signal-refresh
+npx cf queues create --queue-name boring-signal-refresh-dlq
+npx cf workers secrets update REFRESH_SECRET --worker boring-signal
 npm run db:migrate:remote
 npm run deploy
 ```
@@ -28,7 +28,7 @@ npm run deploy
 
 Migration `0010_issue44_fts.sql` creates the FTS5 virtual table behind hybrid search, so migrations must run before the matching Worker deploy — hybrid/semantic search degrades to the LIKE fallback until it exists. D1 exports containing virtual tables are SQLite-CLI-only and cannot be re-imported into D1; see [RUNBOOK.md](RUNBOOK.md#d1-migrations) before restoring from an export.
 
-The two queues must exist before the first deploy — `wrangler deploy` validates that every queue named in `wrangler.toml` already exists and fails otherwise (it does not create them). `boring-signal-refresh-dlq` is declared both as a producer binding and as the consumer's `dead_letter_queue`. The `boring-signal-maintenance` Workflow itself is created/updated by `wrangler deploy`; no separate dashboard step is needed.
+The two queues must exist before the first deploy — `cf deploy` validates that every queue named in `cloudflare.config.ts` already exists and fails otherwise (it does not create them). `boring-signal-refresh-dlq` is declared both as a producer binding and as the consumer's `dead_letter_queue`. The `boring-signal-maintenance` Workflow itself is created/updated by `cf deploy`; no separate dashboard step is needed.
 
 Feed publishing needs no extra bindings. WebSub is opt-in: set `SIGNAL_WEBSUB_HUB` (https) and `SIGNAL_PUBLIC_URL` as vars to advertise a hub and ping it after successful refreshes; leave both unset to disable it. See [README.md](../README.md#configuration) and [RUNBOOK.md](RUNBOOK.md#published-feeds-permalinks-and-websub).
 
@@ -45,16 +45,16 @@ npm run db:migrate:local
 npm run dev
 ```
 
-`wrangler dev` runs the Worker locally against local D1, Queue, and Workflow simulators and serves `web-static/*` through the `[assets]` binding. It pins `APP_VERSION` to `dev`, which disables the five-minute home-page HTML cache so template and stylesheet edits are visible immediately. After editing `web-static/static/app.js`, `notifications.js`, `style.css`, or `theme-init.js`, run `npm run build:assets`; without a manifest the Worker falls back to the unhashed sources, so local dev still works before a build.
+`cf dev` runs the Worker locally (delegating to Wrangler's dev server and local simulators) against local D1, Queue, and Workflow state and serves `web-static/*` through the `ASSETS` binding. It pins `APP_VERSION` to `dev`, which disables the five-minute home-page HTML cache so template and stylesheet edits are visible immediately. After editing `web-static/static/app.js`, `notifications.js`, `style.css`, or `theme-init.js`, run `npm run build:assets`; without a manifest the Worker falls back to the unhashed sources, so local dev still works before a build.
 
 Queues and Workflows are simulated locally with no production impact. To exercise the cron path without waiting for the clock:
 
 ```bash
-npx wrangler dev --test-scheduled
-curl "http://127.0.0.1:8788/__scheduled?cron=0+*+*+*+*"
+npm run db:migrate:local
+curl "http://127.0.0.1:8788/cdn-cgi/local/scheduled?cron=0+*+*+*+*"
 ```
 
-The log shows one `QUEUE boring-signal-refresh 1/1` line per source; the consumer that settles the run starts a local maintenance Workflow instance (`npx wrangler workflows instances list boring-signal-maintenance --local --port 8788`). `wrangler dev --remote` is not supported for Queues.
+The log shows one `QUEUE boring-signal-refresh 1/1` line per source; the consumer that settles the run starts a local maintenance Workflow instance. While the dev session is running, open `http://127.0.0.1:8788/cdn-cgi/local/explorer` to inspect local Workflow instances and step history. `cf dev` is local-only, so remote Queues are not supported.
 
 ## Deploy
 
@@ -69,7 +69,7 @@ The deploy workflow in [`.github/workflows/deploy-cloudflare.yml`](../.github/wo
 
 See the configuration table in [README.md](../README.md#configuration) — this doc intentionally does not duplicate it. The read-later archive (migration `0012_saved_articles.sql`) adds three caps there: `SIGNAL_SAVED_MAX_ARTICLE_BYTES` (one payload), `SIGNAL_SAVED_MAX_ITEMS` and `SIGNAL_SAVED_MAX_BYTES` (one sync key). No new binding is required — archived payloads are stored in the existing D1 database, so there is nothing extra to provision before deploying.
 
-Preview summaries (migration `0022_create_item_summaries.sql`) store their cache in the existing D1 database and reuse the existing `AI` binding. The `SUMMARY_RATE_LIMITER` binding (`namespace_id` 1004) is declared in `wrangler.toml`; no secret or dashboard resource needs manual provisioning. The deploy workflow applies the new migration before deploying the Worker, so no separate step is needed.
+Preview summaries (migration `0022_create_item_summaries.sql`) store their cache in the existing D1 database and reuse the existing `AI` binding. The `SUMMARY_RATE_LIMITER` binding (`namespace_id` 1004) is declared in `cloudflare.config.ts`; no secret or dashboard resource needs manual provisioning. The deploy workflow applies the new migration before deploying the Worker, so no separate step is needed.
 
 ## CI/CD flow
 
@@ -83,7 +83,7 @@ Preview versions share the production D1 database and do not receive cron-trigge
 
 ## Custom domains
 
-The checked-in `wrangler.toml` config does not hardcode a route. Domain attachment is account-specific and should be handled in Cloudflare for the target environment.
+The checked-in `cloudflare.config.ts` config does not hardcode a route. Domain attachment is account-specific and should be handled in Cloudflare for the target environment.
 
 ## Free-tier limits to watch
 
@@ -102,7 +102,7 @@ The checked-in `wrangler.toml` config does not hardcode a route. Domain attachme
 - `/api/personalize` cache misses are limited to 10 per minute per IP by the `PERSONALIZE_RATE_LIMITER` binding; cached rankings bypass it. This protects the embedding and optional LLM-polish budget from varied interests strings; blocked requests return `429` with `Retry-After: 60`.
 - `GET /api/related` is a read-only cosine query over embeddings already stored in D1 and makes no Workers AI call. A cache miss reads the item's own vector plus a bounded pool of the newest 150 embedded rows (`core/personalize/related.ts`'s `DEFAULT_RELATED_POOL_SIZE`); the response is edge-cached per item URL until the next source refresh (empty results for five minutes). No new binding or rate limiter is required.
 - `/mcp` requests are limited to 60 per minute per IP by the Cache API limiter (namespace `mcp`). The endpoint is read-only, each tool call runs at most one feed query, and requests are capped at 64 KB. `GET /llms.txt` is generated per request by `core/llms.ts`.
-- The Rate Limiting bindings keep counters per Cloudflare location and are eventually consistent, so they are abuse speed bumps rather than one global quota. For a hard global limit, add the manual zone WAF rate rule described in [RUNBOOK.md](RUNBOOK.md#edge-rate-limiting-and-waf); that step is dashboard-only and cannot be represented in `wrangler.toml`.
+- The Rate Limiting bindings keep counters per Cloudflare location and are eventually consistent, so they are abuse speed bumps rather than one global quota. For a hard global limit, add the manual zone WAF rate rule described in [RUNBOOK.md](RUNBOOK.md#edge-rate-limiting-and-waf); that step is dashboard-only and cannot be represented in `cloudflare.config.ts`.
 - SSR HTML carries a CSP and the baseline security headers; static assets get the non-CSP headers from `web-static/_headers`. `SIGNAL_CSP_REPORT_ONLY` (default `"true"`) ships the policy report-only; flip it to `"false"` to enforce after a clean console pass. `SIGNAL_TRUSTED_TYPES_REPORT_ONLY` (default `"true"`) adds the Trusted Types report-only policy while vendored Mermaid still uses string `innerHTML`. See [RUNBOOK.md](RUNBOOK.md#security-headers-content-security-policy-and-trusted-types).
 
 Check the Cloudflare dashboard's D1 usage and Workers CPU-time panels periodically — see [RUNBOOK.md](RUNBOOK.md) for what to do if a source consistently nears the CPU ceiling.
