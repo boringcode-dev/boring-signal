@@ -142,7 +142,7 @@ export async function handleMcpRequest(
 /**
  * An Origin is allowed when it is this deployment's own origin or a
  * localhost development origin (which keeps browser-based MCP tools such as
- * the Inspector usable against `wrangler dev`). "null" and malformed values
+ * the Inspector usable against `cf dev`). "null" and malformed values
  * are rejected.
  */
 export function isAllowedOrigin(

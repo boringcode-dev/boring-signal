@@ -1,4 +1,4 @@
-// Adapter for the Cloudflare Rate Limiting binding (wrangler `[[ratelimits]]`).
+// Adapter for the Cloudflare Rate Limiting binding (cloudflare.config.ts).
 //
 // The binding replaces the Cache API fixed-window limiter on the two routes
 // that can spend Workers AI / Browser Run quota on a cache miss:

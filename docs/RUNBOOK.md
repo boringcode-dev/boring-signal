@@ -39,14 +39,14 @@ This preserves per-source fault isolation: one source's failure updates only tha
 ### Queue operations
 
 ```bash
-# Inspect queues and the consumer wiring
-npx wrangler queues list
-npx wrangler queues info boring-signal-refresh
-npx wrangler queues consumer list boring-signal-refresh
+# Inspect queues and the consumer wiring (use the queue ID from `queues list`)
+npx cf queues list
+npx cf queues get <queue-id>
+npx cf queues consumers list --queue-id <queue-id>
 
 # Pause delivery while investigating repeated failures, then resume
-npx wrangler queues pause-delivery boring-signal-refresh
-npx wrangler queues resume-delivery boring-signal-refresh
+npx cf queues edit <queue-id> --settings-delivery-paused true
+npx cf queues edit <queue-id> --settings-delivery-paused false
 ```
 
 Dead-lettered messages are visible in the dashboard under Workers & Pages → Queues → `boring-signal-refresh-dlq`. The DLQ has no consumer, so its backlog is the record. Common entries:
@@ -57,16 +57,14 @@ Dead-lettered messages are visible in the dashboard under Workers & Pages → Qu
 
 ### Local queue and Workflow development
 
-`wrangler dev` simulates the producer, consumer, DLQ, and the Workflow locally. Dispatch a scheduled invocation without waiting for the clock:
+`cf dev` simulates the producer, consumer, DLQ, and the Workflow locally. Dispatch a scheduled invocation without waiting for the clock:
 
 ```bash
 npm run db:migrate:local
-# --test-scheduled exposes /__scheduled; plain `npm run dev` does not.
-npx wrangler dev --config platforms/cloudflare/wrangler.toml --test-scheduled
-curl "http://127.0.0.1:8788/__scheduled?cron=0+*+*+*+*"
+curl "http://127.0.0.1:8788/cdn-cgi/local/scheduled?cron=0+*+*+*+*"
 ```
 
-The dev log shows `QUEUE boring-signal-refresh 1/1` once per source, after which the maintenance Workflow starts. `npx wrangler workflows instances describe boring-signal-maintenance latest --local --port 8788` shows its step history while the dev session is running.
+The dev log shows `QUEUE boring-signal-refresh 1/1` once per source, after which the maintenance Workflow starts as `maintenance-<runId>`. While the dev session is running, `http://127.0.0.1:8788/cdn-cgi/local/explorer` lists local Workflow instances and their step history.
 
 **Source fetch reliability:** all source requests send a descriptive `User-Agent` and `Accept` header through `core/sources/util.ts`. Retryable responses are attempted twice more; `429` responses honor `Retry-After` (capped at 5 seconds) or use 1s/3s backoff instead of the short 5xx backoff. Error details are capped at 200 characters, and HTML error pages are stored as `upstream returned an HTML error page`, so a large challenge page never lands in `/healthz`, the UI banner, or D1's `last_error` column. GitHub's HTML page can return a 429 abuse/rate-limit page from Cloudflare's shared egress; that case is stored as a concise “temporarily rate-limiting this source; showing cached items” message instead of GitHub's raw JSON, and existing GitHub items remain in place until the next refresh.
 
@@ -111,7 +109,7 @@ except the admin.
 
 ```bash
 # Inspect per-feed status from D1 (read-only)
-npx wrangler d1 execute boring-signal --remote --command \
+npx cf d1 query 085fdcd6-5e07-475c-979f-b89c7add0bc1 --sql \
   "SELECT id, url, enabled, sort_order, last_fetched_at, last_error FROM feeds ORDER BY sort_order, id"
 
 # Force one feed's refresh (internal route; requires the refresh secret)
@@ -156,8 +154,8 @@ old copy keep it until its 30-day `max-age` expires, so they need a hard
 refresh to see the change immediately.
 
 ```bash
-npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
-  --command "DELETE FROM feed_icons WHERE feed_id = 2"
+npx cf d1 query 085fdcd6-5e07-475c-979f-b89c7add0bc1 \
+  --sql "DELETE FROM feed_icons WHERE feed_id = 2"
 ```
 
 Common failures:
@@ -188,7 +186,7 @@ Categories are rows in `categories` (name, sort order) and `category_sources` (c
 
 `GET /robots.txt` allows all crawlers and points at `GET /sitemap.xml`, which lists the home page plus up to 2,000 stored item permalinks (newest first, one row per story cluster). Both are built from the request origin, so a preview or local dev documents itself; the sitemap is edge-cached for an hour and keyed on `APP_VERSION`.
 
-**Conditional requests and caching.** `ETag` and `Last-Modified` come from `sync_state.last_success_at` for the feed's scope (the latest success across sources for the combined feeds). A conditional request that matches returns `304` before any item query runs. The Cache API copy is keyed on the same refresh stamp plus origin, format, scope, `APP_VERSION`, and hub flag, so a successful refresh invalidates it; the 300-second TTL is only a backstop. Local `wrangler dev` pins `APP_VERSION` to `dev` and skips the feed cache (the Cache API is a no-op locally anyway), but ETag/304 still work.
+**Conditional requests and caching.** `ETag` and `Last-Modified` come from `sync_state.last_success_at` for the feed's scope (the latest success across sources for the combined feeds). A conditional request that matches returns `304` before any item query runs. The Cache API copy is keyed on the same refresh stamp plus origin, format, scope, `APP_VERSION`, and hub flag, so a successful refresh invalidates it; the 300-second TTL is only a backstop. Local `cf dev` pins `APP_VERSION` to `dev` and skips the feed cache (the Cache API is a no-op locally anyway), but ETag/304 still work.
 
 **Feed validation.** RSS and Atom were checked with the [W3C Feed Validation Service](https://validator.w3.org/feed/) ("valid RSS feed" / "valid Atom 1.0 feed"). Its recommendations are limited to the expected raw-submission self-URL mismatch (the document's `rel="self"` points at the deployment, not validator.w3.org) and its preference for hex character references in plain-text titles; neither affects validity or reader interoperability. JSON Feed structure (version, required `id`, absolute URLs) is covered by `core/test/feed.spec.ts`; `validator.jsonfeed.org` only accepts a public URL, so validate a deployed feed by entering `https://<deployment>/feed.json` there. Serializers are pure string builders — no I/O, no per-request AI — and `core/test/feed.spec.ts` covers control characters, quotes, ampersands, emoji, GUID stability, and hub advertisement.
 
@@ -228,8 +226,8 @@ When both are set, RSS/Atom advertise `<link rel="hub">`, JSON Feed carries a `_
 npm run db:migrate:local
 npm run dev
 # trigger one source's refresh, then inspect:
-wrangler d1 execute boring-signal --local --config platforms/cloudflare/wrangler.toml \
-  --command "SELECT external_id, embedding_json IS NOT NULL AS has_embedding FROM items WHERE source='hackernews' LIMIT 5"
+npx cf d1 raw 085fdcd6-5e07-475c-979f-b89c7add0bc1 --local \
+  --sql "SELECT external_id, embedding_json IS NOT NULL AS has_embedding FROM items WHERE source='hackernews' LIMIT 5"
 # trigger that source's refresh again and re-run the query — embedding_json
 # should be unchanged (not re-computed) for the same rows, confirming the
 # ON CONFLICT ... coalesce(excluded.embedding_json, items.embedding_json)
@@ -258,8 +256,8 @@ Manual check after a refresh:
 
 ```bash
 npm run db:migrate:local
-wrangler d1 execute boring-signal --local --config platforms/cloudflare/wrangler.toml \
-  --command "SELECT source, external_id, cluster_id, cluster_size FROM items WHERE cluster_id IS NOT NULL ORDER BY cluster_id LIMIT 20"
+npx cf d1 raw 085fdcd6-5e07-475c-979f-b89c7add0bc1 --local \
+  --sql "SELECT source, external_id, cluster_id, cluster_size FROM items WHERE cluster_id IS NOT NULL ORDER BY cluster_id LIMIT 20"
 ```
 
 ## Maintenance Workflow (weekly prune, embedding backfill, digest)
@@ -286,16 +284,16 @@ maintenance-<runId> Workflow instance
 Inspect instances and step history:
 
 ```bash
-npx wrangler workflows list
-npx wrangler workflows instances list boring-signal-maintenance
-npx wrangler workflows instances describe boring-signal-maintenance latest
+npx cf workflows list
+npx cf workflows instances list --workflow-name boring-signal-maintenance
+npx cf workflows instances get <instance-id> --workflow-name boring-signal-maintenance
 ```
 
 The instance's final log line is `{"event":"maintenance_workflow_complete","runId":…,"pruned":…,"embedded":…,"digest":"…"}`; `digest` is one of `generated`, `up_to_date`, `no_candidates`, `disabled`, or `failed`.
 
 If a Workflow step exhausts its retries the instance errors and later steps do not run. The next hourly cron starts a fresh instance, so a transient Workers AI or D1 failure self-heals within an hour; only a repeatedly failing prune waits for the next weekly tick.
 
-**Why not a second Cron Trigger:** that was the original design, but deploying a second `[triggers]` cron entry alongside the hourly one made `wrangler deploy` fail outright — `[ERROR] Some triggers failed to deploy for the then-current Worker name: - A request to the Cloudflare API (/accounts/.../workers/scripts/<worker-name>/schedules) failed.`, with no further detail (Wrangler doesn't currently surface the underlying API error for trigger-deploy failures — see [cloudflare/workers-sdk#14288](https://github.com/cloudflare/workers-sdk/issues/14288)). The script, bindings, and vars deployed fine each time; only the schedules update failed, leaving only the original single cron registered. Root cause against the live Cloudflare API was never confirmed (no token available outside CI to reproduce with verbose logging). If you want to retry the two-cron-trigger approach, capture `wrangler deploy --log-level debug` output to get the actual API error body before assuming it'll work differently this time.
+**Why not a second Cron Trigger:** that was the original design, but deploying a second scheduled trigger alongside the hourly one made `wrangler deploy` fail outright — `[ERROR] Some triggers failed to deploy for the then-current Worker name: - A request to the Cloudflare API (/accounts/.../workers/scripts/<worker-name>/schedules) failed.`, with no further detail (the deploy CLI doesn't surface the underlying API error for trigger-deploy failures — see [cloudflare/workers-sdk#14288](https://github.com/cloudflare/workers-sdk/issues/14288)). The script, bindings, and vars deployed fine each time; only the schedules update failed, leaving only the original single cron registered. Root cause against the live Cloudflare API was never confirmed (no token available outside CI to reproduce with verbose logging). If you want to retry the two-cron-trigger approach with `cf`, capture the full deploy output to get the actual API error body before assuming it'll work differently this time.
 
 1000/source was sized against rows-read cost, not disk. `listFeedItems` now pushes filtering, ordering, and pagination into SQL (`ORDER BY` matching `idx_items_feed_order`, plus `LIMIT`/`OFFSET`), so an unfiltered home-page hit reads only the requested page plus the `limit + 1` lookahead row `core/service.ts` adds to detect a next page — not every matching row. `OFFSET` still makes SQLite walk `offset + limit` index entries before returning rows, so deep pages cost more than the first one; watch D1 Free's 5M-rows-read/day budget as traffic and source count grow. The GitHub view orders by `last_seen_at` (its own view semantics) and sorts that single source's rows in a temp b-tree, which is fine at the per-source cap. The All view is the exception to the page-only read: collapsing one card per story cluster requires ranking every cluster member (`ROW_NUMBER() OVER (PARTITION BY ...)`), so that query scans the filtered set before applying `LIMIT`/`OFFSET`; explicit source views keep the index-backed page path.
 
@@ -316,21 +314,21 @@ A `403` means the request's `Origin` was not this deployment's origin or a local
 
 ## Reading cron execution history
 
-Use Cloudflare dashboard → Workers & Pages → `boring-signal` → Triggers → Cron Triggers, or `wrangler tail` while a scheduled run is expected, to confirm `sync_state.last_attempt_at` is updating without user-triggered traffic.
+Use Cloudflare dashboard → Workers & Pages → `boring-signal` → Triggers → Cron Triggers, or `npx cf observability tail --worker boring-signal` (with Workers Logs enabled) while a scheduled run is expected, to confirm `sync_state.last_attempt_at` is updating without user-triggered traffic.
 
 A healthy hourly run shows, in order:
 
 1. the cron firing in Triggers,
 2. three `boring-signal-refresh` deliveries (one per source) in Workers & Pages → Queues,
-3. one `maintenance-<runId>` Workflow instance (`npx wrangler workflows instances list boring-signal-maintenance`),
+3. one `maintenance-<runId>` Workflow instance (`npx cf workflows instances list --workflow-name boring-signal-maintenance`),
 4. a `maintenance_workflow_complete` log line whose `digest` field is `generated` or `up_to_date`.
 
 An empty DLQ and an empty `refresh_locks` table are normal. A `refresh_locks` row older than `REFRESH_LOCK_TTL_SECONDS` (120s) is harmless — the next refresh treats it as expired — but a row that keeps reappearing with no matching `sync_state.last_attempt_at` update points at a stuck Worker invocation.
 
 ```bash
 # Are any source refresh locks stuck?
-npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
-  --command "SELECT source, locked_until FROM refresh_locks"
+npx cf d1 query 085fdcd6-5e07-475c-979f-b89c7add0bc1 \
+  --sql "SELECT source, locked_until FROM refresh_locks"
 ```
 
 ## Source health and freshness SLOs
@@ -343,7 +341,7 @@ npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wra
 - `degraded` — the data is still inside the SLO, but the latest attempt failed. A partial or failed refresh is never reported as healthy.
 - `stalled` — no successful refresh has ever completed, or the last success is older than the SLO. This is the silent-staleness alert.
 
-**SLO defaults**: Hacker News 2h, GitHub 2h, Hugging Face daily papers 26h (one-hour grace over the daily window). Override per source in `wrangler.toml`'s `[vars]` with `SIGNAL_MAX_STALENESS_HOURS`, comma-separated `source=hours` pairs (for example `hackernews=3,github=2,huggingface=26`); malformed pairs are ignored individually. The feed's source-filter buttons show a dot and an "update overdue" label when a source is `stalled`; the badge is server-rendered into the home page and follows its five-minute cache.
+**SLO defaults**: Hacker News 2h, GitHub 2h, Hugging Face daily papers 26h (one-hour grace over the daily window). Override per source with the `SIGNAL_MAX_STALENESS_HOURS` env binding in `cloudflare.config.ts`, comma-separated `source=hours` pairs (for example `hackernews=3,github=2,huggingface=26`); malformed pairs are ignored individually. The feed's source-filter buttons show a dot and an "update overdue" label when a source is `stalled`; the badge is server-rendered into the home page and follows its five-minute cache.
 
 **Error classification**: `core/service.ts` classifies the raw error message (`rate_limited`, `http_error`, `parse_error`, `unreachable`) before `D1Repository.recordFailure` stores its 500-character copy, and persists it in `sync_state.last_error_kind` (migration `0007_sync_state_health.sql`). Unrecognised messages (for example a D1 write failure) are left unclassified rather than mislabelled. `source returned zero items` is a `parse_error` failure, not a successful quiet refresh. If the fan-out itself fails before an internal invocation runs (SELF binding error or non-2xx), the cron caller records that failure too, detected by `last_attempt_at` not advancing; already-recorded outcomes are not double-counted.
 
@@ -355,11 +353,11 @@ npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wra
 
 ```bash
 npm run db:migrate:local
-npx wrangler d1 execute boring-signal --local --config platforms/cloudflare/wrangler.toml \
-  --command "SELECT source, last_success_at, last_error_kind, consecutive_failures, health_state FROM sync_state"
+npx cf d1 raw 085fdcd6-5e07-475c-979f-b89c7add0bc1 --local \
+  --sql "SELECT source, last_success_at, last_error_kind, consecutive_failures, health_state FROM sync_state"
 ```
 
-Then load `/status` and confirm each source's state matches the timestamps (a source with a fresh success and no error is `ok`; a fresh success plus a newer failed attempt is `degraded`; a success older than the SLO is `stalled`). A local `wrangler dev` run needs `CLOUDFLARE_API_TOKEN` when the Workers AI binding is present, because AI has no local simulator.
+Then load `/status` and confirm each source's state matches the timestamps (a source with a fresh success and no error is `ok`; a fresh success plus a newer failed attempt is `degraded`; a success older than the SLO is `stalled`). A local `cf dev` run needs `CLOUDFLARE_API_TOKEN` when the Workers AI binding is present, because AI has no local simulator.
 
 ## Article preview failures
 
@@ -408,10 +406,10 @@ Failure modes:
 Useful checks:
 
 ```bash
-npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
-  --command "SELECT COUNT(*) AS rows, COUNT(DISTINCT url) AS urls, MAX(created_at) AS newest FROM item_summaries"
-npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
-  --command "SELECT model, COUNT(*) AS n FROM item_summaries GROUP BY model"
+npx cf d1 query 085fdcd6-5e07-475c-979f-b89c7add0bc1 \
+  --sql "SELECT COUNT(*) AS rows, COUNT(DISTINCT url) AS urls, MAX(created_at) AS newest FROM item_summaries"
+npx cf d1 query 085fdcd6-5e07-475c-979f-b89c7add0bc1 \
+  --sql "SELECT model, COUNT(*) AS n FROM item_summaries GROUP BY model"
 ```
 
 Rows are ~1 KB and keyed by article URL, so there is no prune step. A stale row is regenerated and updated in place; deleting a row forces the next click to regenerate it.
@@ -434,10 +432,10 @@ Client-side archive failures are not silent: transient failures (offline, `429`,
 Useful checks:
 
 ```bash
-npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
-  --command "SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes FROM saved_articles"
-npx wrangler d1 execute boring-signal --remote --config platforms/cloudflare/wrangler.toml \
-  --command "SELECT key_hash, COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes FROM saved_articles GROUP BY key_hash ORDER BY bytes DESC LIMIT 20"
+npx cf d1 query 085fdcd6-5e07-475c-979f-b89c7add0bc1 \
+  --sql "SELECT COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes FROM saved_articles"
+npx cf d1 query 085fdcd6-5e07-475c-979f-b89c7add0bc1 \
+  --sql "SELECT key_hash, COUNT(*) AS n, COALESCE(SUM(size_bytes),0) AS bytes FROM saved_articles GROUP BY key_hash ORDER BY bytes DESC LIMIT 20"
 ```
 
 If D1 storage climbs unexpectedly, look for many distinct `key_hash` values (each cap applies per key). Rows are personal reading data: do not add them to public pages, feeds, `/llms.txt`, or the MCP tools, and do not log `blocks_json` contents.
@@ -477,7 +475,7 @@ The nonce is embedded in the HTML (`<html data-csp-nonce>` and the inline tags) 
 3. Change the var to `"false"` and redeploy. Every inline style/script and same-origin fetch/image must still work; a violation now blocks the resource, so re-check the same views.
 4. To roll back, set the var back to `"true"` and redeploy.
 
-The target end state is enforcement; keeping report-only in `wrangler.toml` is only the initial rollout state.
+The target end state is enforcement; keeping report-only in `cloudflare.config.ts` is only the initial rollout state.
 
 ### Trusted Types
 
@@ -491,7 +489,7 @@ First-party DOM sinks route every `innerHTML`/`insertAdjacentHTML`/script-URL as
 
 ## Edge rate limiting and WAF
 
-Four Cloudflare Rate Limiting bindings in `wrangler.toml` protect the routes that can spend Workers AI / Browser Run quota on a cache miss:
+Four Cloudflare Rate Limiting bindings in `cloudflare.config.ts` protect the routes that can spend Workers AI / Browser Run quota on a cache miss:
 
 | Binding                                          | Limit                     | Used by                                          |
 | ------------------------------------------------ | ------------------------- | ------------------------------------------------ |
@@ -502,11 +500,11 @@ Four Cloudflare Rate Limiting bindings in `wrangler.toml` protect the routes tha
 
 The key is `<route>:<cf-connecting-ip>`; local requests without the header share `unknown`. Cache hits bypass the limiter. A rejected preview, personalize, or summary request returns `429` with `reason: "rate_limited"` and `Retry-After: 60`, and logs `preview_rate_limited`, `personalize_rate_limited`, or `summary_rate_limited`; a rejected search request instead skips the embedding call and serves the FTS/LIKE ranking, logging `search_rate_limited`, so search never fails because of the limiter. The adapter fails open if the binding throws or is absent, matching the previous Cache API limiter. `/api/state` (sync) and `/mcp` still use the Cache API limiter in `platforms/cloudflare/src/rateLimit.ts` because they only touch D1.
 
-The binding's counters are maintained per Cloudflare location and are eventually consistent; they do not add up to one strict global quota (the same caveat as WAF rate limiting). `wrangler dev` emulates the binding locally, so the limits apply in local testing too. `period` only accepts `10` or `60`; keep the wrangler values in sync with the comments in `src/index.ts` and this table.
+The binding's counters are maintained per Cloudflare location and are eventually consistent; they do not add up to one strict global quota (the same caveat as WAF rate limiting). `cf dev` emulates the binding locally, so the limits apply in local testing too. `period` only accepts `10` or `60`; keep the config values in sync with the comments in `platforms/cloudflare/src/index.ts` and this table.
 
 ### Manual zone-level WAF rule (not in this repo)
 
-Add a dashboard rule when a hard, global limit is needed. It cannot be represented in `wrangler.toml`.
+Add a dashboard rule when a hard, global limit is needed. It cannot be represented in `cloudflare.config.ts`.
 
 1. Dashboard → the `signal` zone → **Security → WAF → Rate limiting rules**.
 2. **Create rule**:
