@@ -188,7 +188,7 @@ core/                   platform-agnostic domain logic, source adapters,
                         refresh orchestration, SSR rendering
 platforms/cloudflare/   Worker entrypoint, D1 repository, migrations
 cloudflare.config.ts    Cloudflare bindings, triggers, vars, rate limits
-wrangler.config.ts      Wrangler bundler dev/build settings
+vite.config.ts          Vite build and dev-server settings
 web-static/             CSS, JS, icons, manifest, service worker
 docs/assets/            README screenshots and supporting images
 ```
@@ -254,7 +254,7 @@ If you are reproducing this deployment in another Cloudflare account, bind the W
 
 ## Configuration
 
-Bindings configured in `cloudflare.config.ts` (with Wrangler bundler and dev-server settings in `wrangler.config.ts`):
+Bindings configured in `cloudflare.config.ts` (with Vite build and dev-server settings in `vite.config.ts`):
 
 - `DB` — D1 database binding
 - `ASSETS` — Workers Static Assets binding for `web-static/`

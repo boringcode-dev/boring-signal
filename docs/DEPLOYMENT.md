@@ -45,7 +45,7 @@ npm run db:migrate:local
 npm run dev
 ```
 
-`cf dev` runs the Worker locally (delegating to Wrangler's dev server and local simulators) against local D1, Queue, and Workflow state and serves `web-static/*` through the `ASSETS` binding. It pins `APP_VERSION` to `dev`, which disables the five-minute home-page HTML cache so template and stylesheet edits are visible immediately. After editing `web-static/static/app.js`, `notifications.js`, `style.css`, or `theme-init.js`, run `npm run build:assets`; without a manifest the Worker falls back to the unhashed sources, so local dev still works before a build.
+`cf dev` runs the Worker locally (delegating to Vite's dev server and local simulators) against local D1, Queue, and Workflow state and serves `web-static/*` through the `ASSETS` binding. It pins `APP_VERSION` to `dev`, which disables the five-minute home-page HTML cache so template and stylesheet edits are visible immediately. After editing `web-static/static/app.js`, `notifications.js`, `style.css`, or `theme-init.js`, run `npm run build:assets`; without a manifest the Worker falls back to the unhashed sources, so local dev still works before a build.
 
 Queues and Workflows are simulated locally with no production impact. To exercise the cron path without waiting for the clock:
 
